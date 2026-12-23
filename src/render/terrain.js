@@ -38,7 +38,7 @@ export class SnowMap {
     U.uSnowA.value = this.A.texture; U.uSnowB.value = this.B.texture;
     U.uSnowPx.value.set(1 / size, 2 / size, 1 / MAP);
     // Boots are too small for the big map. They get a fine one that goes along with the mage.
-    this.F = new THREE.WebGLRenderTarget(FN, FN, { ...o, type: THREE.HalfFloatType, format: THREE.RGFormat });
+    this.F = new THREE.WebGLRenderTarget(FN, FN, { ...o, type: THREE.HalfFloatType, format: THREE.RGBAFormat }); // depth, heap, frost
     U.uSnowF.value = this.F.texture; U.uSnowFo.value.set(0, 0, 1 / FINE, 0);
     this.boots = []; this.fresh = []; this.fineAt = [1e9, 1e9]; this.uO = { value: new THREE.Vector4(0, 0, 1 / FINE, 0) };
     this.max = 900;
@@ -53,18 +53,25 @@ export class SnowMap {
     this.geo = g;
     const uO = { value: new THREE.Vector4(0, 0, 1 / MAP, 0) };
     // A stamp may be drawn out into a stroke: then a1.w is half the length of its middle, in metres, along the turn.
-    const vs = /* glsl */ `uniform vec4 uO; attribute vec4 a0, a1; varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
-      void main(){ vK=a1; vR=a0.z; vS=fract(a0.x*7.13+a0.y*3.7); float c=cos(a0.w), s=sin(a0.w), k=a1.x; vec2 e=vec2(1.3); if((k>3.5&&k<5.5)||(k>9.5&&k<14.)) e.y+=a1.w/a0.z; vU=position.xy*e; vec2 p=vU*a0.z; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); gl_Position=vec4((a0.xy-uO.xy+p)*uO.z*2.,0.,1.); }`;
+    const vs = /* glsl */ `uniform vec4 uO; attribute vec4 a0, a1; varying vec2 vU, vW; varying vec4 vK; varying float vR; flat varying float vS;
+      void main(){ vK=a1; vR=a0.z; vS=fract(a0.x*7.13+a0.y*3.7); float c=cos(a0.w), s=sin(a0.w), k=a1.x; vec2 e=vec2(1.3); if((k>3.5&&k<5.5)||(k>9.5&&k<14.)) e.y+=a1.w/a0.z; if(k>8.5&&k<9.5) e=vec2(1.8,.75+a1.w/a0.z); vU=position.xy*e; vec2 p=vU*a0.z; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); vW=a0.xy+p; gl_Position=vec4((a0.xy-uO.xy+p)*uO.z*2.,0.,1.); }`;
     const max = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
     // a0: x, z, radius, turn. a1: kind, depth, ridge, seed.
     const FLOWER = /* glsl */ `
-      // A flower of frost: arms with needles on them. Below 0 inside a needle.
-      float flower(vec2 u, float s){ float r=length(u), n=5.+floor(s*3.), t=2.*PI/n, a=atan(u.y,u.x)+s*6.28, i=floor(a/t+.5), b=a-i*t, R=.70+.42*h11(i*3.1+s*91.); vec2 p=r*vec2(cos(b),abs(sin(b))); p.y+=nz(vec2(r*5.,i+s*30.))*.03; float d=max(p.y-.030*(1.-p.x/R),p.x-R);
-        for(int k=0;k<6;k++){ float x=R*(.12+float(k)*.14), L=(R-x)*.62; vec2 q=p-vec2(x,0.); float v=clamp(dot(q,vec2(.5,.866)),0.,L); d=min(d,length(q-vec2(.5,.866)*v)-.020*(1.-v/L*.7)); } return d; }`;
+      // A flower of frost: bent arms, feathered with barbs, and the barbs with needles. x: how much ice stands here, y: the
+      // thin film between. m: metres in one unit, tx: a point of the map in units. From afar (fine 0) only the arms are left.
+      float hair(float d,float w,float tx){ float k=max(w,tx*1.05); return smoothstep(k,k*.15,d)*min(w/k*1.2,1.); }
+      vec2 flower(vec2 u, float s, float m, float tx, int fine){ float r=length(u), n=5.+floor(s*3.), t=2.*PI/n, a=atan(u.y,u.x)+s*6.28, i=floor(a/t+.5), b=a-i*t, R=.66+.40*h11(i*3.1+s*91.);
+        vec2 p=r*vec2(cos(b),sin(b)); p.y+=nz(vec2(r*2.6,i*1.7+s*30.))*.13*r; float sd=p.y<0.?1.:0.; p.y=abs(p.y);
+        float v=hair(p.y,(fine>0?.026:.05)*(1.1-.8*p.x/R),tx)*smoothstep(R,R-.07,p.x), film=smoothstep(R*1.02,R*.25,r+p.y*.55);
+        if(fine>0){ float w=max(clamp(.22/m,.032,.10),tx*3.2), x0=p.x-p.y*.577, k=floor(x0/w+.5), xk=k*w;
+          if(k>.5&&xk<R){ float h1=h21(vec2(k+s*70.,i*2.+sd)), L=(R-xk)*(.40+.42*h1)*smoothstep(.0,.24,xk)+.01, al=p.y*1.1547, ac=abs(x0-xk)*.866; v=max(v,hair(ac,.0145*(1.1-.7*al/L),tx)*smoothstep(L,L-.05,al)*.9);
+            float w2=max(w*.36,tx*2.6), a0=al-ac*.577, k2=floor(a0/w2+.5), xs=k2*w2, L2=min(w*.50,(L-xs)*.6)*(.6+.5*h21(vec2(k2+s*31.,k+i*7.))), al2=ac*1.1547, ac2=abs(a0-xs)*.866; if(k2>.5&&L2>0.) v=max(v,hair(ac2,.0062,tx)*smoothstep(L2,L2-.02,al2)*.75); } }
+        return vec2(v,film); }`;
     const press = /* glsl */ `${HEAD}${FLOWER}
-      varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
+      varying vec2 vU, vW; varying vec4 vK; varying float vR; flat varying float vS;
       void main(){
-        float d=length(vU), dep=0., rim=0., far=max(abs(vU.x),abs(vU.y)); vec2 w=vU*vR*3.;
+        float d=length(vU), dep=0., rim=0., ice=0., tx=max(fwidth(vW.x),fwidth(vW.y)), far=max(abs(vU.x),abs(vU.y)); vec2 w=vU*vR*3.;
         if(vK.x<.5){ // a boot
           vec2 p=vU*vec2(2.15,1.); float heel=length((p-vec2(0.,-.56))*vec2(1.12,1.45)), toe=length((p-vec2(.05,.28))*vec2(.92,.98)); float s=min(heel*1.55,toe*1.28);
           dep=smoothstep(1.,.78,s)*(1.-.16*step(.5,fract(vU.y*5.))); rim=smoothstep(1.55,1.12,s)*smoothstep(.86,1.05,s);
@@ -82,15 +89,32 @@ export class SnowMap {
           dep=smoothstep(R,R*.30,r)*(1.-.35*smoothstep(.0,.8,nz(vU*vR*13.+vS*7.))); rim=smoothstep(R*.72,R*.98,r)*smoothstep(R*1.36,R*1.02,r)*(.85+ray*.7+nz(vU*vR*15.)*.5);
           for(int i=0;i<2;i++){ float g=i==0?3.4:6.6; vec2 c=vU*g+vS*31.+float(i)*7., o=floor(c); float h=h21(o+vS*13.); vec2 m=vec2(h21(o+3.7),h21(o+9.1))-.5; float e=length(fract(c)-.5-m*.55), s=.16+.16*h21(o+5.3); rim=max(rim,smoothstep(s,s*.35,e)*step(.58,h)*smoothstep(1.24,.8,r)*(i==0?.85:.6)); }
         } else if(vK.x<6.5){ // turned: arms that run in towards the middle
-          float a=atan(vU.y,vU.x), s=sin(a*3.+log(max(d,.02))*5.4+vS*6.28+nz(w)*.7); dep=(.30+.70*smoothstep(-.35,.75,s))*pow(sat(1.-d),.62)*smoothstep(0.,.05,1.-d); rim=smoothstep(.15,.95,-s)*smoothstep(1.22,.75,d)*smoothstep(.06,.28,d)*(.8+nz(w*3.)*.4);
+          // a1.w: how many arms. All in metres, so that a deeper and wider stamp falls into the same grooves.
+          float rm=d*vR, ph=atan(vU.y,vU.x)*vK.w+log(max(rm,.05))*vK.w*2.1+vS*6.28+nz(vW*.42)*1.5+nz(vW*1.3+4.)*.7, s=sin(ph), s2=sin(ph*2.+nz(vW*2.1)*1.6+1.7), am=.62+.5*nz(vW*.55+9.);
+          float out1=smoothstep(1.,.62,d); dep=(.22+.78*smoothstep(-.25,.75,s))*out1*(.55+.45*smoothstep(.0,.35,1.-d)); rim=pow(smoothstep(-.05,1.,-s),1.3)*(.70+.30*s2)*am*smoothstep(1.06,.70,d)*smoothstep(.02,.12,d)*(.88+.30*nz(vW*5.3));
         } else if(vK.x<7.5){ // frost flowers stand up out of the snow
-          float f=flower(vU,vS); rim=smoothstep(.028,-.012,f)*smoothstep(1.2,.7,d); dep=smoothstep(.5,.0,d)*.35;
-        } else { // cracks that run outwards
-          float a=atan(vU.y,vU.x)+vS*6.28, n=7., i=floor(a/(2.*PI)*n+.5), b=a-i*2.*PI/n+nz(vec2(d*4.,i*3.+vS*20.))*.22/(d+.25); float R=.55+.6*h11(i*5.1+vS*50.); float e=abs(b)*d; dep=smoothstep(.055,.0,e-.02*(1.-d))*smoothstep(R,R*.8,d); rim=smoothstep(.13,.05,e)*(1.-dep)*smoothstep(R*1.1,R*.7,d)*.6;
+          #ifdef FINE
+          vec2 f=flower(vU,vS,vR,tx/vR,1); rim=f.x*(.55+.45*smoothstep(1.,.2,d)); ice=f.x; dep=f.y*.30*(1.-f.x);
+          #else
+          vec2 f=flower(vU,vS,vR,tx/vR,0); rim=f.x*.45; dep=f.y*.25;
+          #endif
+        } else if(vK.x>8.5){ // the furrow of a big ball: a pressed floor, and broken snow heaped along both sides. Its noise belongs to the place, so that one stamp runs on into the next.
+          float g=1./(.55+.45*vR), y=max(abs(vU.y)-vK.w/vR,0.)/.75, fade=smoothstep(1.,.0,y*(.85+1.1*vU.x*vU.x+.8*nz(vW*1.5*g+7.))), e1=abs(vU.x)+nz(vW*1.9*g)*.10+nz(vW*4.7*g+3.)*.05, b=(e1-.98)/.68; far=0.;
+          float heap=smoothstep(-.13,.15,b)*pow(sat(1.-b),1.25); rim=heap*(.60+.46*nz(vW*2.7*g+5.)+.20*nz(vW*7.*g)); dep=smoothstep(1.03,.80,e1)*(.90+.10*nz(vW*2.9*g+9.));
+          for(int i=0;i<4;i++){ float s1=i==0?2.1:i==1?3.9:i==2?7.3:12.9; if(1./(s1*g)<tx*3.5) break; vec2 c=vW*s1*g+float(i)*7.3, o=floor(c); float h=h21(o+float(i)*3.1); if(h<.42) continue; vec2 m=vec2(h21(o+3.7),h21(o+9.1))-.5; float s2=.20+.20*h21(o+5.3), e=length((fract(c)-.5-m*.5)*vec2(1.,.75+.5*h)); float ball=sqrt(sat(1.-e*e/(s2*s2))); rim=max(rim,heap*.55+ball*(i==0?.62:i==1?.40:i==2?.24:.13)*smoothstep(-.18,.05,b)*smoothstep(1.15-.25*float(i==0),.35,b)); }
+          rim*=fade; dep*=fade;
+        } else { // broken into slabs: jagged cracks outwards, shorter ones across, and every slab lies at its own height
+          float rm=d*vR, n=6.+floor(min(vR,20.)*.45), t=2.*PI/n, a=atan(vU.y,vU.x)+vS*6.28+20.*PI, i=floor(a/t+.5), im=mod(i,n), wb=min(rm*.3,1.);
+          float jag=(nz(vec2(rm*.55,im*3.3+vS*31.))*.85+nz(vec2(rm*2.1,im*7.7+vS*17.))*.30)*wb, lat=(a-i*t)*rm+jag, R=vR*(.62+.38*h11(im*5.1+vS*50.)), wd=(.040+.017*min(vR,14.))*(1.15-rm/R);
+          float j=mod(lat>0.?i:i-1.,n), k0=nz(vW*.8)*.32*wb+nz(vW*2.9)*.11, r1=vR*(.20+.16*h21(vec2(j,vS*20.))), r2=vR*(.46+.22*h21(vec2(j+3.7,vS*20.))), e1=abs(rm-r1-k0), e2=abs(rm-r2-k0);
+          wd=max(wd,tx*1.1); float sg=rm-k0<r1?0.:rm-k0<r2?1.:2., pl=h21(vec2(j+vS*9.,sg*4.1+1.3)), all=min(abs(lat),min(e1,e2)), e=min(abs(lat)+wd*smoothstep(R*.8,R,rm)*1.2,min(e1,e2+wd*smoothstep(R*.7,R*.92,rm)*1.2)*1.4);
+          // The slabs themselves: rounded at every edge, tilted, and lower the further out they lie.
+          float tilt=.75+.5*(sg<.5?rm/max(r1,.1):sg<1.5?(rm-r1)/max(r2-r1,.1):.3)*(h21(vec2(j,sg+vS*7.))-.2);
+          dep=smoothstep(wd,wd*.3,e); rim=(pl*tilt*(.86+.22*nz(vW*1.7)+.10*nz(vW*6.1))+.10)*smoothstep(tx*.6,tx*2.6+wd*1.6,all)*smoothstep(1.,.40,d+(pl-.5)*.35)*(1.-dep); dep=max(dep,smoothstep(.35,.0,d)*.25);
         }
-        float edge=smoothstep(1.3,1.12,far); gl_FragColor=vec4(sat(dep)*vK.y,max(rim,0.)*vK.z,0.,0.)*edge;
+        float edge=smoothstep(1.3,1.12,far); gl_FragColor=vec4(sat(dep)*vK.y,max(rim,0.)*vK.z,ice,0.)*edge;
       }`;
-    this.mA = mat({ vs, ...max, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, uniforms: { uO: this.uO }, fs: press });
+    this.mA = mat({ vs, ...max, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, defines: { FINE: 1 }, uniforms: { uO: this.uO }, fs: press });
     // Marks: r bare, g frost, b soot, a wet. a1.x picks the channel and, in tens, the shape (blot, stroke, flower); a1.y the strength.
     this.mB = mat({ vs, ...max, uniforms: { uO }, fs: /* glsl */ `${HEAD}${FLOWER}
       varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
@@ -98,7 +122,7 @@ export class SnowMap {
         int k=int(vK.x+.5), f=k/10; k-=f*10; float s;
         if(f==0){ vec2 w=vU*vR; float d=length(vU), a=atan(vU.y,vU.x); float e=d*(1.+nz(w*1.4+vK.w*13.)*.22+nz(vec2(a*3.+vK.w*9.,2.))*.16+nz(w*6.)*.05); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(vU.x),abs(vU.y))); }
         else if(f==1){ vec2 q=vec2(vU.x,sign(vU.y)*max(abs(vU.y)-vK.w/vR,0.)); float e=length(q)*(1.+nz(vec2(vU.y*vR*2.3,vS*9.))*.25+nz(vU*vR*7.)*.12); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(q.x),abs(q.y))); }
-        else { float d=length(vU); s=max(smoothstep(.06,-.01,flower(vU,vS)),smoothstep(.9,.0,d)*.45)*vK.y*smoothstep(1.25,.8,d); }
+        else { vec2 q=flower(vU,vS,vR,.14/vR,0); s=max(q.x*.9,q.y*.72)*vK.y; }
         gl_FragColor=vec4(k==0?s:0.,k==1?s:0.,k==2?s:0.,k==3?s:0.);
       }` });
     // Fresh snow: takes prints and marks away again.
@@ -158,7 +182,7 @@ export class SnowMap {
   stroke(ch, x, z, radius, k, turn, half, solid = 0.4) { if (this.qb.length < 4000) this.qb.push([x, z, radius, turn, 10 + ch, k, solid, half]); }
   frost(x, z, radius, k = 1) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, 21, k, 0, 0]); }
 
-  press(kind, x, z, radius, depth, ridge = 0, turn = 0) { if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth, ridge, (x * 7.13 + z * 3.7) % 1]); }
+  press(kind, x, z, radius, depth, ridge = 0, turn = 0, half) { if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth, ridge, half ?? (x * 7.13 + z * 3.7) % 1]); }
   // solid: how much of the radius is fully covered, the rest fades out
   mark(ch, x, z, radius, k = 1, solid = 0.55) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, ch, k, clamp(solid, 0, 0.95), (x * 1.13 + z * 0.7) % 1]); }
   refill(x, z, radius) { this.boots = this.boots.filter((b) => Math.hypot(b[0] - x, b[1] - z) > radius * 0.9); this.fineAt[0] = 1e9; this.wipe.push([x, z, radius, 0, 0, 0, 0, 0]); }
@@ -226,15 +250,15 @@ export class Terrain {
         float bare=0.;
         #endif
         float lift=${SNOW_LIFT}*(1.-smoothstep(.15,.85,bare));
-        if(c<.7){ vec2 a=textureLod(uSnowA,snowUv(xz),0.).rg; lift=max(lift-a.r,-.02)+a.g; }
+        if(c<.7){ vec2 a=textureLod(uSnowA,snowUv(xz),0.).rg; float far=c>.3?smoothstep(1.,.70,max(e.x,e.y)):1.; lift=mix(lift,max(lift-a.r,-.02)+heaped(a),far); }
         vP=vec3(xz.x,y+lift,xz.y); vG=h.yz;
         gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
       }`;
     const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GROUND}
       uniform highp sampler2DArray uTileN, uTileC; uniform sampler2D uPaint; varying vec3 vP; varying vec2 vG;
       uniform sampler2D uSnowF; uniform vec4 uSnowFo;
-      float fin(vec2 uv){ vec2 a=texture2D(uSnowF,uv).rg; return a.g-a.r; }
-      float hgt(vec2 uv){ vec2 a=texture2D(uSnowA,uv).rg; return max(-a.r,-.13)+a.g; }
+      float fin(vec2 uv){ vec2 a=texture2D(uSnowF,uv).rg; return heaped(a)-a.r; }
+      float hgt(vec2 uv){ vec2 a=texture2D(uSnowA,uv).rg; return max(-a.r,-.13)+heaped(a); }
       vec2 tn(vec2 uv,float l){ return texture(uTileN,vec3(uv,l)).rg*2.-1.; }
       void main(){
         vec2 xz=vP.xz, uv=snowUv(xz); if(dot(xz,xz)>35910.) discard; vec3 V=normalize(uCam-vP); float D=distance(uCam,vP);
@@ -243,9 +267,11 @@ export class Terrain {
         float hl=hgt(uv-vec2(px,0.)), hr=hgt(uv+vec2(px,0.)), hd=hgt(uv-vec2(0.,px)), hu=hgt(uv+vec2(0.,px)), hc=hgt(uv);
         vec2 gs=vec2(hr-hl,hu-hd)/md;
         // Boot prints from the fine map, with the shade the low sun leaves in them.
-        float fd=0., fs=1.; vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5; float fw=smoothstep(.49,.40,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(26.,17.,D);
-        if(fw>0.){ float e=max(1./2048.,D*.00055*uSnowFo.z), t=2.*e/uSnowFo.z; fd=fin(fu); gs+=vec2(fin(fu+vec2(e,0.))-fin(fu-vec2(e,0.)),fin(fu+vec2(0.,e))-fin(fu-vec2(0.,e)))/t*fw*.8;
+        float fd=0., fs=1., fb=0.; vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5; float fw=smoothstep(.49,.40,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(26.,17.,D);
+        if(fw>0.){ float e=max(1./2048.,D*.00055*uSnowFo.z), t=2.*e/uSnowFo.z; vec4 ff=texture2D(uSnowF,fu); fd=heaped(ff.rg)-ff.r; fb=ff.b*fw; gs+=vec2(fin(fu+vec2(e,0.))-fin(fu-vec2(e,0.)),fin(fu+vec2(0.,e))-fin(fu-vec2(0.,e)))/t*fw*.8;
           vec2 sd=normalize(uSun.xz); float tn=uSun.y/length(uSun.xz); for(int i=1;i<4;i++){ float m=.045*float(i); fs=min(fs,1.-smoothstep(.0,.03,fin(fu+sd*m*uSnowFo.z)-fd-m*tn)); } fs=mix(1.,fs,fw); fd=max(-fd,0.)*fw; }
+        // The low sun lays the shade of every heap and edge across the snow beside it.
+        if(D<95.){ vec2 sd=normalize(uSun.xz); float tl=uSun.y/length(uSun.xz), s0=0.; for(int i=0;i<7;i++){ float m=.09+float(i)*(.085+.018*float(i)); s0=max(s0,(hgt(uv+sd*m*uSnowPx.z)-hc-m*tl)/(.030+m*.075)); } fs*=1.-smoothstep(-.10,1.,s0)*.92*smoothstep(95.,60.,D); }
         float bare=max(melted(xz),mk.r);
         // the edge of the melt is a soft step down
         float n1=nz(xz*.35), n2=nz(xz*1.7+3.);
@@ -261,9 +287,9 @@ export class Terrain {
         float ao=pt.b*(1.-sat(-hc*3.2)*.45)*(1.-sat(fd*7.)*.42);
         // snow
         vec3 alb=mix(vec3(.80,.85,.94),vec3(.90,.92,.97),n1*.5+.5); alb*=1.-pt.r*.16; alb=mix(alb,alb*vec3(.80,.74,.70),pt.r*(.35+.4*n2)*.7);
-        alb=mix(alb,vec3(.58,.80,.93),mk.g*.75); alb*=mix(vec3(1.),vec3(.12,.11,.13),sat(mk.b*1.05)*.93); alb=mix(alb,alb*vec3(.62,.70,.82),mk.a*.6);
-        vec3 c=snowLit(alb,Ns,V,vP,ao,sh,(1.-pt.r*.6)*(1.-mk.b)*(1.-rock));
-        if(mk.g>.05){ float nv=sat(dot(Ns,V)); vec3 R=reflect(-V,normalize(mix(Ns,vec3(0.,1.,0.),.4))); c=mix(c,c*.6+skyLight(R)*.6+uSunCol*pow(sat(dot(R,uSun)),90.)*sh*2.,mk.g*(.25+.5*pow(1.-nv,3.))); }
+        alb=mix(alb,vec3(.56,.79,.93),mk.g*.72); alb=mix(alb,vec3(.93,.97,1.),fb*.85); alb*=mix(vec3(1.),vec3(.12,.11,.13),sat(mk.b*1.05)*.93); alb=mix(alb,alb*vec3(.62,.70,.82),mk.a*.6);
+        vec3 c=snowLit(alb,Ns,V,vP,ao,sh,(1.-pt.r*.6+fb*2.2)*(1.-mk.b)*(1.-rock));
+        if(mk.g>.05){ mk.g*=1.-fb*.75; float nv=sat(dot(Ns,V)); vec3 R=reflect(-V,normalize(mix(Ns,vec3(0.,1.,0.),.4))); c=mix(c,c*.6+skyLight(R)*.6+uSunCol*pow(sat(dot(R,uSun)),90.)*sh*2.,mk.g*(.25+.5*pow(1.-nv,3.))); }
         if(bare>.01){
           // grass and earth where the hearths have melted the snow
           float g1=nz(xz*.21+9.), gr=smoothstep(-.5,.25,g1+n2*.35-mk.b*1.6-pt.r*1.5);
@@ -271,7 +297,7 @@ export class Terrain {
           vec3 grass=mix(vec3(.105,.135,.042),vec3(.235,.205,.075),sat(cg.g*.8+g1*.4))*(cg.r*1.9+.05), dirt=mix(vec3(.105,.074,.055),vec3(.17,.125,.095),cd.g)*(cd.r*1.8+.1);
           vec3 ga=mix(dirt,grass,gr); ga*=mix(1.,.16,sat(mk.b));
           vec2 dn=mix(tn(xz*.36,${lay('dirt')}),tn(xz*.42,${lay('grass')}),gr)*.7;
-          vec3 Ng=normalize(vec3(-(vG+gs*.7)-dn,1.).xzy);
+          vec3 Ng=normalize(vec3(-(vG+gs*.35)-dn,1.).xzy);
           float wet=smoothstep(.95,.35,bare)*.8+mk.a;
           vec3 cgd=lit(ga*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25,vec3(.1,.12,.02));
           float k=smoothstep(.42,.58,bare+(cg.r-.5)*.5); c=mix(c,cgd,k);

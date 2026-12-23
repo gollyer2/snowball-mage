@@ -33,6 +33,8 @@ export class Boss {
     this.on = false; this.size = 1;
   }
 
+  // The bone behind part k, the middle of that part in the world, and how far out its iron is.
+  where(k) { const b = BODY[k]; return b && this.on ? [this.bone(b[0]), this.at(b[0], b[1], b[2], b[3]), b[4] * this.size] : null; }
   bone(n) { return this.a.bones.get(n) || this.root; }
   at(n, x = 0, y = 0, z = 0) { return this.v.set(x, y, z).applyMatrix4(this.bone(n).matrixWorld).toArray(); }
 

@@ -47,7 +47,7 @@ export class React {
       p.chips(x, y, z, 7, WHITE, { kind: C.ice, speed: 1.2, size: 0.8 }); p.burst(x, y, z, 0.28, { lumps: 2, glints: 12, dir: d }); this.fx.flash(e.p, mul(COLD, 5), 5, 0.22);
       s.play('ice_break', { p: e.p, v: 0.5, rate: 1.15 });
       if (e.on >= 0 && STUFF[e.on]) this.chipsOf(e.on, e.p, 4, d);
-      if (e.on < 0) this.snow.mark(1, x, z, 1.5, 0.9);
+      if (e.on < 0) this.snow.mark(1, x, z, 1.1, 0.6);
     } else {
       p.burst(x, y, z, 0.32 + e.r * 1.5, { dir: d, n: 11, lumps: 8, glints: 9 });
       this.puffs(11);
@@ -55,7 +55,7 @@ export class React {
       if (e.on >= 0 && STUFF[e.on]) { this.chipsOf(e.on, e.p, 6, d); s.play(STUFF[e.on][2], { p: e.p, v: 0.6, ref: 18 }); }
     }
     p.dens = p.quality;
-    if (low) this.snow.press(2, x, z, 0.42 + e.r * 1.3, 0.07, 0.05);
+    this.g.traces.small(e);
     this.cam.boom(e.p, 0.12);
     if (this.near(e.p) < 26) this.fx.wave(e.p, 0.9 + e.r, 0.35, 0.28);
     if (e.i >= 0) this.g.blocks.rattle?.(e.i, e.p);
@@ -77,7 +77,8 @@ export class React {
     this.puffs(18 + r * 15);
     if (cold) p.chips(x, y, z, 14 + r * 14, WHITE, { kind: C.ice, speed: 1.6, size: 1 + r * 0.5 });
     const g = this.floor(e.p);
-    if (y - g < r * 2.2) { p.ring_(x, g, z, r * 1.25, { speed: 0.8 + hard * 0.5 }); this.puffs(14 + r * 5); this.snow.press(2, x, z, r * 1.5, 0.12, 0.12); }
+    if (y - g < r * 2.2) { p.ring_(x, g, z, r * 1.25, { speed: 0.8 + hard * 0.5 }); this.puffs(14 + r * 5); }
+    this.g.traces.burst(e);
     p.dens = p.quality;
     if (r > 0.75) { s.play('hit_big', { p: e.p, v: clamp(0.45 + r * 0.3, 0, 1.1), rate: clamp(1.28 - r * 0.13, 0.75, 1.2), ref: 30, wet: 0.25 * r }); this.fx.wave(e.p, r * 3.2, 0.6 + hard * 0.5, 0.45); } else s.play('hit_snow', { p: e.p, v: 0.9, rate: 0.85 });
     this.cam.boom(e.p, 0.14 + r * 0.13 * (0.5 + hard));
@@ -89,7 +90,7 @@ export class React {
     p.dens = this.few();
     p.ring_(x, y, z, e.r * (0.7 + k * 0.6), { speed: 0.5 + k * 0.7 }); p.burst(x, y + 0.2, z, e.r * 0.55 * (0.6 + k), { up: 1.2, lumps: 10 + e.r * 12 });
     this.puffs(16 + e.r * 9); p.dens = p.quality;
-    if (!ice) this.snow.press(2, x, z, e.r * 1.35, 0.13, 0.13); else p.chips(x, y, z, 14, WHITE, { kind: C.ice });
+    if (!ice) this.g.traces.thump(e); else p.chips(x, y, z, 14, WHITE, { kind: C.ice });
     s.play(e.r > 0.7 ? 'hit_big' : 'hit_snow', { p: e.p, v: clamp(0.25 + e.r * 0.25, 0.2, 1) * (0.4 + k * 0.7), rate: 1.2 - e.r * 0.1, ref: 24, wet: 0.2 });
     this.cam.boom(e.p, (0.08 + e.r * 0.11) * (0.5 + k));
   }
@@ -99,7 +100,7 @@ export class React {
     if (this.t - (this.lastPlow || -1) < 0.03) return;
     if (this.t - (this.lastPlow || -1) > 0.6 && e.r > 0.9 && this.near(e.p) < 50) { this.g.hitch(0.03 + big * 0.045); this.fx.wave(e.p, e.r * 3, 0.7, 0.4); this.s.play('hit_big', { p: e.p, v: 0.5 + big * 0.5, rate: 1.1 - big * 0.2, ref: 26, wet: 0.3 }); }
     this.lastPlow = this.t;
-    p.dens = this.few(0.8); p.burst(x, y, z, 0.35 + e.r * 0.42, { n: 5 + e.r * 5, lumps: 6 + e.r * 6, speed: 1 + k * 0.4 }); this.puffs(8 + e.r * 5); p.dens = p.quality;
+    this.g.traces.plow(e); p.dens = this.few(0.8); p.burst(x, y, z, 0.35 + e.r * 0.42, { n: 5 + e.r * 5, lumps: 6 + e.r * 6, speed: 1 + k * 0.4 }); this.puffs(8 + e.r * 5); p.dens = p.quality;
     this.cam.boom(e.p, 0.05 + big * 0.13 * (0.4 + k));
   }
 
@@ -191,8 +192,8 @@ export class React {
     if (low) {
       p.dens = a; p.ring_(x, g, z, R * 0.55, { speed: 1.1, n: 12 + R * 5 }); p.dens = p.quality;
       for (let i = 0; i < (10 + R * 7) * a; i++) { const q = Math.random() * TAU, v = 2 + Math.random() * R * 1.4; p.bit(p.lump, C.snow, x, g + 0.2, z, Math.cos(q) * v, 3 + Math.random() * R * 1.7, Math.sin(q) * v, 0.06 + Math.random() * 0.17, 2 + Math.random() * 1.6); }
-      this.snow.mark(blue ? 1 : 2, x, z, R * (blue ? 1.2 : 0.95), 0.95, 0.35); if (!blue) this.snow.mark(3, x, z, R * 1.1, 0.7);
-      this.snow.press(2, x, z, R * 0.8, 0.12, 0.13);
+      if (!blue) this.snow.mark(2, x, z, R * 1.05, 0.95, 0.2);
+      this.g.traces.scorch(x, z, R * (blue ? 1 : 0.8), blue);
     }
     this.puffs(20 + R * 6);
     s.play('explode', { p: e.p, v: clamp(0.35 + R * 0.1, 0.4, 1.15), rate: clamp(1.35 - R * 0.06, 0.8, 1.3), gap: 0.06, ref: 34, wet: 0.5 });
@@ -216,7 +217,7 @@ export class React {
     for (let i = 0; i < (6 + R * 3) * a; i++) { const q = Math.random() * TAU, d = Math.sqrt(Math.random()) * R, f = d / R; this.p.puff(P.mist, x + Math.cos(q) * d, g + 0.3, z + Math.sin(q) * d, Math.cos(q) * 1.5, 0.4 + Math.random(), Math.sin(q) * 1.5, 1.4 + Math.random() * 1.4, 0.4, 1.2 + R * 0.09, { c: [0.72, 0.90, 1], a: 0.34 * (1 - f * 0.4), pull: 0.1, drag: 1.4 }); }
     for (let i = 0; i < (14 + R * 7) * a; i++) { const q = Math.random() * TAU, d = Math.random() * R; this.p.dot(S.crystal, x + Math.cos(q) * d, g + Math.random() * R * 0.5, z + Math.sin(q) * d, 0, 0.6 + Math.random(), 0, 0.8 + Math.random() * 1.4, 0.10, 0.03, [1.8, 2.8, 3.4], { drag: 1, pull: -0.3, swirl: 3 }); }
     this.puffs(6 + R * 2);
-    if (y - g < R) this.snow.mark(1, x, z, R * 1.1, 1, 0.55);
+    if (y - g < R) { this.snow.mark(1, x, z, R * 1.1, 0.8, 0.45); this.g.traces.freeze(x, z, R); }
     this.s.play('freeze', { p: e.p, v: clamp(0.4 + R * 0.04, 0, 1), ref: 24, gap: 0.15 });
   }
 
@@ -228,7 +229,7 @@ export class React {
     fx.boom([x, y + R * 0.15, z], R * 1.02, 2, 1.7); fx.flash([x, y + 1, z], [17, 20, 27], 12 + R * 4, 0.5, 0.04); fx.wave(e.p, R * 3.4, 1.7, 0.65);
     p.dens = a; p.ring_(x, g, z, R * 0.8, { kind: P.steam, speed: 1.7, n: 26 + R * 5 }); p.dens = p.quality;
     p.sparks(x, y, z, 70 * a, [7, 8, 10], { speed: 16 + R * 2, size: 0.05 }); p.chips(x, y, z, 26 * a, WHITE, { kind: C.ice, speed: 3.4, up: 1.8, size: 1.5 });
-    this.snow.mark(3, x, z, R, 0.7); this.snow.press(2, x, z, R * 0.8, 0.12, 0.13); this.puffs(40);
+    if (y - g < R) this.g.traces.split(x, z, R); this.puffs(40);
     this.s.play('explode', { p: e.p, v: 1.05, rate: 1.12, ref: 42, wet: 0.6 }); this.s.play('steam', { p: e.p, v: 0.9, ref: 30 }); this.s.play('ice_break', { p: e.p, v: 0.8, rate: 0.8 }); this.s.dip(0.35);
     this.cam.boom(e.p, 0.5 + R * 0.03); this.g.hitch(0.075);
   }
@@ -239,6 +240,7 @@ export class React {
     this.p.chips(x, g + 0.4, z, 24 * a, WHITE, { kind: C.ice, speed: 1.8, up: 1.7, size: 1.3 }); this.puffs(26);
     this.s.play('ice_grow', { p: e.p, v: 1, ref: 28, wet: 0.35 }); this.s.play('hit_big', { p: e.p, v: 0.55, rate: 1.15 });
     this.fx.flash([x, y + 1.5, z], mul(COLD, 20), 8 + R * 2, 0.8); this.fx.wave(e.p, R * 2, 0.8, 0.5); this.cam.boom(e.p, 0.34);
+    this.snow.press(8, x, z, R * 1.5, 0.12, 0.16, Math.random() * TAU); this.g.traces.freeze(x, z, R * 1.5);
   }
 
   // ------------------------------------------------------------------------------------ gravity, sky
@@ -246,11 +248,12 @@ export class React {
   well(e) {
     const h = this.fx.hole(e.p, e.r, e.life); this.wells.push({ p: e.p, r: e.r, t: this.g.clock, life: e.life, h, n: 0 });
     this.s.play('gravity_open', { p: e.p, v: 1, ref: 40, wet: 0.3 }); this.s.dip(0.4); this.cam.boom(e.p, 0.2);
+    this.g.traces.whirl(e.p[0], e.p[2], e.r * 0.95, e.life);
   }
   wellEnd(e) {
     const { p, fx } = this, [x, y, z] = e.p, R = e.r, g = this.floor(e.p), a = this.few(1.3);
     this.wells = this.wells.filter((w) => w.p[0] !== x);
-    fx.flash(e.p, mul(VIOLET, 48), 20 + R * 3, 0.55, 0.04); fx.boom(e.p, R * 0.55, 2, 0.9); fx.wave(e.p, R * 3.4, 2.1, 0.75);
+    fx.flash(e.p, mul(VIOLET, 48), 20 + R * 3, 0.55, 0.04); fx.boom(e.p, R * 0.55, 2, 1.1, 3.4); this.g.traces.burstOut(x, z, R); fx.wave(e.p, R * 3.4, 2.1, 0.75);
     p.sparks(x, y, z, 110 * a, [6, 5, 12], { speed: 26, size: 0.05, kind: S.streak, drag: 1.6 }); p.dens = a; p.ring_(x, g, z, R * 0.7, { speed: 1.6, n: 44 }); p.dens = p.quality; this.puffs(44);
     this.s.play('gravity_burst', { p: e.p, v: 1.15, ref: 48, wet: 0.7 }); this.s.play('explode', { p: e.p, v: 0.7, rate: 0.8, ref: 40 }); this.s.dip(0.25);
     this.cam.boom(e.p, 0.75); this.g.hitch(0.09); this.g.heat(1);
@@ -272,7 +275,7 @@ export class React {
     p.sparks(x, y + 2, z, 260 * a, [14, 5.4, 1.3], { speed: 34, size: 0.07, drag: 0.9, life: 2.2 }); p.dens = a; p.ring_(x, y, z, 11, { speed: 1.9, n: 74 }); p.dens = p.quality;
     for (let i = 0; i < 26 * a; i++) { const q = Math.random() * TAU, v = 2 + Math.random() * 9; p.puff(P.dark, x + Math.cos(q) * 3, y + 2, z + Math.sin(q) * 3, Math.cos(q) * v, 4 + Math.random() * 9, Math.sin(q) * v, 3.5 + Math.random() * 3, 2, 5 + Math.random() * 3, { c: [0.12, 0.105, 0.115], a: 0.7, drag: 1.1, pull: -0.6, swirl: 2 }); }
     for (let i = 0; i < 90 * a; i++) { const q = Math.random() * TAU, v = 5 + Math.random() * 15; p.bit(p.lump, C.snow, x, y + 0.5, z, Math.cos(q) * v, 6 + Math.random() * 15, Math.sin(q) * v, 0.12 + Math.random() * 0.34, 3 + Math.random() * 2); }
-    this.snow.mark(2, x, z, 15, 1, 0.3); this.snow.mark(3, x, z, 17, 0.8); this.puffs(120);
+    this.snow.mark(2, x, z, 15, 1, 0.3); this.g.traces.fallen(x, y, z, 17, true); this.puffs(120);
     this.s.play('explode', { p: e.p, v: 1.3, rate: 0.62, ref: 110, wet: 1, gap: 0 }); this.s.play('hit_big', { p: e.p, v: 1.1, rate: 0.6, ref: 100, wet: 0.7 }); this.s.dip(0.12);
     this.cam.boom(e.p, 1.6); this.g.hitch(0.12); this.g.flash(0.32); this.g.heat(1); this.g.trees?.(e.p, 60);
   }
@@ -283,7 +286,7 @@ export class React {
     fx.flash([x, y + 8, z], [46, 56, 86], 90, 1.4, 0.1); fx.wave(e.p, 80, 3, 1.2); fx.boom([x, y + 4, z], 17, 2, 2.8);
     p.dens = a; p.ring_(x, y, z, 14, { speed: 2.2, n: 96 }); p.burst(x, y + 2, z, 5, { n: 60, lumps: 110, glints: 90, speed: 1.4 }); p.dens = p.quality;
     for (let i = 0; i < 26 * a; i++) { const q = (i / 26) * TAU, v = 15 + Math.random() * 9; p.puff(P.powder, x + Math.cos(q) * 7, y + 1, z + Math.sin(q) * 7, Math.cos(q) * v, 1.5 + Math.random() * 3, Math.sin(q) * v, 3.6 + Math.random() * 2, 2.4, 6.5, { a: 0.85, drag: 0.95, pull: 0.2 }); }
-    this.puffs(180);
+    this.puffs(180); this.g.traces.fallen(x, y, z, 24, false);
     this.s.play('hit_big', { p: e.p, v: 1.4, rate: 0.45, ref: 130, wet: 1, gap: 0 }); this.s.play('explode', { p: e.p, v: 1.1, rate: 0.5, ref: 110, wet: 0.8, gap: 0 }); this.s.play('collapse', { p: e.p, v: 1, rate: 0.75, ref: 90 }); this.s.dip(0.08);
     this.cam.boom(e.p, 2.2); this.g.hitch(0.16); this.g.flash(0.42); this.g.heat(1); this.g.trees?.(e.p, 90);
   }
@@ -299,7 +302,7 @@ export class React {
   crater(e) {
     const [x, z] = e.p, H = this.g.world.H;
     this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3)]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), 1); this.g.terrain.touched();
-    this.snow.press(2, x, z, e.r * 1.05, 0.13, 0.16);
+    this.snow.press(5, x, z, e.r * 1.3, 0.13, 0.12 + Math.min(e.r, 9) * 0.035, Math.random() * TAU, 0);
     const y = heightAt(H, x, z), a = this.few();
     for (let i = 0; i < clamp(e.r * 9, 6, 60) * a; i++) { const q = Math.random() * TAU, v = 1.5 + Math.random() * e.r * 1.6; this.p.bit(this.p.lump, C.snow, x + Math.cos(q) * e.r * 0.4, y + 0.3, z + Math.sin(q) * e.r * 0.4, Math.cos(q) * v, 2.5 + Math.random() * e.r * 1.5, Math.sin(q) * v, 0.07 + Math.random() * 0.06 * (2 + e.r), 2.4); }
   }
@@ -310,7 +313,7 @@ export class React {
   timeStop(e) { this.s.play('time_stop', { v: 1, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 2.4, 1.1); this.cam.add(0.2); this.g.stopped = true; this.fx.fall.still = true; }
   timeGo() { this.s.play('time_go', { v: 1, clear: true, spread: 0 }); const p = this.g.pl; this.fx.wave([p.x, p.y + 1, p.z], 60, 2.2, 0.8); this.g.stopped = false; this.fx.fall.still = false; this.cam.add(0.25); }
   rewind(e) { this.s.play('rewind', { v: 1, clear: true, spread: 0, rate: 1.25 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 1.8, 1.2); this.g.reversed = true; this.burning.clear(); }
-  rewound(e) { this.g.reversed = false; this.p.after(this.g.clock); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8); }
+  rewound(e) { this.g.splats.back(this.g.clock); this.g.reversed = false; this.p.after(this.g.clock); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8); }
   join(e) { const m = STUFF[e.m] || STUFF[0]; this.s.play(m[2], { p: e.p, v: 0.35, rate: 1.5, gap: 0.02 }); this.fx.flash(e.p, [2.2, 3, 4], 3, 0.25); }
 
   // ------------------------------------------------------------------------------------------ the mage
@@ -348,7 +351,7 @@ export class React {
     for (let i = 0; i < 4; i++) this.p.puff(P.steam, x, y, z, (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2, 1.4, 0.25, 1, { a: 0.6, pull: -0.7 });
     this.fx.flash(e.p, mul(FIRE, 9), 6, 0.3); this.g.story?.foeDown(e);
   }
-  bossHit(e) { this.g.boss?.hit(e); }
+  bossHit(e) { this.g.traces.boss(e, this.g.boss?.where(e.part)); this.g.boss?.hit(e); }
   tree(e) { this.s.play('wood_break', { p: e.p, v: 0.9, rate: 0.8, ref: 28 }); this.dropSnow(e.i, 1); }
 
   // The snow on a tree comes down in one go.
@@ -408,11 +411,11 @@ export class React {
       }
       // on the ground: a furrow, and snow thrown up on both sides
       const touch = a[14] > 0, gy = heightAt(g.world.H, o.x, o.z), ice = gy < LAKE.level && overLake(o.x, o.z), hv = Math.hypot(vx, vz);
-      const step = Math.max(0.12, r * 0.2);
+      const step = Math.max(0.16, r * 0.3);
       if (touch && !ice) {
         const w = this.trail.get(o.id) || { x: o.x, z: o.z }; let dx = o.x - w.x, dz = o.z - w.z, d = Math.hypot(dx, dz);
         if (d > 6) { w.x = o.x; w.z = o.z; d = 0; }
-        while (d > step) { w.x += (dx / d) * step; w.z += (dz / d) * step; const cut = Math.min(r * 0.62 + 0.1, 2.6); this.snow.press(1, w.x, w.z, cut, 0.11, 0.05 + Math.min(r, 2) * 0.03); if (kind === K.fire) this.snow.mark(0, w.x, w.z, cut * 0.9, 0.7); else if (kind === K.ice) this.snow.mark(1, w.x, w.z, cut, 0.8); dx = o.x - w.x; dz = o.z - w.z; d = Math.hypot(dx, dz); }
+        while (d > step) { w.x += (dx / d) * step; w.z += (dz / d) * step; this.g.traces.furrow(kind, w.x - (dx / d) * step * 0.5, w.z - (dz / d) * step * 0.5, dx, dz, r, step); dx = o.x - w.x; dz = o.z - w.z; d = Math.hypot(dx, dz); }
         this.trail.set(o.id, w);
       } else this.trail.delete(o.id);
       if (touch && hv > 2.5 && this.room > 0) {
@@ -473,7 +476,6 @@ export class React {
         const a = Math.random() * TAU, R = w.r * (0.55 + Math.random() * 0.6), life = 0.7 + Math.random() * 0.5, x = w.p[0] + Math.cos(a) * R, z = w.p[2] + Math.sin(a) * R, y0 = heightAt(g.world.H, x, z) + 0.2, y = Math.random() < 0.6 ? y0 : w.p[1] + (Math.random() - 0.5) * R, vx = (w.p[0] - x) / life, vy = (w.p[1] - y) / life, vz = (w.p[2] - z) / life, t = 0.55;
         if (Math.random() < 0.35) p.puff(P.powder, x, y, z, vx - vz * t, vy, vz + vx * t, life * 0.9, 0.5, 0.18, { a: 0.55, drag: 0.02, pull: 0, swirl: 0, floor: -99 }); else p.dot(S.streak, x, y, z, vx - vz * t, vy, vz + vx * t, life * 0.9, 0.03, 0.02, [1.6, 1.4, 2.6], { drag: 0.02, pull: 0, floor: -99 });
       }
-      if (this.t - (w.press || -1) > 0.12) { w.press = this.t; const a = Math.random() * TAU, d = Math.random() * w.r * 0.8; this.snow.press(2, w.p[0] + Math.cos(a) * d, w.p[2] + Math.sin(a) * d, 0.8 + Math.random(), 0.12, 0.02); }
     }
 
     // Moon and comet on their way.
@@ -499,7 +501,7 @@ export class React {
       const front = -7 + t * 17, k = smooth(4.2, 2.4, t); slide = Math.max(slide, k); this.cam.add(dt * 0.9 * k);
       if (still) continue;
       const n = dt * 120 * k * p.quality;
-      for (let q = 0; q < n; q++) { const sx = (Math.random() - 0.5) * 21, b = front - Math.random() * 7, x = w.x + w.d[0] * b - w.d[1] * sx, z = w.z + w.d[1] * b + w.d[0] * sx, y = heightAt(g.world.H, x, z), v = 9 + Math.random() * 8; p.puff(P.powder, x, y + 0.3, z, w.d[0] * v, 1.2 + Math.random() * 3.4, w.d[1] * v, 1.3 + Math.random() * 1.1, 0.7, 2.2 + Math.random() * 1.6, { a: 0.75, drag: 1.3, pull: 1 }); if (Math.random() < 0.3) this.snow.press(1, x, z, 0.7 + Math.random() * 0.7, 0.09, 0.05); if (Math.random() < 0.4) p.bit(p.lump, C.snow, x, y + 0.4, z, w.d[0] * v * 1.4 + (Math.random() - 0.5) * 5, 2 + Math.random() * 5, w.d[1] * v * 1.4 + (Math.random() - 0.5) * 5, 0.05 + Math.random() * 0.13, 1.8); }
+      for (let q = 0; q < n; q++) { const sx = (Math.random() - 0.5) * 21, b = front - Math.random() * 7, x = w.x + w.d[0] * b - w.d[1] * sx, z = w.z + w.d[1] * b + w.d[0] * sx, y = heightAt(g.world.H, x, z), v = 9 + Math.random() * 8; p.puff(P.powder, x, y + 0.3, z, w.d[0] * v, 1.2 + Math.random() * 3.4, w.d[1] * v, 1.3 + Math.random() * 1.1, 0.7, 2.2 + Math.random() * 1.6, { a: 0.75, drag: 1.3, pull: 1 }); if (Math.random() < 0.3) this.snow.press(5, x, z, 0.7 + Math.random() * 0.7, 0.10, 0.12, Math.atan2(w.d[0], w.d[1]), 0.8); if (Math.random() < 0.05) this.g.traces.spray([x, y + 0.4 + Math.random() * 2, z], 1.6, 1, [w.d[0], 0, w.d[1]], { along: 2.4 }); if (Math.random() < 0.4) p.bit(p.lump, C.snow, x, y + 0.4, z, w.d[0] * v * 1.4 + (Math.random() - 0.5) * 5, 2 + Math.random() * 5, w.d[1] * v * 1.4 + (Math.random() - 0.5) * 5, 0.05 + Math.random() * 0.13, 1.8); }
       // Behind the front the powder stands up like a wall.
       w.n = (w.n || 0) + dt * 46 * k * p.quality;
       while (w.n > 1) { w.n--; const sx = (Math.random() - 0.5) * 20, b = front - 1 - Math.random() * 9, x = w.x + w.d[0] * b - w.d[1] * sx, z = w.z + w.d[1] * b + w.d[0] * sx, v = 11 + Math.random() * 6; p.puff(P.powder, x, heightAt(g.world.H, x, z) + 0.9, z, w.d[0] * v, 2 + Math.random() * 3, w.d[1] * v, 1.9 + Math.random() * 1.3, 1.5, 4.6 + Math.random() * 2, { a: 0.6, drag: 0.75, pull: 0.5, swirl: 1.4 }); }

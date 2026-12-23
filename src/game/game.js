@@ -12,6 +12,7 @@ import { U } from '../render/glsl.js';
 import { Particles } from '../render/particles.js';
 import { bakeClouds, bakeMountains, bakeVolume, makeFarForest, makeMountains } from '../render/far.js';
 import { makeSky, setMood } from '../render/sky.js';
+import { Splats } from '../render/splats.js';
 import { makeFall, makeIce, setHearths, SnowMap, Terrain } from '../render/terrain.js';
 import { tileArrays } from '../render/textures.js';
 import { MAT } from '../world/build.js';
@@ -25,6 +26,7 @@ import { Moves } from './moves.js';
 import { React } from './react.js';
 import { Sight } from './sight.js';
 import { Spells } from './spells.js';
+import { Traces } from './traces.js';
 import { Story } from './story.js';
 
 export class Game {
@@ -73,8 +75,10 @@ export class Game {
     this.fx = new Fx(e, vol, w.H, this.terrain.uH);
     this.balls = new Balls(e, vol);
     this.sight = new Sight(w, this.blocks);
+    this.splats = new Splats(e, this.blocks);
     this.camera = new Camera(e.cam, this.sight, w.H);
     this.spells = new Spells(this);
+    this.traces = new Traces(this);
     this.react = new React(this);
     const [mage, cinder, boss] = await figures;
     this.mage = new Mage(this, mage); this.moves = new Moves(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
@@ -178,7 +182,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
+    this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -233,7 +237,7 @@ export class Game {
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L);
-    this.react.update(dt, L);
+    this.react.update(dt, L); this.traces.update(this.paused ? 0 : dt * rate); this.splats.update(now);
     this.fx.flakes.update(this.paused ? 0 : dt, pl, this.stopped ? 0.15 : 1);
     const G = this.aims || (this.aims = []); G.length = 0;
     if (spells.mark) G.push({ k: 'aim', x: spells.mark[0], z: spells.mark[2], r: spells.markR, f: -1, c: spells.casting === 'moon' ? VIOLET : EMBER });

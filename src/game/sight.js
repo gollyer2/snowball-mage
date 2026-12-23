@@ -1,5 +1,6 @@
 // What a straight line meets: the ground, the ice, every standing or fallen piece. Used to aim and to
 // keep the camera out of walls.
+import { quatRot } from '../core/util.js';
 import { SHAPE } from '../world/build.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
 
@@ -50,5 +51,12 @@ export class Sight {
     }
     this.hit.t = best; this.hit.i = id;
     return this.hit;
+  }
+
+  // Which way the side of piece i faces at that place, in the world.
+  side(i, p) {
+    const o = i * 16 + 8, D = this.b.dyn, H = this.w.half, q = [D[o + 4], D[o + 5], D[o + 6], D[o + 7]], l = quatRot([-q[0], -q[1], -q[2], q[3]], p[0] - D[o], p[1] - D[o + 1], p[2] - D[o + 2]);
+    let a = 0, best = -1e9; for (let k = 0; k < 3; k++) { const e = Math.abs(l[k]) - H[i * 3 + k]; if (e > best) { best = e; a = k; } }
+    const n = [0, 0, 0]; n[a] = Math.sign(l[a]) || 1; return quatRot(q, n[0], n[1], n[2]);
   }
 }

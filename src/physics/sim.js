@@ -636,11 +636,11 @@ export class Sim {
       case KIND.glacier: this.glacier(p, s.r, s.dmg); return true;
       case KIND.hole: this.openWell(p, 8 + s.r * 7, s.dmg); return true;
       case KIND.ice: {
-        if (!isBlock) { this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat }); this.freeze(p[0], p[1], p[2], 1.5); return true; }
+        if (!isBlock) { this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: -1, d }); this.freeze(p[0], p[1], p[2], 1.5); return true; }
         // Goes straight through, freezing as it goes.
         this.setFrost(tag, 0.45);
         for (const j of tag < this.w.nBlocks ? this.g.adj[tag] : []) this.setFrost(j, 1);
-        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat });
+        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: tag, n: n ? [n.x, n.y, n.z] : [0, 1, 0], d });
         const e = 3.2 * pow;
         if (this.frost[tag] > 0.5) this.shatter(tag, e); else if (!this.knock(tag, d, e, sp)) return true;
         s.skip = s.skip || new Set(); s.skip.add(tag);
@@ -652,7 +652,7 @@ export class Sim {
           const o = this.blast(p[0], p[1], p[2], 0.6 + s.r * 1.8 + s.dmg * 0.12, 0.8 * pow, { dir: d, max: Math.max(1, Math.round(s.r * 7 * s.dmg)), noFoes: true, boss: 0 });
           if (!o) this.knock(tag, d, 1.35 * pow, sp);
         } else this.blast(p[0], p[1], p[2], 1.1 + s.r, 0.6 * pow, { dir: [d[0], 0.3, d[2]], noFoes: true, max: 4, boss: 0 });
-        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: isBlock ? tag : -1, n: n ? [n.x, n.y, n.z] : [0, 1, 0] });
+        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: isBlock ? tag : -1, n: n ? [n.x, n.y, n.z] : [0, 1, 0], d });
         return true;
       }
     }
@@ -994,7 +994,7 @@ export class Sim {
     this.tags.delete(b.col.handle);
     this.world.removeRigidBody(b.body);
     if (!quiet) {
-      this.ev.push({ e: 'burst', p: [b.x, b.y, b.z], r: b.r, k: b.kind, v });
+      this.ev.push({ e: 'burst', p: [b.x, b.y, b.z], r: b.r, k: b.kind, v, d: [b.vx / (v + 0.01), b.vy / (v + 0.01), b.vz / (v + 0.01)] });
       if (v > 4) this.blast(b.x, b.y, b.z, b.r * 1.9 + 0.8, (0.7 + b.r * 1.2) * clamp(v / 12, 0.4, 2) * b.dmg, { dir: [b.vx / (v + 1), 0.2, b.vz / (v + 1)], freeze: b.kind === KIND.ice, boss: 0 });
     }
   }

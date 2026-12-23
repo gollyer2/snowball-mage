@@ -118,8 +118,10 @@ export class Particles {
             vec3 c=kind==2?mix(vec3(.75,.05,.01),mix(vec3(1.,.30,.04),vec3(1.,.80,.36),smoothstep(.35,.95,h)),smoothstep(.05,.45,h)):mix(vec3(.01,.05,.55),mix(vec3(.05,.42,1.),vec3(.75,.97,1.),smoothstep(.4,.95,h)),smoothstep(.05,.45,h));
             float a=d*vC.a*soft; gl_FragColor=vec4(c*vC.rgb*(1.+4.6*h*h)*a,a*.35); return; }
           vec4 n1=texture(uVolT,q+vec3(0.,f*.10,f*.06)), n2=texture(uVolT,q*2.7+vec3(.3,-f*.16,0.));
-          float n=n1.r*.62+n2.b*.38, er=mix(.52,1.18,pow(f,.72)); if(kind==6) er=.62+f*.3;
-          float body=sqrt(1.-r2); float d=body*1.32-(1.-n)*er*1.5; d=smoothstep(0.,kind==0?.42:.62,d); if(d<=.004) discard;
+          // As it gets old the fine noise takes over: a puff tears into wisps instead of fading as one round spot.
+          float n=mix(n1.r*.62+n2.b*.38,n1.r*.46+n2.b*.54,f); n=(n-.5)*(1.+f*.35)+.5; float er=mix(.52,1.18,pow(f,.72)); if(kind==6) er=.62+f*.3;
+          // The noise pushes the outline about as well: no puff is ever a round ball.
+          vec2 wu=vU*1.05+(n1.rg-vec2(.5,.46))*1.15; float body=pow(max(1.-dot(wu,wu),0.),mix(.5,.30,f))*smoothstep(1.,.80,r2); float d=body*1.32-(1.-n)*er*1.5; d=smoothstep(0.,(kind==0?.42:.62)+f*.38,d); if(d<=.004) discard;
           float a=d*vC.a*soft*smoothstep(1.,.62,f)*smoothstep(0.,.035,f+.012);
           // a lumpy ball of powder: normal from the sphere pushed about by the noise
           vec3 e=vec3(.05,0.,0.); float gx=texture(uVolT,q+e.xyy).r-n1.r, gy=texture(uVolT,q+e.yxy).r-n1.r;

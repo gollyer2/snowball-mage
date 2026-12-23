@@ -151,6 +151,8 @@ vec3 snowLit(vec3 alb, vec3 N, vec3 V, vec3 P, float ao, float sh, float glintAm
 export const GROUND = /* glsl */ `
 uniform sampler2D uSnowA, uSnowB; uniform vec3 uSnowPx; uniform vec4 uHearth[5];
 vec2 snowUv(vec2 xz){ return xz*uSnowPx.z+.5; }
+// Whatever has been pressed down deep keeps no heap: a new track cuts through the edge of an older one.
+float heaped(vec2 a){ return a.g*(1.-.92*smoothstep(.075,.125,a.r)); }
 float melted(vec2 xz){
   float m=0.; float n=nz(xz*.55)*.9+nz(xz*1.9+7.)*.45;
   for(int i=0;i<5;i++){ float d=distance(xz,uHearth[i].xy); if(uHearth[i].z>.05) m=max(m,1.-smoothstep(uHearth[i].z-2.6,uHearth[i].z+.4,d+n*1.3)); }

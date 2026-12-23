@@ -8,7 +8,7 @@ import { HEAD, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
 
-const FETCH = /* glsl */ `
+export const FETCH = /* glsl */ `
 uniform highp sampler2D uDyn, uFix; uniform float uAlpha, uSimT;
 attribute float aId;
 vec3 qrot(vec4 q, vec3 v){ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }

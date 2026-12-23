@@ -19,7 +19,7 @@ export class Fx {
       extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
       vs: 'attribute vec4 b0,b1; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ; void main(){ vA=b0; vB=b1; vP=b0.xyz+position*b0.w; vec4 mv=viewMatrix*vec4(vP,1.); vZ=-mv.z; gl_Position=projectionMatrix*mv; }',
       fs: /* glsl */ `${HEAD}${LIGHT} uniform highp sampler3D uVolT; uniform highp sampler2D uHalf; uniform vec2 uHalfPx; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ;
-        void main(){ // vA: middle, radius · vB: age 0..1, seed, temper, unused
+        void main(){ // vA: middle, radius · vB: age 0..1, seed, temper, violet light inside
           vec3 ro=uCam-vA.xyz, rd=normalize(vP-uCam); float R=vA.w, b=dot(ro,rd), c=dot(ro,ro)-R*R, h=b*b-c; if(h<0.) discard; h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
           float sc=texture2D(uHalf,gl_FragCoord.xy*uHalfPx).r*length(vP-uCam)/vZ; t1=min(t1,sc); if(t1<=t0) discard;
           float f=vB.x, seed=vB.y; int k=int(vB.z+.5); const int N=38; float ds=(t1-t0)/float(N), j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); vec3 C=vec3(0.); float T=1.;
@@ -35,6 +35,7 @@ export class Fx {
             float d2,n2; { float E1; vec3 p2=p+uSun*.17; { float E0; DENS(p2,d2,n2); E1=E0; } }
             float sh=mix(Sh.y,p.y<0.?Sh.x:Sh.z,min(p.y<0.?-p.y*5.5:p.y*3.3,1.)); // a large cloud can stand with its foot in the shade and its head in the sun
             vec3 lt=k==2?amb*(mix(.68,.30,sh)+1.15*nn*nn)+sunk*(sh*(exp(-d2*1.5)*.62+.16*smoothstep(.25,.75,nn))+(1.-sh)*.07):amb*(.35+.55*nn)+sunk*sh*exp(-d2*2.2)*.85;
+            em+=vec3(.52,.36,1.)*vB.w*(.25+nn)*exp(-vB.x*6.5)*(1.-min(length(p),1.)*.55);
             float a=1.-exp(-d*ds*(k==2?1.55*(1.-f*.62):3.6)/max(R*.16,.25)); C+=T*a*(S*lt+em); T*=1.-a; if(T<.015) break; }
           float A=1.-T; gl_FragColor=vec4(fogged(C/max(A,1e-3),vA.xyz)*A,A); }`,
     });
@@ -68,7 +69,7 @@ export class Fx {
     this.v = new THREE.Vector3();
   }
 
-  boom(p, r, kind = 0, life = 1.5) { if (this.booms.length >= BOOMS) this.booms.shift(); this.booms.push({ p, r, kind, life, t: this.now, seed: Math.random() }); }
+  boom(p, r, kind = 0, life = 1.5, glow = 0) { if (this.booms.length >= BOOMS) this.booms.shift(); this.booms.push({ p, r, kind, life, glow, t: this.now, seed: Math.random() }); }
   flash(p, c, r, life = 0.5, hold = 0) { if (this.flashes.length > 40) this.flashes.shift(); this.flashes.push({ p, c, r, life, hold, t: this.t }); }
   wave(p, r, k = 1, life = 0.7) { if (this.waves.length >= WAVES) this.waves.shift(); this.waves.push({ p, r, k, life, t: this.t }); }
   hole(p, r, life) { const h = { p, r, life, t: this.now, seed: Math.random() * 9 }; this.holes.push(h); return h; }
@@ -81,7 +82,7 @@ export class Fx {
     this.booms = this.booms.filter((b) => now - b.t < b.life && now >= b.t - 0.01);
     this.bl.forEach((l, j) => {
       const w = this.booms.filter((b) => (b.kind === 2) === (j === 1));
-      w.forEach((b, i) => { l.b0.array.set([b.p[0], b.p[1], b.p[2], b.r * 1.55], i * 4); l.b1.array.set([clamp01((now - b.t) / b.life), b.seed, b.kind, 0], i * 4); });
+      w.forEach((b, i) => { l.b0.array.set([b.p[0], b.p[1], b.p[2], b.r * 1.55], i * 4); l.b1.array.set([clamp01((now - b.t) / b.life), b.seed, b.kind, b.glow], i * 4); });
       l.g.instanceCount = w.length; l.q.visible = w.length > 0; if (w.length) l.b0.needsUpdate = l.b1.needsUpdate = true;
     });
 
