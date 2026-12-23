@@ -480,15 +480,15 @@ function treeMaterial(uni, depth) {
   // Holes cut into a crown look bad: the whole tree steps aside when the eye gets into it, or when it hides the mage
   // (see aside). How far it is gone travels along with its number, behind the point.
   const vs = /* glsl */ `${HEAD}${FETCH}${depth ? '' : 'flat varying float vSee;'}
-    varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO;
+    uniform float uKind; varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO;
     void main(){
-      Piece o=piece(); if(o.vis<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
+      Piece o=piece(); if(o.vis<.5||(uKind>.5&&color.b>.75&&o.snow<.3)){ gl_Position=vec4(2.,2.,2.,1.); return; } // under the snow of a birch there is nothing but the twig
       float s=o.h.x/.24; ${depth ? '' : 'vSee=1.-min(fract(aId)/.45,1.); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s; l.y-=o.h.y; vec4 col=color;
-      float part=col.b; if(part>.75) l-=normal*s*.16*(1.-o.snow);
+      float part=col.b; if(part>.75) l-=normal*s*(uKind>.5?.03:.16)*(1.-o.snow);
       // the wind in the boughs, and the shudder after a blow
       float sw=col.a; vec3 w=vec3(sin(uTime*1.1+o.p.x*.23+l.y*.35),0.,cos(uTime*.93+o.p.z*.21+l.y*.3)); vec3 off=w*sw*.055*s+uWind*sw*.03;
       off.y+=sin(uTime*2.3+dot(position,vec3(3.1,1.7,2.3))+o.seed*30.)*.022*sw*s;
-      float k=clamp((uSimT-o.shake)/1.4,0.,1.); if(k<1.) off+=vec3(sin(uTime*23.+l.y),0.,cos(uTime*19.+l.y))*.13*sw*(1.-k)*(1.-k);
+      float k=uSimT<o.shake?1.:clamp((uSimT-o.shake)/1.4,0.,1.); if(k<1.) off+=vec3(sin(uTime*23.+l.y),0.,cos(uTime*19.+l.y))*.13*sw*(1.-k)*(1.-k);
       vP=o.p+qrot(o.q,l)+off; vN=qrot(o.q,normal); vC=col; vF=vec4(o.frost*clamp((uSimT-o.since)*3.,0.,1.),o.heat,o.chr,o.snow); vO=vec3(o.seed,l.y/o.h.y*.5+.5,s); vK=vec4(position,o.tag);
       gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
     }`;

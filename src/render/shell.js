@@ -117,7 +117,7 @@ void main(){
     float T=way==${M.burst}?F:max(W-F,0.); vec3 H=s4.xyz; float sp=s4.w*(.45+.95*q3.x); vec3 v=normalize(N+H*(.55+.6*q3.y)+(q3-.5)*.8)*sp; v.y+=s4.w*.28; float into=dot(v,H); if(into<0.) v-=H*into*1.6; // nothing flies into what it has hit
     float hh=R*(1.-s2.w)*.26, fy=fl+hh, tl=0.; vec2 at; for(int i=0;i<2;i++){ tl=(v.y+sqrt(max(v.y*v.y+2.*g*max(S.y-fy,0.),0.)))/g; at=S.xz+v.xz*tl; fy=max(ground(at).x,${(LAKE.level).toFixed(2)})+hh; }
     float vb=min((g*tl-v.y)*.30,3.6), tb=2.*vb/g;
-    if(k==6||k==0||k==11) l+=(texture(uVolT,l*2.7+seed).rgb-.5)*.26*open*(k==6?1.:.6); // torn, not cut
+    if(k==6||k==7||k==0||k==11) l+=(texture(uVolT,l*2.7+seed).rgb-.5)*.26*open*(k==6||k==7?1.:.6); // torn, not cut
     if(T<tl) P=S+v*T-vec3(0.,.5*g*T*T,0.); else { float q=min(T-tl,tb); P=vec3(at.x,fy,at.y)+vec3(v.x,0.,v.z)*.36*q+vec3(0.,vb*q-.5*g*q*q,0.); }
     tw=(3.+8.*q3.y)*min(T,tl+tb)*sign(q3.z-.5); E=turn(ax,tw,qrot(s1,l*R*mix(s2.w,1.+d,dep)-mid));
     if(way==${M.burst}){ float end=smoothstep(W-1.3*q3.z-.4,W-.02-1.*q3.z,T); P.y-=end*hh*2.6; sc=1.-end*.4; } else sc=smoothstep(0.,.16,F); open=max(open,smoothstep(0.,.06,T)); }
@@ -131,7 +131,7 @@ void main(){
   if(s5.y!=0.) P+=qrot(s1,vec3(sign(c.x)*s5.y,0.,0.));
   // Each piece knows how it has turned.
   vP=P+E*sc; vL=l*mix(1.,mix(s2.w,1.,dep),pB.w); vN=way==${M.fold}?vec3(0.,1.,0.):qrot(s1,l); if(way==${M.burst}||way==${M.back}||way==${M.ring}) vN=normalize(mix(vN,normalize(E+1e-4),open*.8));
-  vD=d; vK=vec4(s2.xyz,R); vec4 qt=vec4(ax*sin(tw*.5),cos(tw*.5)); vQ=vec4(qt.w*s1.xyz+s1.w*qt.xyz+cross(qt.xyz,s1.xyz),qt.w*s1.w-dot(qt.xyz,s1.xyz)); vO=s0.xyz; vW=vec4(pB.w,pB.w>.5?dep:1.+step(.3,open)*(way==4?0.:1.),pB.z,pB.w>.5?heat:s5.x); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
+  vD=d; vK=vec4(s2.xyz,R); vec4 qt=vec4(ax*sin(tw*.5),cos(tw*.5)); vQ=vec4(qt.w*s1.xyz+s1.w*qt.xyz+cross(qt.xyz,s1.xyz),qt.w*s1.w-dot(qt.xyz,s1.xyz)); vO=s0.xyz; vW=vec4(pB.w,pB.w>.5?dep:k==7&&way==${M.burst}?3.+min(heat,1.):1.+step(.3,open)*(way==4?0.:1.),pB.z,pB.w>.5?heat:s5.x); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
 
 export class Shells {
   constructor(engine, vol, uH) {

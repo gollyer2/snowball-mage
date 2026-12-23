@@ -257,7 +257,7 @@ export class React {
   timeStop(e) { this.s.play('time_stop', { v: 1, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 2.4, 1.1); this.cam.add(0.2); this.g.stopped = true; this.fx.fall.still = true; }
   timeGo() { this.s.play('time_go', { v: 1, clear: true, spread: 0 }); const p = this.g.pl; this.fx.wave([p.x, p.y + 1, p.z], 60, 2.2, 0.8); this.g.stopped = false; this.fx.fall.still = false; this.cam.add(0.25); }
   rewind(e) { this.s.play('rewind', { v: 1, clear: true, spread: 0, rate: 1.25 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 1.8, 1.2); this.g.reversed = true; this.wells = []; this.burning.clear(); while (this.sky.length) this.dropSky(this.sky[0].k); }
-  rewound(e) { this.g.splats.back(this.g.clock); this.g.blast.after(this.g.clock); this.g.impacts.reset(); this.g.reversed = false; this.p.after(this.g.clock); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8); }
+  rewound(e) { this.snowBack(this.g.clock); this.g.splats.back(this.g.clock); this.g.blast.after(this.g.clock); this.g.impacts.reset(); this.g.reversed = false; this.p.after(this.g.clock); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8); }
   join(e) { const m = STUFF[e.m] || STUFF[0]; this.s.play(m[2], { p: e.p, v: 0.35, rate: 1.5, gap: 0.02 }); this.fx.flash(e.p, [2.2, 3, 4], 3, 0.25); }
 
   // ------------------------------------------------------------------------------------------ the mage
@@ -328,13 +328,16 @@ export class React {
 
   // The snow on a tree comes down in one go.
   dropSnow(i, k = 1) {
-    const b = this.g.blocks, w = this.g.world, o = i * 3, x = b.cur[o], y = b.cur[o + 1], z = b.cur[o + 2], h = w.half[i * 3 + 1], s = (this.shed = this.shed || new Set());
+    const b = this.g.blocks, w = this.g.world, o = i * 3, x = b.cur[o], y = b.cur[o + 1], z = b.cur[o + 2], h = w.half[i * 3 + 1], s = (this.shed = this.shed || new Map());
     if (s.has(i)) return;
-    s.add(i); b.shake(i, this.g.clock, 0);
+    s.set(i, this.g.clock); b.shake(i, this.g.clock, 0);
     for (let q = 0; q < 4 * k * this.few(); q++) { const f = Math.random(), a = Math.random() * TAU, r = (1 - f) * h * 0.42; this.p.puff(P.powder, x + Math.cos(a) * r, y - h + (0.25 + f * 0.7) * h * 2, z + Math.sin(a) * r, Math.cos(a) * 0.8, -0.5, Math.sin(a) * 0.8, 1.8 + Math.random(), 0.4, 1.4, { a: 0.7, drag: 1.2, pull: 2.6 }); }
     for (let q = 0; q < 22 * k * this.few(); q++) { const f = Math.random(), a = Math.random() * TAU, r = (1 - f) * h * 0.4; this.p.bit(this.p.lump, C.snow, x + Math.cos(a) * r, y - h + (0.25 + f * 0.7) * h * 2, z + Math.sin(a) * r, Math.cos(a), 0, Math.sin(a), 0.08 + Math.random() * 0.12, 3); }
     this.puffs(9);
   }
+
+  // Time runs backwards past the moment it came down: it lies on the branches again.
+  snowBack(now) { if (this.shed) for (const [i, t] of this.shed) if (t > now) { this.shed.delete(i); this.g.blocks.shake(i, -9, 1); } }
 
   // What a ball loses on its way: from its rim outwards, never between it and the eye.
   shed_(o, kind, r, vx, vy, vz, sp, dt, n) {
@@ -383,7 +386,7 @@ export class React {
 
   update(dt, lamps) {
     const { g, p, s } = this, cam = g.engine.cam.position, clock = g.clock, still = g.stopped || g.reversed;
-    this.t += dt; this.room = Math.min(260, this.room + dt * 420);
+    this.t += dt; if (g.reversed) this.snowBack(clock); this.room = Math.min(260, this.room + dt * 420);
     this.cold = damp(this.cold, g.stopped ? 1 : (g.moves?.hush || 0) * 0.45, 7, dt); this.back = damp(this.back, g.reversed ? 1 : 0, 6, dt);
     const u = g.engine.post.u; u.uCold.value = this.cold; u.uRewind.value = this.back; s.cold = Math.max(this.cold, this.back * 0.5);
     let roll = 0, rollR = 1, rollP = 0, slide = 0, fire = 0;

@@ -266,7 +266,7 @@ export class Impacts {
 
   comet(e) {
     const { p, fx, b, s, g } = this, [x, y, z] = e.p, G = [x, y, z], few = 1.2 * p.quality; p.hot(x, z, 12, 12);
-    g.shells.burst([x, y + 3, z], { r: 5, q: this.skyQ || [0, 0, 0, 1], seed: 0.37, kind: K.comet, hot: 1, k: 33, d: [0, 0.7, 0], floor: y, life: 8, inner: 0.4, heat: 0.85, cool: 0.2 });
+    g.shells.burst([x, y + 3, z], { r: 5, q: this.skyQ || [0, 0, 0, 1], seed: 0.37, kind: K.comet, hot: 1, k: 33, d: [0, 0.7, 0], floor: y, life: 9, inner: 0.52, heat: 1.25, cool: 0.24 });
     fx.boom([x, y + 4, z], 19, 0, 1.25); this.later(0.13, () => fx.boom([x + 1.5, y + 13, z - 1.5], 14, 0, 1.75)); this.later(0.34, () => fx.boom([x - 1, y + 22, z + 1], 11, 0, 1.8)); fx.flash([x, y + 8, z], [190, 84, 26], 110, 1.5, 0.1); fx.wave(G, 80, 2.8, 1.1); b.front([x, y + 1, z], { R: 46, T: 0.8, kind: FRONT.fire, k: 1.5, from: 4 }); b.front([x, y + 1, z], { R: 84, T: 1.0, kind: FRONT.air, k: 0.9, from: 4 }); this.rays([x, y + 3, z], 26, 54, 2, { up: true, T: 0.6, c: [1, 0.55, 0.2], k: 1.5, from: 3 });
     this.surge(G, { from: 6, R: 58, h: 3.1, T: 3, kind: WAVE.fire, hot: 1.5, w: 3, n: 1100, size: 2.2 }); this.spout(G, 84, 30, 0.72, { r: 6, el: 1.0, spread: 0.6, T: 0.36, a: 0.8 }); this.coals([x, y + 1, z], 62, 34, 0.40);
     p.sparks(x, y + 2, z, 200 * few, [14, 5.4, 1.3], { speed: 42, size: 0.07, drag: 0.8, life: 2.2 }); b.glow(G, { R: 14, kind: GLOW.coals, T: 80, k: 1.25 }); b.glow(G, { R: 36, kind: GLOW.cracks, T: 2.8, c: [1, 0.36, 0.07], k: 4, grow: 0.5 }); b.glow(G, { R: 17, kind: GLOW.cracks, T: 60, c: [1, 0.20, 0.02], k: 2.2, grow: 0.5 });

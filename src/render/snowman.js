@@ -78,7 +78,7 @@ function bits() {
   tube([[-0.655, 1.52, 0.14], [-0.74, 1.62, 0.13], [-0.77, 1.71, 0.10]], 0.011, 0.005, bark, [-0.66, 0, 0.17], 0.36, 5);
   // face and buttons
   for (const s of [-1, 1]) lump(s * 0.093, hy + 0.055, front(s * 0.093, hy + 0.055, hy, hr), 0.034, 0.26);
-  for (let i = -3; i <= 3; i++) { const x = i * 0.036, y = hy - 0.125 + i * i * 0.0065; lump(x, y, front(x, y, hy, hr), 0.0165, 0.28 + Math.abs(i) * 0.01); }
+  for (let i = -3; i <= 3; i++) { const x = i * 0.037, y = hy - 0.098 + i * i * 0.0070; lump(x, y, front(x, y, hy, hr, 0.985 + Math.abs(i) * 0.011), 0.0185, 0.28 + Math.abs(i) * 0.01); }
   for (let i = 0; i < 3; i++) { const y = mid[0] + 0.12 - i * 0.135; lump(0.01 * (i - 1), y, front(0, y, mid[0], mid[1], 0.985), 0.031, 0.25 + i * 0.02); }
   for (const s of [-1, 1]) { const y = hy + 0.125; tube([[s * 0.045, y - 0.012, front(0.045, y, hy, hr, 1.01)], [s * 0.09, y + 0.012, front(0.09, y, hy, hr, 1.02)], [s * 0.145, y - 0.002, front(0.145, y, hy, hr, 1.01)]], 0.009, 0.006, bark, [s * 0.09, y, 0.2], 0.29, 5); }
   const z = front(0, hy - 0.02, hy, hr) - 0.02; tube([[0, hy - 0.015, z], [0.004, hy - 0.012, z + 0.10], [0.012, hy - 0.022, z + 0.19], [0.022, hy - 0.045, z + 0.27]], 0.043, 0.008, [0.86, 0.25, 0.025, 0.6], [0, hy - 0.015, z - 0.03], 0.27, 10);
@@ -96,7 +96,11 @@ export class Snowman {
     // The scarf: the rings lie round the neck, one end hangs down in front, the other behind.
     const all = parts(wool, () => true), g = geometry(wool, all, (v, i) => {
       let s = 0, k = 0, side = 0; for (const c of ['X', 'Y', 'Z', 'W']) { const n = names[sj['get' + c](i)], w = sw['get' + c](i); if (n.startsWith('Scarf')) { s += w; k += w * +n.slice(-1); side = n[5] === 'A' ? 1 : -1; } }
-      const y = v.y; if (!s) { v.y += 0.03; v.x *= 0.94; v.z *= 0.94; return [0, 0]; }
+      const y = v.y;
+      if (!s) { // pushed out until it lies on the snow all round, thick and even
+        const a = Math.atan2(v.x, v.z), c = Math.cos(a), h = 1.290 - 0.010 * c + (y + 0.03 - 1.30 + 0.022 * c) * 0.72, w = clamp((Math.hypot(v.x, v.z) * 0.94 - 0.14) / 0.10, 0, 1.15), R = lerp(RIM(h) - 0.02, Math.max(0.314 - 3.2 * (h - 1.30) ** 2, RIM(h) + 0.026), w);
+        v.set(Math.sin(a) * R, h, Math.cos(a) * R); return [0, 0];
+      }
       // straight down over the balls; what was behind the mage's back is measured from the middle of the band
       const e = clamp01((1.30 - y) / 1.1), cx = side * lerp(0.075, side > 0 ? 0.47 : 0.27, e), cz = lerp(-0.27, side > 0 ? -0.72 : -0.75, e), dx = v.x - cx, dz = v.z - cz, ny = 1.275 - (1.30 - y) * 0.86, R = lerp(RIM(1.27) - 0.015, DRAPE(ny) + 0.055, smooth(0, 0.10, e)) + clamp(-dz, -0.03, 0.08), a = side > 0 ? 0.42 : Math.PI + 0.35, th = a + clamp(dx, -0.13, 0.13) / Math.max(R, 0.2);
       v.set(Math.sin(th) * R, ny + 0.03, Math.cos(th) * R); return [e * 0.9, a];

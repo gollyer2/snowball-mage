@@ -201,7 +201,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
+    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Map(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();

@@ -105,7 +105,7 @@ export class Blast {
       this.gm = mesh(g, mat({
         uniforms: U0, transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending, extra: ADD,
         vs: /* glsl */ `${HEAD} attribute vec4 s0,s1,s2,s3; varying vec3 vP; varying float vZ; flat varying vec4 vA,vB,vC,vD; void main(){ vP=s0.xyz+position*vec3(s0.w,s3.x,s0.w)*1.03; vA=s0; vB=s1; vC=s2; vD=s3; vec4 v=viewMatrix*vec4(vP,1.); vZ=-v.z; gl_Position=projectionMatrix*v; }`,
-        fs: /* glsl */ `${HEAD}${HEIGHT} uniform highp sampler3D uVolT; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; flat varying vec4 vA,vB,vC,vD; float px;
+        fs: /* glsl */ `${HEAD}${LIGHT}${HEIGHT} uniform highp sampler3D uVolT; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; flat varying vec4 vA,vB,vC,vD; float px;
           vec2 cell(vec2 p){ vec2 i=floor(p), f=p-i; float a=9.,b=9.; for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ vec2 o=vec2(x,y), q=o+h33(vec3(i+o,vB.y*9.)).xy-f; float d=dot(q,q); if(d<a){ b=a; a=d; } else if(d<b) b=d; } return vec2(sqrt(a),sqrt(b)); }
           float zig(float x,float s){ float i=floor(x), f=x-i; return mix(h21(vec2(i,s)),h21(vec2(i+1.,s)),f)*2.-1.; }
           // Cracks as they run from a blow. near: metres to the closest one · along: 0 in the middle … 1 at its end · chord: metres to the closest one across, between two of them
@@ -129,9 +129,9 @@ export class Blast {
             else if(k==3){ // the edge of a frost that spreads, with needles before it and glitter behind
               float an=atan(o.y,o.x), go=vD.z, nd=pow(abs(sin(an*18.+nz(vec2(an*3.,vB.y*9.))*3.)),6.), e=u-go-(.03+.05*nd)*(nz(vec2(an*9.,vB.y*5.))*.5+.7); float fr=exp(-abs(e)*R*2.4)*1.5+exp(-abs(e)*R*.55)*.30; float be=smoothstep(.0,-.35,e)*0.+smoothstep(.02,-.02,e); vec3 q=h33(floor(vec3(S.xz*16.,vB.y*7.))); a=fr+be*(exp(-(go-u)*5.)*.16+step(.985,q.x)*pow(abs(sin(uTime*(2.+q.y*4.)+q.z*6.)),12.)*1.6); a*=smoothstep(1.,.93,u); c=mix(c,vec3(1.),smoothstep(.7,1.8,a)*.6); dark=be*.34*smoothstep(1.,.93,u)*smoothstep(1.,.4,f); }
             else if(k==5){ // light that has gone through clear ice: threads of it round the shadow, split into colours. Here s1 holds the ball's radius, s2 its middle, s1.w and s3.yzw how it is turned
-              vec3 Pb=S-vC.xyz; float al=-dot(Pb,uSun), rb=vB.z; vec3 Q=(Pb+uSun*al)/rb; float rho=length(Q); vec4 q4=vec4(vB.w,vD.yzw); vec3 w=Q*.85-uSun*.85, th=vec3(0.), e=Q/max(rho,.05)*.05*(.5+rho);
+              vec3 Pb=S-vC.xyz; float al=-dot(Pb,uSun), rb=vB.z; vec3 Q=(Pb+uSun*al)/rb; float rho=length(Q); vec4 q4=vec4(vB.w,vD.yzw); vec3 w=Q*.85-uSun*.85, th=vec3(0.), e=Q/max(rho,.05)*.013*(.5+rho);
               for(int i=0;i<3;i++){ vec3 l=w-e*(float(i)-1.); l+=2.*cross(q4.xyz,cross(q4.xyz,l)-q4.w*l); float n0=texture(uVolT,l*.40+vB.y*5.).r+(texture(uVolT,l*1.1+vB.y).r-.5)*.34, m0=texture(uVolT,l*.8-vB.y*3.).g, v0=1.-abs(n0-.5)*8.; th[i]=pow(sat(v0),5.)*(.35+2.2*m0*m0)+pow(sat(v0*.6+.3),3.)*.10; }
-              float inn=smoothstep(1.02,.80,rho), out_=smoothstep(1.92,1.02,rho)*smoothstep(.94,1.04,rho); c=(th*(inn*1.5+out_*.85)+vec3(.30,.62,.85)*inn*(.10+.45*smoothstep(.75,.0,rho)))*uSunCol*.62; a=smoothstep(0.,1.,al)*smoothstep(1.,.9,u); }
+              float inn=smoothstep(1.02,.80,rho), out_=smoothstep(1.92,1.02,rho)*smoothstep(.94,1.04,rho); c=(th*vec3(.80,.94,1.)*(inn*1.05+out_*.50)+vec3(.30,.62,.85)*inn*(.10+.45*smoothstep(.75,.0,rho)))*uSunCol*.50; a=smoothstep(0.,1.,al)*smoothstep(1.,.9,u)*sunQuick(S+uSun*(al+rb*1.4)); } // only where the sun would shine without the ball
             else { a=pow(1.-u,2.2); }
             a*=lay*vC.w; gl_FragColor=vec4(c*a,sat(dark)*lay*min(vC.w*1.6,1.)); }`,
       }), engine.over, 4);

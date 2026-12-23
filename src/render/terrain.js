@@ -461,9 +461,12 @@ export function makeIce(scene, terrain) {
   const m = mat({
     vs: /* glsl */ `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
     fs: /* glsl */ `${HEAD}${LIGHT}${SKY_FN}${SNOW}${GROUND}${HEIGHT}
+      uniform sampler2D uSnowF; uniform vec4 uSnowFo;
       uniform highp sampler2DArray uTileN, uTileC; varying vec3 vP;
       void main(){
         vec2 xz=vP.xz; vec3 V=normalize(uCam-vP); float D=distance(uCam,vP); vec2 uv=snowUv(xz);
+        // what blades have cut into it: x the groove, y the crushed ice along it
+        vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5, sc=vec2(0.); float fw=smoothstep(.49,.42,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(34.,20.,D); if(fw>0.) sc=texture2D(uSnowF,fu).rg*fw;
         float dep=max(vP.y-ground(xz).x,0.);
         vec4 mk=texture2D(uSnowB,uv); vec2 pr=texture2D(uSnowA,uv).rg;
         // look into it: two layers of cracks at different depths slide over each other
@@ -484,6 +487,7 @@ export function makeIce(scene, terrain) {
         vec2 sn=texture(uTileN,vec3(xz*.36,${s})).rg*2.-1.; vec3 Ns=normalize(vec3(sn*.3,1.).xzy);
         c=mix(c,snowLit(vec3(.86,.90,.96),Ns,V,vP,1.,sh,.8),smoothstep(.25,.7,dr+(a.r-.5)*.4));
         c=mix(c,vec3(.75,.88,.95)*(skyLight(N)+uSunCol*sh*.35),mk.g*.55); c*=1.-mk.b*.6;
+        float cg=sat(sc.x*1.6)*(.78+.22*nz(xz*23.)), cr=sat(sc.y*2.2)*smoothstep(.25,.7,nz(xz*31.)*.5+.5+sc.y*.4); c=mix(c,vec3(.84,.93,.98)*(skyLight(vec3(0.,1.,0.))*1.05+uSunCol*sh*.42),max(cg*.80,cr*.85));
         c+=lamps(vP,N,vec3(.35,.45,.5),.6);
         gl_FragColor=vec4(fogged(c,vP),1.);
       }`,

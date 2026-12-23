@@ -20,6 +20,8 @@ export class Moves {
 
   // Does this place take a mark: open snow, no floor and no ice underfoot?
   snowy(x, y, z) { const h = heightAt(this.g.world.H, x, z); return y - h < 0.4 && !(h < LAKE.level && overLake(x, z)); }
+  // On the lake itself?
+  icy(x, y, z) { return overLake(x, z) && heightAt(this.g.world.H, x, z) < LAKE.level && Math.abs(y - LAKE.level) < 0.35; }
 
   // ---------------------------------------------------------------------------------------- the snow step
 
@@ -123,7 +125,8 @@ export class Moves {
     if (on && dt > 0 && !still) {
       const dx = pl.vx / (v + 1e-3), dz = pl.vz / (v + 1e-3), rx = -dz, rz = dx, c = pl.carve, hard = Math.abs(c), q = p.quality, snow = this.snowy(pl.x, pl.y, pl.z); if (hard > 0.4) this.lastTurn = c;
       if (!pl.ice) this.ribbon.grow(pl.x, pl.y, pl.z, dx, dz, c, now, flat); else this.ribbon.stop();
-      this.far += v * dt;
+      this.far += v * dt; const lake = !snow && this.icy(pl.x, pl.y, pl.z);
+      if (lake) this.score(pl.x, pl.z, dx, dz, c); else this.scored = null;
       if (this.far > 0.5) { this.far %= 0.5; if (snow) { const t = Math.atan2(dx, dz); g.snow.stroke(1, pl.x, pl.z, 0.62, 0.62, t, 0.3, 0.15); g.snow.cut(4, pl.x, pl.z, 0.34, 0.05, 0.05, t, 0.27); } }
       // the edge throws snow outwards, the more the harder the turn
       this.spray += dt * (v * 1.1 + hard * v * 1.25) * q; const out = c > 0 ? -1 : 1, bite = clamp01(hard / 4);
@@ -136,7 +139,7 @@ export class Moves {
       // fine snow rushing past when it gets fast
       if (v > 10) { this.tail += dt * (v - 9) * 7 * q; const cp = g.engine.cam.position; while (this.tail > 1) { this.tail--; const a = R() * TAU, r = 1.6 + R() * 3.4, f = 4 + R() * 10; p.dot(S.streak, cp.x + dx * f + rx * Math.cos(a) * r, cp.y + Math.sin(a) * r * 0.7, cp.z + dz * f + rz * Math.cos(a) * r, -dx * 5, r2(0.6), -dz * 5, 0.35, 0.007, 0.004, [1.1, 1.15, 1.25], { pull: 0, drag: 0.4, a: 0.5 }); } }
       this.s.loop('skate_loop', clamp01((v - 1) / 11) * (0.55 + bite * 0.6), 0.8 + clamp01(v / 18) * 0.35 + bite * 0.12);
-    } else if (this.ribbon.on && !g.leaps?.ramp) this.ribbon.stop();
+    } else { this.scored = null; if (this.ribbon.on && !g.leaps?.ramp) this.ribbon.stop(); }
     this.ribbon.update(now, (q) => { // the far end crumbles
       if (R() < 0.75) p.dot(S.crystal, q[0] + r2(0.6), q[1] + 0.05, q[2] + r2(0.6), r2(0.8), 0.5 + R(), r2(0.8), 0.6 + R() * 0.6, 0.055, 0.015, SHINE, { drag: 1.2, pull: 1.5, swirl: 1 });
       if (R() < 0.35) p.bit(p.chip, C.ice, q[0] + r2(0.5), q[1] + 0.06, q[2] + r2(0.5), r2(0.8), 0.6 + R(), r2(0.8), 0.02 + R() * 0.03, 1);
@@ -147,6 +150,13 @@ export class Moves {
     this.blades.set(damp(ice, want, want ? 13 : 7, dt));
   }
 
+  // Both blades cut fine white lines into the lake; the harder the turn, the deeper the outer one, and the more ice it crushes.
+  score(x, z, dx, dz, c) {
+    const o = this.scored; if (!o) { this.scored = [x, z]; return; } const ex = x - o[0], ez = z - o[1], l = Math.hypot(ex, ez); if (l < 0.22) return; this.scored = [x, z]; if (l > 1.6) return;
+    const t = Math.atan2(ex, ez), mx = (x + o[0]) / 2, mz = (z + o[1]) / 2, rx = -ez / l, rz = ex / l, b = clamp01(Math.abs(c) / 4), out = c > 0 ? -1 : 1;
+    for (const s of [-1, 1]) { const k = s === out ? b : 0; this.g.snow.cut(4, mx + rx * s * 0.13, mz + rz * s * 0.13, 0.030 + k * 0.045, 0.55 + 0.4 * k, 0.12 + k * 1.1, t, l * 0.52); }
+  }
+
   // A foot pushes off: called by the mage's stride. s: -1 left, 1 right
   stride(s) {
     const { g, p } = this, { pl } = g, v = g.speed; if (v < 2 || !pl.ground) return;
@@ -154,6 +164,9 @@ export class Moves {
     for (let i = 0; i < 6 * p.quality; i++) { const u = 0.6 + R() * 4.2; p.puff(P.powder, X, pl.y + 0.08, Z, rx * s * u + pl.vx * 0.3, 0.3 + u * (0.2 + R() * 0.25), rz * s * u + pl.vz * 0.3, 0.3 + R() * 0.28, 0.05, 0.20 + R() * 0.14, { a: 0.48, drag: 2, pull: 3.6 }); }
     for (let i = 0; i < 12 * p.quality; i++) p.bit(p.lump, C.snow, X, pl.y + 0.12, Z, rx * s * (1 + R() * 3) + pl.vx * 0.3, 1 + R() * 2.4, rz * s * (1 + R() * 3) + pl.vz * 0.3, 0.014 + R() * 0.03, 1.2);
     if (this.snowy(X, pl.y, Z)) g.snow.cut(4, X, Z, 0.10, 0.10, 0.09, Math.atan2(dx, dz) + s * -0.42, 0.42);
+    else if (this.icy(X, pl.y, Z)) { // the blade that pushes leaves a long scratch outwards, and ice dust flies from its end
+      const t = Math.atan2(dx, dz), L = 0.55 + k * 0.5; for (let j = 0; j < 4; j++) { const f = j / 3, a = t - s * (0.16 + f * 0.42), q = (f - 0.5) * L * 1.7; g.snow.cut(4, X + rx * s * (0.05 + f * f * 0.42) + dx * q, Z + rz * s * (0.05 + f * f * 0.42) + dz * q, 0.036 + f * 0.030, 0.9, 0.25 + f * 0.9, a, L * 0.30); }
+    }
     this.s.play('skate_push', { v: 0.2 + k * 0.25, clear: true });
   }
 
