@@ -30,7 +30,7 @@ export class Foes {
     if (!A) return;
     if (g.paused) dt = 0;
     const t = U.uAlpha.value, seen = new Set(), H = g.world.H, cam = g.engine.cam.position, pl = g.engine.planes, wait = g.stopped ? 0 : 1;
-    this.count = 0;
+    this.count = 0; const glow = [];
     for (let i = 0; i < A.length; i += N) {
       const id = A[i]; seen.add(id);
       let f = this.by.get(id);
@@ -67,7 +67,7 @@ export class Foes {
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
       f.a.show(true); f.a.root.visible = !out && d < 150;
       f.a.settle();
-      if (!dead && !stuck && st !== 2 && lamps.length < 12 && d < 45) lamps.push([x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
+      if (!dead && !stuck && st !== 2 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
       // Sparks from the pipe, melted dabs where it has run.
       f.hop -= dt * wait;
       if (f.hop <= 0 && !dead && d < 70) {
@@ -77,6 +77,8 @@ export class Foes {
       }
       if (st === 0 && sp > 1 && Math.random() < dt * 2.2) g.sound.play('cinder_hop', { p: [x, y, z], v: 0.28, rate: 1.25, spread: 0.15 });
     }
+    // Every lamp is paid for by every point of the picture: only the nearest four shine on the snow.
+    glow.sort((a, b) => a[0] - b[0]); for (const l of glow.slice(0, Math.min(4, 12 - lamps.length))) lamps.push(l.slice(1));
     for (const [id, f] of this.by) if (!seen.has(id)) { f.a.show(false); f.id = 0; this.by.delete(id); }
   }
 }
