@@ -36,7 +36,7 @@ export class Story {
     const g = this.g, s = g.spells, first = this.mode === 'title' && !this.dirty;
     this.mode = mode; this.wait.length = 0; this.waitTree = false; this.dirty = true; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false;
     if (!first) await this.fresh();
-    this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
+    this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.camp = null; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
     g.stats = { thrown: 0, broken: 0, rides: 0, biggest: 0 };
     s.forget(); s.reset(); s.half = 1;
     g.physics.send({ t: 'god', on: mode === 'free' });
@@ -79,12 +79,12 @@ export class Story {
     if (this.mode !== 'long') return;
     const g = this.g, name = g.world.structs[s]?.name ?? s, h = g.hearths.find((q) => q.s === g.world.structs[s] || q.s.name === name);
     if (!FIRES.includes(name) || !h || h.counted) return;
-    h.counted = true; this.out++;
+    h.counted = true; this.out++; this.camp = [h.x, h.z, g.pl.x, g.pl.z];
     const left = 5 - this.out, both = this.time - this.lastCold < 7; this.lastCold = this.time;
     this.later(both ? 1.6 : 0.7, () => g.ui.say(both ? 'Two with one snowball' : COLD[name], 4.5, left ? `${COUNT[left]} left` : 'That was the last one'));
     g.sound.dip(0.35); g.ui.fires();
     // A fire put out is worth one whole snowflake.
-    this.later(0.9, () => g.fx.flakes.drop([h.x, h.y + 1.4, h.z], priceOf(this.earned), 14));
+    this.later(0.9, () => g.fx.flakes.drop([h.x, heightAt(g.world.H, h.x, h.z) + 1.4, h.z], priceOf(this.earned), 14));
     g.physics.send({ t: 'heal', n: 45 });
     if (left) this.later(2.2, () => this.pour(h, 4 + this.out * 2));
     if (!left) { this.goal = ''; this.later(4.5, () => this.wake()); }
@@ -173,6 +173,18 @@ export class Story {
 
   // ----------------------------------------------------------------------------------------- the mage falls
 
+  // Open ground as near as can be to x, z: no water, no slope, nothing standing or lying there.
+  clear(x, z) {
+    const g = this.g, w = g.world, H = w.H, { cur, state } = g.blocks, near = [];
+    for (let i = 0; i < w.firstExtra; i++) if (state[i] !== 4 && state[i] !== 5 && Math.abs(cur[i * 3] - x) < 34 && Math.abs(cur[i * 3 + 2] - z) < 34) near.push(i);
+    for (let r = 0; r < 31; r += 1.5) for (let k = 0, n = Math.max(1, Math.round(r * 2.5)); k < n; k++) {
+      const a = (k / n) * TAU, u = x + Math.cos(a) * r, v = z + Math.sin(a) * r; if (Math.hypot(u, v) > 118 || overLake(u, v)) continue;
+      const h = heightAt(H, u, v); if (Math.hypot(heightAt(H, u + 1, v) - heightAt(H, u - 1, v), heightAt(H, u, v + 1) - heightAt(H, u, v - 1)) > 1) continue;
+      if (!near.some((i) => { const y = cur[i * 3 + 1] - h, b = i * 3, s = Math.max(w.half[b], w.half[b + 1], w.half[b + 2]); return y < 4 + s && y > -1.5 && Math.hypot(cur[b] - u, cur[b + 2] - v) < 1.1 + Math.min(s, 1.6); })) return [u, v];
+    }
+    return [x, z];
+  }
+
   down() {
     const g = this.g; if (this.mode === 'title') return;
     this.falls++; g.spells.drop();
@@ -184,8 +196,17 @@ export class Story {
       // Up again a good way off from whatever did it.
       const from = g.boss?.on ? [g.boss.x, g.boss.z] : null; if (from) { const dx = p.x - from[0], dz = p.z - from[1], d = Math.hypot(dx, dz) + 0.1, k = Math.max(26, d) / d; x = from[0] + dx * k; z = from[1] + dz * k; const r = Math.hypot(x, z); if (r > 118) { x *= 118 / r; z *= 118 / r; } if (overLake(x, z)) x = LAKE.x - LAKE.rx - 6; }
       g.physics.send({ t: 'clearFoes' }); g.physics.send({ t: 'revive', x, z }); if (from) g.camera.yaw = Math.atan2(x - from[0], z - from[1]);
+      if (!from && this.mode === 'long') this.fromCamp();
       this.brood = 14; g.ui.fade(0, 0.8);
     });
+  }
+
+  // On from the last fire that went out, looking at the next one; from the hill while they all burn.
+  fromCamp() {
+    const g = this.g, c = this.camp, [x, z] = c ? this.clear(c[2], c[3]) : [-6, 82];
+    const next = g.hearths.filter((h) => !h.out && !h.counted && FIRES.includes(h.s.name)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+    const yaw = c && next ? Math.atan2(x - next.x, z - next.z) : 0.05;
+    this.place(x, z, yaw); g.camera.pitch = -0.1;
   }
 
   // ------------------------------------------------------------------------------------------- every frame
