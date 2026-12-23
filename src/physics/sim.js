@@ -3,7 +3,7 @@
 // Runs inside a worker in the game and straight in Node for the checks.
 import { clamp, clamp01, lerp, quatMul, quatRot, rng, smooth, TAU } from '../core/util.js';
 import { MAT, MATS, SHAPE } from '../world/build.js';
-import { carveCrater, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, overLake, PLAY_RADIUS, putGround, SITES, streamDistance, streamX } from '../world/height.js';
+import { carveCrater, craterReach, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, overLake, PLAY_RADIUS, putGround, SITES, streamDistance, streamX } from '../world/height.js';
 import { breakOf, buildWorld } from '../world/layout.js';
 import { HARD } from '../game/hard.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
@@ -180,7 +180,7 @@ export class Sim {
 
   // The valley the way it was left: pits in the ground, pieces where they lay, fires that are out. Nothing of it is news.
   load(c) {
-    for (const [x, z, r, d] of c.pits) carveCrater(this.H, x, z, r, d, 1);
+    for (const [x, z, r, d, s] of c.pits) carveCrater(this.H, x, z, r, d, s);
     if (c.pits.length) for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) this.groundTile(i, j);
     const S = new Int16Array(c.at.buffer, c.at.byteOffset, c.at.length), p = this.pos;
     const off = (i) => { const s = this.w.struct[i]; this.dropCollider(i); this.alive[i] = 0; this.paid[i] = 1; this.relT[i] = this.time; if (this.w.shape[i] >= 32 && this.w.shape[i] < 40) this.stump(i); if (s >= 0) this.structState[s].down++; };
@@ -452,19 +452,21 @@ export class Sim {
       for (const b of this.balls) { const q = Math.hypot(b.x - x, b.y - y, b.z - z) - b.r; if (q < R) this.melt(b, 0.5 * (1 - Math.max(0, q) / R), [x, y, z]); }
     }
     if (this.boss && o.boss !== 0) this.bossBlast(x, y, z, R, power, o.kind || 0);
-    if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24, o.ignite ? 1 : 0);
+    if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24, o.ignite ? 1 : 0, o.shape);
     return n;
   }
 
-  crater(x, z, radius, depth, hot = 0) {
+  crater(x, z, radius, depth, hot = 0, shape = 0) {
     if (heightAt(this.H, x, z) < LAKE.level + 0.2 && (overLake(x, z) || streamDistance(x, z) < 7)) { this.ev.push({ e: 'icecrack', p: [x, LAKE.level, z], r: radius }); return; }
     // Buildings that still stand keep the ground they stand on.
     let hold = 0;
-    for (const k in SITES) { const s = SITES[k]; if (k !== 'start' && Math.hypot(x - s.x, z - s.z) < s.flat * 0.9) hold = 0.45; }
+    if (!shape) for (const k in SITES) { const s = SITES[k]; if (k !== 'start' && Math.hypot(x - s.x, z - s.z) < s.flat * 0.9) hold = 0.45; }
     depth *= 1 - hold;
-    this.dug.push({ t: this.time, ...groundAt(this.H, x, z, radius * 1.75 + 1) }); if (this.dug.length > 40) this.dug.shift();
-    this.remould(carveCrater(this.H, x, z, radius, depth, 1), x, z, radius);
-    this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth, hot });
+    this.dug.push({ t: this.time, r: radius, s: shape, ...groundAt(this.H, x, z, craterReach(radius, shape) + 1) }); if (this.dug.length > 40) this.dug.shift();
+    this.remould(carveCrater(this.H, x, z, radius, depth, shape), x, z, radius);
+    this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth, hot, s: shape });
+    // So deep that walls lose the ground under them.
+    if (shape) { const l = []; this.near(x, floorAt(this.H, x, z), z, radius + 2, (i) => { if (this.w.foot[i] && this.w.shape[i] < 32) l.push(i); }); for (const i of l) { const o = i * 7; if (this.pos[o + 1] - this.big[i] - floorAt(this.H, this.pos[o], this.pos[o + 2]) > 0.3) this.release(i, 0, 0, 0, 1); } }
     for (const i of [...this.stumps.keys()]) { const t = this.w.trees[i - this.w.firstTree]; if (floorAt(this.H, t.x, t.z) - 0.12 < t.y - 0.4) this.unstump(i); }
   }
 
@@ -1119,13 +1121,13 @@ export class Sim {
       const p = [q.x, q.y, q.z];
       if (q.kind === KIND.moon) {
         this.ev.push({ e: 'moonHit', p, r: q.r });
-        this.blast(q.x, q.y + 1, q.z, 13, 15 * q.dmg, { crater: 15, depth: 3.6, up: 0.5, kind: KIND.moon, dust: true });
+        this.blast(q.x, q.y + 1, q.z, 13, 15 * q.dmg, { crater: 16, depth: 5.6, shape: 1, up: 0.5, kind: KIND.moon, dust: true });
         this.fuses.push({ t: this.time + 0.7, f: () => {
           this.ev.push({ e: 'moonfall', p, r: q.r });
           this.blast(q.x, q.y + 1, q.z, 25, 17 * q.dmg, { up: 0.7, kind: KIND.moon, dust: true });
           for (let i = 0; i < 9; i++) {
             const a = (i / 9) * TAU + this.r() * 0.4, r = 1.1 + this.r() * 1.1, v = 11 + this.r() * 5;
-            this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 8, y: q.y + 3 + r, z: q.z + Math.sin(a) * 8, vx: Math.cos(a) * v, vy: 5 + this.r() * 3, vz: Math.sin(a) * v, wave: true, life: 6, heavy: true });
+            this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 9, y: q.y + 4.2 + r, z: q.z + Math.sin(a) * 9, vx: Math.cos(a) * v, vy: 8 + this.r() * 3.5, vz: Math.sin(a) * v, wave: true, life: 7, heavy: true }); // over the rim, and down on whatever stands round it
           }
           for (let i = 0; i < 11; i++) { const a = (i / 11) * TAU + this.r() * 0.5, d = i < 3 ? 2 + this.r() * 3 : 6 + this.r() * 5, r = i < 3 ? 1.7 + this.r() * 0.9 : 0.6 + this.r() * 0.9, v = i < 3 ? 2 : 7 + this.r() * 7; this.boulder(7, r, q.x + Math.cos(a) * d, q.y + 2 + r, q.z + Math.sin(a) * d, Math.cos(a) * v, 4 + this.r() * 7, Math.sin(a) * v); }
         } });
@@ -1240,7 +1242,7 @@ export class Sim {
       for (const e of f) if (Math.abs(e.x - this.pos[o]) < 0.9 && Math.abs(e.z - this.pos[o + 2]) < 0.9 && Math.abs(e.y - this.pos[o + 1]) < 1.2) this.hurtFoe(e, 30, 0, 0);
     }
     for (const i of b.live) if (this.relT[i] > s.t) { b.live.delete(i); this.rejoin(i); }
-    while (this.dug.length && this.dug[this.dug.length - 1].t > s.t) { const h = this.dug.pop(), x = (h.i0 + h.i1) / 2 - HALF, z = (h.j0 + h.j1) / 2 - HALF; putGround(this.H, h); this.remould(h, x, z, (h.i1 - h.i0) / 3.5); this.ev.push({ e: 'uncrater', p: [x, z], r: (h.i1 - h.i0) / 3.5 }); }
+    while (this.dug.length && this.dug[this.dug.length - 1].t > s.t) { const h = this.dug.pop(), x = (h.i0 + h.i1) / 2 - HALF, z = (h.j0 + h.j1) / 2 - HALF; putGround(this.H, h); this.remould(h, x, z, h.r); this.ev.push({ e: 'uncrater', p: [x, z], r: h.r, s: h.s }); }
     if (k <= b.k0) {
       for (const i of b.live) { this.looseAt[i] = -1; this.makeLoose(i, 0, 0, 0, 0.1); }
       this.histN = b.k0 + 1;

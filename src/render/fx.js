@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, clamp01, lerp, smooth, TAU } from '../core/util.js';
 import { HEAD, LIGHT, mat, MAX_LIGHTS, U } from './glsl.js';
 import { WAVES } from './post.js';
-import { floorAt, GRID, HALF, LAKE } from '../world/height.js';
+import { floorAt, LAKE } from '../world/height.js';
 import { HEIGHT } from './terrain.js';
 
 const BOOMS = 12;
@@ -18,8 +18,7 @@ export class Fx {
       uniforms: { uVolT: { value: vol }, uH, uHalf: engine.post.u.uHalf, uHalfPx: engine.post.u.uHalfPx }, transparent: true, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending,
       extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
       vs: 'attribute vec4 b0,b1; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ; void main(){ vA=b0; vB=b1; vP=b0.xyz+position*b0.w; vec4 mv=viewMatrix*vec4(vP,1.); vZ=-mv.z; gl_Position=projectionMatrix*mv; }',
-      fs: /* glsl */ `${HEAD}${LIGHT} uniform highp sampler3D uVolT; uniform highp sampler2D uHalf, uH; uniform vec2 uHalfPx; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ;
-        float low(vec2 q){ vec2 f=clamp(q+${HALF}.,vec2(0.),vec2(${GRID - 2}.999)); ivec2 i=ivec2(f); f-=vec2(i); return max(${LAKE.level.toFixed(3)},mix(mix(texelFetch(uH,i,0).r,texelFetch(uH,i+ivec2(1,0),0).r,f.x),mix(texelFetch(uH,i+ivec2(0,1),0).r,texelFetch(uH,i+ivec2(1,1),0).r,f.x),f.y)); }
+      fs: /* glsl */ `${HEAD}${LIGHT}${HEIGHT} uniform highp sampler3D uVolT; uniform highp sampler2D uHalf; uniform vec2 uHalfPx; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ; float low(vec2 q){ return max(${LAKE.level.toFixed(3)},lowAt(q)); }
         void main(){ // vA: middle, radius · vB: age 0..1, seed, temper, violet light inside
           vec3 ro=uCam-vA.xyz, rd=normalize(vP-uCam); float R=vA.w, b=dot(ro,rd), c=dot(ro,ro)-R*R, h=b*b-c; if(h<0.) discard; h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
           float sc=texture2D(uHalf,gl_FragCoord.xy*uHalfPx).r*length(vP-uCam)/vZ; t1=min(t1,sc); if(t1<=t0) discard;

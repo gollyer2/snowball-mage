@@ -261,8 +261,9 @@ export class Blocks {
       return { g, a, n: 0, cap };
     };
     lods.forEach((geo) => { const q = inst(geo); q.mesh = new THREE.Mesh(q.g, main); q.mesh.frustumCulled = false; q.mesh.renderOrder = tree ? 5 : 0; this.scene.add(q.mesh); b.main.push(q); });
-    // Shadows: the near cascade takes the light mesh, the far one the lightest.
-    for (let c = 0; c < 2; c++) { const q = inst(lods[tree ? 1 + c : 1]); q.mesh = new THREE.Mesh(q.g, dep); q.mesh.frustumCulled = false; q.mesh.layers.set(c + 1); this.shadows.add(q.mesh); b.shad.push(q); }
+    // Shadows: the near cascade takes the light mesh, the far one the lightest. Big stones throw the shadow of their full form near by: the light one lies a hair in front of it here and there, and draws stripes on it.
+    if (!tree) { dep.polygonOffset = true; dep.polygonOffsetFactor = 1.1; dep.polygonOffsetUnits = 1; }
+    for (let c = 0; c < 2; c++) { const q = inst(lods[tree ? 1 + c : /^rock/.test(name) && !c ? 0 : 1]); q.mesh = new THREE.Mesh(q.g, dep); q.mesh.frustumCulled = false; q.mesh.layers.set(c + 1); this.shadows.add(q.mesh); b.shad.push(q); }
     this.batches.push(b);
     return b;
   }
@@ -405,8 +406,10 @@ function blockMaterial(uni, depth) {
       else if(m==7&&part>.25){ alb=vec3(.09); rough=.5; metal=.8; }
       if(m==0&&tag==7){ // a piece of the moon: pale dust, small craters, and light that dies away in its cracks
         float pit=0., rm=0.; for(int k=0;k<2;k++){ vec3 q=vL*(k==0?1.25:2.9)+float(k)*5.1, o=floor(q); for(int z=-1;z<=0;z++) for(int y=-1;y<=0;y++) for(int x=-1;x<=0;x++){ vec3 e=o+vec3(x,y,z)+step(.5,q-o), h=h33(e+3.7); float r=.16+.26*h.x, d=length(q-e-.5-(h-.5)*.5)/r; pit=max(pit,smoothstep(1.,.55,d)*(k==0?1.:.7)); rm=max(rm,smoothstep(.28,.0,abs(d-1.05))*(k==0?1.:.6)); } }
-        alb=mix(vec3(.62,.66,.76),vec3(.90,.92,.97),tC.g*.7+.3*s1)*(.66+tC.r*.6); alb*=mix(1.,.66,pit); alb=mix(alb,vec3(.86,.89,.95),rm*.5*(1.-pit)); rough=.96; metal=0.; ao*=1.-pit*.35;
-        float cr=pow(sat(1.-abs(nz(vL.xy*.9+vL.z*.8))*7.),2.); emi+=vec3(.34,.56,1.25)*cr*(4.5*exp(-vS.x/9.)+.25*exp(-vS.x/60.)); }
+        alb=mix(vec3(.46,.52,.66),vec3(.70,.76,.90),tC.g*.7+.3*s1)*(.66+tC.r*.6); alb*=mix(1.,.66,pit); alb=mix(alb,vec3(.86,.89,.95),rm*.5*(1.-pit)); rough=.96; metal=0.; ao*=1.-pit*.35;
+        vec3 jq=vL+vec3(nz(vL.yz*4.3),nz(vL.zx*4.3+3.),nz(vL.xy*4.3+7.))*.085; float r1=abs(nz(jq.xy*.9+jq.z*.8)), r2=abs(nz(jq.zy*2.1-jq.x*1.4+4.)), w1=max(fwidth(r1)*1.4,.030), w2=max(fwidth(r2)*1.4,.026);
+        float near1=smoothstep(.34,.05,r1), core=smoothstep(w1,0.,r1)*.030/w1, thin=smoothstep(w2,0.,r2)*.026/w2*near1, gap=max(smoothstep(.10,.02,r1),smoothstep(.07,.015,r2)*near1);
+        ao*=1.-.45*gap; alb*=1.-.35*gap; emi+=(vec3(.62,.80,1.25)*(core*1.5+thin*.8)+vec3(.20,.36,1.05)*(pow(sat(1.-r1*8.),2.)*.30+pow(sat(1.-r2*12.),2.)*near1*.12))*(4.2*exp(-vS.x/11.)+.55*exp(-vS.x/70.)); }
       if(m==0&&tag==8){ // the heart of a comet: black, full of holes, and still burning inside
         float a1=abs(nz(vL.xy*1.05+vL.z*.9)), b1=abs(nz(vL.zy*2.3-vL.x*1.7+4.)), hot=exp(-vS.x/17.), cr=pow(sat(1.-a1*6.5),2.)+.6*pow(sat(1.-b1*7.),2.);
         alb=mix(vec3(.030,.027,.032),vec3(.105,.095,.105),tC.r*.8)*(.7+.5*s1); rough=.62; metal=.25; ao*=mix(1.,.55,sat(cr)); float br=.8+.2*sin(uTime*3.+vL.x*5.+vL.z*4.), i=(cr*(.8+hot)+sat(1.-vS.x*.22)*.9)*hot*br; emi+=mix(vec3(1.,.09,.01),vec3(1.,.58,.18),smoothstep(.35,1.5,i))*i*3.4; }
@@ -419,7 +422,7 @@ function blockMaterial(uni, depth) {
       if(m==10&&vS.w<.3) alb=vec3(.92,.30,.05)*(.7+tC.r*.5);
       // wind-driven snow that caught on the tops
       float held=step(.001,vF.w); float cling=smoothstep(.45,.8,Ng.y+(tC.r-.5)*.7)*held*vS.y;
-      float sh=sunAt(vP,Ng); vec3 c;
+      vec3 Nf=cross(dFdx(vP),dFdy(vP)); Nf/=max(length(Nf),1e-12); if(dot(Nf,Ng)<0.) Nf=-Nf; float sh=sunOn(vP,Nf,Nf); vec3 c;
       if(m==0&&tag==7) c=snowLit(alb*1.05,N,V,vP,ao,sh,.12);
       else if(m==11){ c=snowLit(alb,N,V,vP,ao,sh,.7)*mix(vec3(1.),vec3(.74,.80,.93),smoothstep(.1,.9,dot(Ng,uSun))*sh); } // a low sun would burn this side out flat
       else {

@@ -130,19 +130,29 @@ export function groundAt(H, cx, cz, R) {
 export function putGround(H, g) { const w = g.i1 - g.i0 + 1; for (let j = g.j0; j <= g.j1; j++) H.set(g.d.subarray((j - g.j0) * w, (j - g.j0 + 1) * w), j * GRID + g.i0); }
 
 // A crater: bowl with a raised lip. Returns the touched rectangle in samples.
-export function carveCrater(H, cx, cz, radius, depth, amount = 1) {
-  const R = radius * 1.75;
+// shape 1 is what the moon leaves: a broad floor with a peak in its middle, a wall in two steps that has slid down in a
+// few places (the ways out), and a high rim that falls away outwards in tongues.
+export const craterReach = (radius, shape = 0) => radius * (shape ? 2.1 : 1.75);
+export function carveCrater(H, cx, cz, radius, depth, shape = 0) {
+  const R = craterReach(radius, shape), floor = heightAt(H, cx, cz), low = LAKE.level + 0.16, less = shape ? Math.max(0, low - floor + depth) : 0;
   const i0 = clamp(Math.floor((cx - R + HALF) / CELL), 0, GRID - 1), i1 = clamp(Math.ceil((cx + R + HALF) / CELL), 0, GRID - 1);
   const j0 = clamp(Math.floor((cz - R + HALF) / CELL), 0, GRID - 1), j1 = clamp(Math.ceil((cz + R + HALF) / CELL), 0, GRID - 1);
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
       const x = i * CELL - HALF, z = j * CELL - HALF;
+      if (shape) {
+        const l = Math.hypot(x - cx, z - cz) + 1e-3, u = (x - cx) / l, v = (z - cz) / l, q = (l / radius) * (1 + noise2(u * 2.1 + cx, v * 2.1 + cz, 71) * 0.13 + noise2(x * 0.23, z * 0.23, 37) * 0.07); if (q > 2.05) continue;
+        const slid = smooth(0.02, 0.34, noise2(u * 1.25 + cz * 0.7, v * 1.25 - cx * 0.7, 9)), wall = lerp(0.40 * smooth(0.48, 0.63, q) + 0.05 * smooth(0.63, 0.80, q) + 0.55 * smooth(0.79, 1.0, q), smooth(0.30, 1.06, q), slid);
+        const lip = (q - 1.06) / 0.17, tongue = 0.65 + 0.7 * noise2(u * 5.3 + 7, v * 5.3 - 3, 23), rim = (0.30 * Math.exp(-lip * lip) * (1 - 0.45 * slid) + 0.20 * smooth(0.92, 1.12, q) * clamp01((2.05 - q) / 0.95) ** 1.6 * tongue) * (depth + less * 1.4);
+        const at = j * GRID + i, h = H[at], flat = lerp(h, floor, 0.75 * (1 - smooth(0.42, 1.0, q))), peak = depth * 0.40 * Math.exp(-((q / 0.17) ** 2)) * (0.85 + 0.4 * noise2(x * 0.6, z * 0.6, 5));
+        let to = flat + (wall - 1) * depth; if (to < low) to = Math.min(h, low + noise2(x * 0.4, z * 0.4, 13) * 0.10); H[at] = to + peak + rim; continue;
+      }
       const d = Math.hypot(x - cx, z - cz) / radius * (1 + noise2(x * 0.5, z * 0.5, 71) * 0.12);
       let dh = 0;
       if (d < 1) dh = -depth * (1 - d * d) ** 1.5;
       const lip = (d - 1.08) / 0.3;
       dh += depth * 0.3 * Math.exp(-lip * lip);
-      const at = j * GRID + i, h = H[at], dry = LAKE.level + 0.16; let to = h + dh * amount * clamp01((1.75 - d) * 3);
+      const at = j * GRID + i, h = H[at], dry = LAKE.level + 0.16; let to = h + dh * clamp01((1.75 - d) * 3);
       if (to < dry && dh < 0) to = Math.min(h, dry); // dry land stays dry: no hole reaches down to the lake
       H[at] = to;
     }

@@ -35,7 +35,7 @@ export class Traces {
   }
 
   // On a piece of a house, a rock, a cart.
-  clump(i, p, n, d, r, ice = false) { const w = this.g.world; if (TREE(w.shape[i])) return; const h = Math.max(w.half[i * 3], w.half[i * 3 + 1], w.half[i * 3 + 2]); this.sp.stick(this.g.clock, i, p, n, d, Math.min(r, h * 1.7 + 0.14), ice); }
+  clump(i, p, n, d, r, ice = false) { const w = this.g.world; if (TREE(w.shape[i])) return; const h = Math.max(w.half[i * 3], w.half[i * 3 + 1], w.half[i * 3 + 2]), s = this.g.sight.skin(i, p, n); r = Math.min(r, s ? s.r * 0.72 + 0.05 : h * 1.7 + 0.14); this.sp.stick(this.g.clock, i, s ? s.p : p, s ? s.n : n, d, r, ice); }
 
   // On an enemy, where it hisses and melts.
   body(e, d) {
@@ -107,8 +107,8 @@ export class Traces {
   }
   flower(x, z, s) { this.snow.cut(7, x, z, s, 0.04, 0.028 + Math.min(s, 3) * 0.012, 0); this.snow.frost(x, z, s, 1); }
   // Steam goes on rising out of a hot place for a while.
-  // hot: sparks that still rise from it, now and then
-  vent(x, z, r, T, n = 9, hot = 0) { this.whirls.push({ x, z, r, t: this.g.clock, T, n, w: 0, steam: true, hot, e: 0 }); if (this.whirls.length > 60) this.whirls.shift(); }
+  // hot: how many sparks of the colour c still rise from it
+  vent(x, z, r, T, n = 9, hot = 0, c = [9, 2.7, 0.5]) { this.whirls.push({ x, z, r, t: this.g.clock, T, n, w: 0, steam: true, hot, e: 0, c }); if (this.whirls.length > 60) this.whirls.shift(); }
 
   // Fire melts its way down to the wet ground, and the edge freezes again.
   scorch(x, z, r, blue) {
@@ -130,6 +130,9 @@ export class Traces {
     if (!hot) { this.flowers(x, z, r * 0.9, 9); return; }
     s.mark(0, x, z, r * 0.52, 1, 0.55); s.mark(3, x, z, r, 1, 0.4); s.soot(x, z, r * 1.7, 1, 0.36); s.soot(x, z, r * 1.25, 1, 0.42); this.vent(x, z, r * 0.4, 60, 5, 9); for (let i = 0; i < 26; i++) { const a = R() * TAU, q = r * (0.45 + R() * 0.6), k = 0.25 + R() * 0.9; s.mark(i % 2 ? 2 : 0, x + Math.cos(a) * q, z + Math.sin(a) * q, k, 1, 0.3); } this.vent(x, z, r * 0.55, 11, 60);
   }
+
+  // Grey dust of the moon: thick in the crater, and thrown out in rays for a long way over the snow. Pale motes go on rising from it.
+  moon(x, z, r) { if (!this.open(x, z)) return; const s = this.snow; s.soot(x, z, r * 3.3, 0.30, 0.30); s.soot(x, z, r * 2.1, 0.42, 0.44); s.soot(x, z, r * 1.2, 0.50, 0.46); this.vent(x, z, r * 0.8, 60, 0, 13, [1.5, 2.2, 4.6]); }
 
   // ----------------------------------------------------------------------------------------- every frame
 
@@ -164,7 +167,7 @@ export class Traces {
     for (let i = this.whirls.length - 1; i >= 0; i--) {
       const w = this.whirls[i], f = Math.max(0, now - w.t) / w.T; if (f > 1 || now < w.t - 1) { this.whirls.splice(i, 1); continue; } if (still) continue;
       if (w.steam) { w.w += dt * w.n * (1 - f) * p.quality; while (w.w > 1) { w.w--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.puff(P.steam, X, heightAt(H, X, Z) + 0.06, Z, r2(0.3), 0.7 + R() * 0.9, r2(0.3), 1.2 + R(), 0.10, 0.45 + R() * 0.35, { a: 0.26 * (1 - f * 0.6), pull: -0.5, drag: 0.9, swirl: 1.2 }); }
-        if (w.hot) { w.e += dt * w.hot * (1 - f) * p.quality; while (w.e > 1) { w.e--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.dot(S.glow, X, heightAt(H, X, Z) + 0.08, Z, r2(0.6), 1 + R() * 1.6, r2(0.6), 1.6 + R() * 1.6, 0.035, 0.012, [9, 2.7, 0.5], { pull: -0.7, drag: 0.8, swirl: 3.5 }); } } }
+        if (w.hot) { w.e += dt * w.hot * (1 - f) * p.quality; while (w.e > 1) { w.e--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.dot(S.glow, X, heightAt(H, X, Z) + 0.08, Z, r2(0.6), 1 + R() * 1.6, r2(0.6), 1.6 + R() * 1.6, 0.035, 0.012, w.c, { pull: -0.7, drag: 0.8, swirl: 3.5 }); } } }
       else { const s = Math.floor(f * 7) + 1; if (s > w.step) { w.step = s; const k = s / 7; this.snow[s === 7 ? 'cut' : 'press'](6, w.x, w.z, w.r * lerp(0.55, 1, k), 0.13 * k, 0.04 + 0.22 * k, 0, w.n); } }
     }
   }

@@ -12,6 +12,7 @@ const MAP = 288;                                   // metres the snow map covers
 
 export const HEIGHT = /* glsl */ `
 uniform highp sampler2D uH;
+float lowAt(vec2 xz){ vec2 f=clamp(xz+${HALF}.,vec2(0.),vec2(${GRID - 2}.999)); ivec2 i=ivec2(f); f-=vec2(i); return mix(mix(texelFetch(uH,i,0).r,texelFetch(uH,i+ivec2(1,0),0).r,f.x),mix(texelFetch(uH,i+ivec2(0,1),0).r,texelFetch(uH,i+ivec2(1,1),0).r,f.x),f.y); } // a quarter of the work of ground(), without its smoothness
 vec4 bsp(float u){ float a=1.-u, b=u*u, c=b*u; return vec4(a*a*a,3.*c-6.*b+4.,-3.*c+3.*b+3.*u+1.,c)/6.; }
 vec4 dbs(float u){ float a=1.-u; return vec4(-a*a,3.*u*u-4.*u,-3.*u*u+2.*u+1.,u*u)*.5; }
 vec3 ground(vec2 xz){

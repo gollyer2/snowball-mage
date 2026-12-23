@@ -22,7 +22,8 @@ export function serve(dir = '.test', shots = 'shots/bot', extra = '', hear = nul
   });
 }
 
-export async function open({ size = [1280, 720], dir = '.test', shots, args = [] } = {}) {
+// BUILD=folder plays another build than .test, so that a long test can go on while .test is built anew.
+export async function open({ size = [1280, 720], dir = process.env.BUILD || '.test', shots, args = [] } = {}) {
   const base = join(process.env.LOCALAPPDATA, 'ms-playwright'), rev = readdirSync(base).filter((n) => /^chromium-\d+$/.test(n)).sort().pop();
   const srv = await serve(dir, shots), bro = await chromium.launch({ executablePath: join(base, rev, 'chrome-win64', 'chrome.exe'), headless: true, args: [...args, '--headless=new', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
   const page = await bro.newPage({ viewport: { width: size[0], height: size[1] } }), errors = [];

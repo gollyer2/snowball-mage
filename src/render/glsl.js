@@ -49,28 +49,33 @@ float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*nz(p); p=mat2(1.6
 `;
 
 export const LIGHT = /* glsl */ `
-float pcf(highp sampler2DShadow t, vec3 p, float px){
+// How the depth of a surface facing N goes on from one texel to the next (q: N seen from the sun). Every tap is
+// compared with the surface where that tap lies: otherwise whatever the sun only grazes gets stripes.
+vec2 leanOf(vec3 q, float tx, float px){ vec2 k=-q.xy/min(q.z,-1e-7)*tx*tx/(px*408321.); return k*min(1.,5.*tx/639./(length(k)+1e-10)); }
+float pcf(highp sampler2DShadow t, vec3 p, float px, vec2 k){
   // 5x5 tent in nine taps.
-  vec2 uv=p.xy/px, b=floor(uv+.5); vec2 s=uv+.5-b; b=(b-.5)*px;
+  vec2 uv=p.xy/px, b=floor(uv+.5); vec2 s=uv+.5-b; b-=.5; float z=p.z+dot(b-uv,k); b*=px;
   vec2 u0=4.-3.*s, u1=vec2(7.), u2=1.+3.*s;
-  vec2 a0=(3.-2.*s)/u0-2., a1=(3.+s)/u1, a2=s/u2+2.;
+  vec2 a0=(3.-2.*s)/u0-2., a1=(3.+s)/u1, a2=s/u2+2.; vec3 X=vec3(a0.x,a1.x,a2.x)*k.x, Y=vec3(a0.y,a1.y,a2.y)*k.y+z;
   float r=0.;
-  r+=u0.x*u0.y*texture(t,vec3(b+vec2(a0.x,a0.y)*px,p.z)); r+=u1.x*u0.y*texture(t,vec3(b+vec2(a1.x,a0.y)*px,p.z)); r+=u2.x*u0.y*texture(t,vec3(b+vec2(a2.x,a0.y)*px,p.z));
-  r+=u0.x*u1.y*texture(t,vec3(b+vec2(a0.x,a1.y)*px,p.z)); r+=u1.x*u1.y*texture(t,vec3(b+vec2(a1.x,a1.y)*px,p.z)); r+=u2.x*u1.y*texture(t,vec3(b+vec2(a2.x,a1.y)*px,p.z));
-  r+=u0.x*u2.y*texture(t,vec3(b+vec2(a0.x,a2.y)*px,p.z)); r+=u1.x*u2.y*texture(t,vec3(b+vec2(a1.x,a2.y)*px,p.z)); r+=u2.x*u2.y*texture(t,vec3(b+vec2(a2.x,a2.y)*px,p.z));
+  r+=u0.x*u0.y*texture(t,vec3(b+vec2(a0.x,a0.y)*px,X.x+Y.x)); r+=u1.x*u0.y*texture(t,vec3(b+vec2(a1.x,a0.y)*px,X.y+Y.x)); r+=u2.x*u0.y*texture(t,vec3(b+vec2(a2.x,a0.y)*px,X.z+Y.x));
+  r+=u0.x*u1.y*texture(t,vec3(b+vec2(a0.x,a1.y)*px,X.x+Y.y)); r+=u1.x*u1.y*texture(t,vec3(b+vec2(a1.x,a1.y)*px,X.y+Y.y)); r+=u2.x*u1.y*texture(t,vec3(b+vec2(a2.x,a1.y)*px,X.z+Y.y));
+  r+=u0.x*u2.y*texture(t,vec3(b+vec2(a0.x,a2.y)*px,X.x+Y.z)); r+=u1.x*u2.y*texture(t,vec3(b+vec2(a1.x,a2.y)*px,X.y+Y.z)); r+=u2.x*u2.y*texture(t,vec3(b+vec2(a2.x,a2.y)*px,X.z+Y.z));
   return r/144.;
 }
-float sunAt(vec3 P, vec3 N){
+// F: how the face really lies, where N is rounded off towards the next one.
+float sunOn(vec3 P, vec3 N, vec3 F){
   float g=1.-sat(dot(N,uSun));
   vec3 p=(uShM0*vec4(P+N*uShTx.z*(.6+1.6*g),1.)).xyz; vec2 e=abs(p.xy-.5)*2.; float m=max(e.x,e.y), a=1., k=1.;
-  if(m<.97&&p.z<1.){ a=pcf(uShT0,p,uShTx.x); k=smoothstep(.8,.97,m); }
+  if(m<.97&&p.z<1.){ a=pcf(uShT0,p,uShTx.x,leanOf(mat3(uShM0)*F,uShTx.z,uShTx.x)); k=smoothstep(.8,.97,m); }
   if(k>0.){ // the wide map takes over where the near one ends
     p=(uShM1*vec4(P+N*uShTx.w*(.6+1.6*g),1.)).xyz; e=abs(p.xy-.5)*2.; m=max(e.x,e.y); float b=1.;
-    if(m<.995&&p.z<1.) b=mix(pcf(uShT1,p,uShTx.y),1.,smoothstep(.86,.995,m));
+    if(m<.995&&p.z<1.) b=mix(pcf(uShT1,p,uShTx.y,leanOf(mat3(uShM1)*F,uShTx.w,uShTx.y)),1.,smoothstep(.86,.995,m));
     a=mix(a,b,k);
   }
   return a;
 }
+float sunAt(vec3 P, vec3 N){ return sunOn(P,N,N); }
 float sunQuick(vec3 P){
   vec3 p=(uShM0*vec4(P,1.)).xyz; vec2 e=abs(p.xy-.5); float a=1.;
   if(max(e.x,e.y)<.485&&p.z<1.) a=texture(uShT0,p);

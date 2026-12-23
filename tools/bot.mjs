@@ -1,4 +1,5 @@
-// Lets the test player play the game: node tools/bot.mjs long|boss seconds [real]
+// Lets the test player play the game: node tools/bot.mjs long|boss seconds [real] [0|1|2 how hard]
+// HUMAN=1: it sees signs late, misses some, aims a little off and hesitates, as a person does.
 // Without 'real' the game is stepped picture by picture and waits for the physics; with it, everything runs against
 // the clock as it does for a person, and the waits between pictures and the time lost to physics are written down.
 import { open } from './page.mjs';
@@ -7,7 +8,7 @@ const { page, errors, marks, close } = await open({ size: real ? [1920, 1080] : 
 console.log(at(), 'loaded', await page.evaluate(() => { const c = document.createElement('canvas').getContext('webgl2'), x = c.getExtension('WEBGL_debug_renderer_info'); return x ? c.getParameter(x.UNMASKED_RENDERER_WEBGL) : '?'; }));
 console.log('loading:', marks);
 await page.evaluate((n) => { window.sm.ui.set.hard = n; }, +hard);
-await page.evaluate(([m, s]) => { const g = window.sm, f = g.frame.bind(g); window.L = []; g.frame = (t) => { const a = performance.now(), n = g.engine.r.info.programs.length; f(t); const d = performance.now() - a; if (d > 45) window.L.push(`${g.story.time.toFixed(1)}s ${d.toFixed(0)}ms${g.engine.r.info.programs.length > n ? ' new programs ' + (g.engine.r.info.programs.length - n) : ''}`); window.F = (window.F || 0) + d; window.FN = (window.FN || 0) + 1; }; window.PP = window.T.play(m, s).then(() => { window.OK = 1; }, (e) => { window.OK = 2; window.PE = String(e.stack || e); }); }, [mode, +sec]);
+await page.evaluate(([m, s, h]) => { const g = window.sm, f = g.frame.bind(g); window.L = []; g.frame = (t) => { const a = performance.now(), n = g.engine.r.info.programs.length; f(t); const d = performance.now() - a; if (d > 45) window.L.push(`${g.story.time.toFixed(1)}s ${d.toFixed(0)}ms${g.engine.r.info.programs.length > n ? ' new programs ' + (g.engine.r.info.programs.length - n) : ''}`); window.F = (window.F || 0) + d; window.FN = (window.FN || 0) + 1; }; window.PP = window.T.play(m, s, { human: h }).then(() => { window.OK = 1; }, (e) => { window.OK = 2; window.PE = String(e.stack || e); }); }, [mode, +sec, +(process.env.HUMAN || 0)]);
 if (real) await page.evaluate(() => {
   const g = window.sm, P = g.physics, up = P.update.bind(P), S = (window.PACE = { n: 0, gaps: [], hist: [0, 0, 0, 0, 0], sec: [], want: 0, got: 0, t: 0 });
   g.film = async (name, sec) => { const t0 = g.time; while (g.time - t0 < sec) await new Promise((r) => setTimeout(r, 40)); return []; };

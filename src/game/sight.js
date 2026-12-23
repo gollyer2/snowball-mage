@@ -8,8 +8,47 @@ import { at, DRAG, fallAt } from './throw.js';
 // Trees, snowmen and loose things standing about: no walls.
 const SOFT = (s) => (s >= 32 && s < 40) || s === SHAPE.ball || s === SHAPE.crate || s === SHAPE.hat || s === SHAPE.carrot || s === SHAPE.log;
 
+// No boxes: what counts is the form they are drawn with, not the box round it.
+const ROUND = new Set([SHAPE.drum, SHAPE.ball, SHAPE.wheel, SHAPE.hat, SHAPE.bell, SHAPE.carrot, SHAPE.log, SHAPE.shard]);
+
 export class Sight {
-  constructor(world, blocks) { this.w = world; this.b = blocks; this.hit = { t: 0, i: -1, n: [0, 1, 0] }; }
+  constructor(world, blocks) { this.w = world; this.b = blocks; this.hit = { t: 0, i: -1, n: [0, 1, 0] }; this.forms = new Map(); this.nn = [0, 1, 0]; }
+
+  round(i) { const s = this.w.shape[i]; return s >= 40 || ROUND.has(s); }
+
+  // The triangles of the simple form of a piece, nine numbers each, in a box of size 1.
+  form(i) {
+    const name = this.b.meshName(i); let t = this.forms.get(name); if (t) return t;
+    const g = this.b.geo(name + '_lo') || this.b.geo(name), a = g.attributes.position, n = g.index ? g.index.count : a.count; t = new Float32Array(n * 3);
+    for (let j = 0; j < n; j++) { const v = g.index ? g.index.getX(j) : j; t[j * 3] = a.getX(v); t[j * 3 + 1] = a.getY(v); t[j * 3 + 2] = a.getZ(v); }
+    this.forms.set(name, t); return t;
+  }
+
+  // How far along a line the real surface of piece i lies, or -1. Which way it looks there: this.nn.
+  pierce(i, ox, oy, oz, dx, dy, dz, max) {
+    const T = this.form(i), o = i * 16 + 8, D = this.b.dyn, H = this.w.half, q = [D[o + 4], D[o + 5], D[o + 6], D[o + 7]], c = [-q[0], -q[1], -q[2], q[3]], f = [H[i * 3] * 2, H[i * 3 + 1] * 2, H[i * 3 + 2] * 2];
+    const a = quatRot(c, ox - D[o], oy - D[o + 1], oz - D[o + 2]), d = quatRot(c, dx, dy, dz); for (let k = 0; k < 3; k++) { a[k] /= f[k]; d[k] /= f[k]; }
+    let best = max, nx = 0, ny = 0, nz = 0;
+    for (let k = 0; k < T.length; k += 9) {
+      const e1x = T[k + 3] - T[k], e1y = T[k + 4] - T[k + 1], e1z = T[k + 5] - T[k + 2], e2x = T[k + 6] - T[k], e2y = T[k + 7] - T[k + 1], e2z = T[k + 8] - T[k + 2];
+      const px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x, det = e1x * px + e1y * py + e1z * pz; if (Math.abs(det) < 1e-9) continue;
+      const sx = a[0] - T[k], sy = a[1] - T[k + 1], sz = a[2] - T[k + 2], u = (sx * px + sy * py + sz * pz) / det; if (u < -1e-4 || u > 1.0001) continue;
+      const rx = sy * e1z - sz * e1y, ry = sz * e1x - sx * e1z, rz = sx * e1y - sy * e1x, v = (d[0] * rx + d[1] * ry + d[2] * rz) / det; if (v < -1e-4 || u + v > 1.0001) continue;
+      const t = (e2x * rx + e2y * ry + e2z * rz) / det; if (t < 0 || t >= best) continue;
+      best = t; nx = e1y * e2z - e1z * e2y; ny = e1z * e2x - e1x * e2z; nz = e1x * e2y - e1y * e2x;
+    }
+    if (best >= max) return -1;
+    const n = quatRot(q, nx / f[0], ny / f[1], nz / f[2]), l = Math.hypot(n[0], n[1], n[2]) * (n[0] * dx + n[1] * dy + n[2] * dz > 0 ? -1 : 1) || 1;
+    this.nn = [n[0] / l, n[1] / l, n[2] / l]; return best;
+  }
+
+  // Where something that lies on the box round a piece, at p and looking along n, really has to lie: { p, n, r how wide the piece is there }. Null if it is a box anyway.
+  skin(i, p, n) {
+    if (!this.round(i)) return null;
+    const o = i * 16 + 8, D = this.b.dyn, H = this.w.half, r = Math.hypot(H[i * 3], H[i * 3 + 1], H[i * 3 + 2]) * 1.2 + 0.3; let q = [p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r], d = [-n[0], -n[1], -n[2]], t = this.pierce(i, ...q, ...d, r * 2.4);
+    if (t < 0) { d = [D[o] - p[0], D[o + 1] - p[1], D[o + 2] - p[2]]; const l = Math.hypot(...d) || 1; d = d.map((v) => v / l); q = [p[0] - d[0] * r, p[1] - d[1] * r, p[2] - d[2] * r]; t = this.pierce(i, ...q, ...d, r * 2 + l); if (t < 0) return null; }
+    const w = [H[i * 3], H[i * 3 + 1], H[i * 3 + 2]].sort((a, b) => a - b)[1]; return { p: [q[0] + d[0] * t, q[1] + d[1] * t, q[2] + d[2] * t], n: this.nn, r: w };
+  }
 
   ground(ox, oy, oz, dx, dy, dz, max) {
     const H = this.w.H;
@@ -47,7 +86,8 @@ export class Sight {
       const slab = (p, v, h) => { if (Math.abs(v) < 1e-7) { if (Math.abs(p) > h) t1 = -1e9; return; } let a = (-h - p) / v, c = (h - p) / v; if (a > c) { const q = a; a = c; c = q; } if (a > t0) t0 = a; if (c < t1) t1 = c; };
       slab(px, vx, hx); slab(py, vy, hy); slab(pz, vz, hz);
       if (t0 > t1 || t1 < 0) continue;
-      const q = Math.max(t0, 0);
+      let q = Math.max(t0, 0);
+      if (q < best && !pad && this.round(i)) { q = this.pierce(i, ox, oy, oz, dx, dy, dz, best); if (q < 0) continue; }
       if (q < best) { best = q; id = i; }
     }
     this.hit.t = best; this.hit.i = id;

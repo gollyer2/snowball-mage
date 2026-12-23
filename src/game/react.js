@@ -4,7 +4,7 @@ import { clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
 import { C, P, S, WHITE } from '../render/particles.js';
 import { GLOW } from '../render/blast.js';
 import { U } from '../render/glsl.js';
-import { carveCrater, floorAt, groundAt, heightAt, LAKE, overLake, putGround } from '../world/height.js';
+import { carveCrater, craterReach, floorAt, groundAt, heightAt, LAKE, overLake, putGround } from '../world/height.js';
 import { breakOf } from '../world/layout.js';
 import { K } from './spells.js';
 
@@ -242,14 +242,14 @@ export class React {
   }
 
   crater(e) {
-    const [x, z] = e.p, H = this.g.world.H; this.dug.push(groundAt(H, x, z, e.r * 1.75 + 1)); if (this.dug.length > 40) this.dug.shift();
-    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3)]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), 1); this.g.terrain.touched(); this.g.stumps.ground();
+    const [x, z] = e.p, H = this.g.world.H; this.dug.push(groundAt(H, x, z, craterReach(e.r, e.s) + 1)); if (this.dug.length > 40) this.dug.shift();
+    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3), e.s || 0]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), e.s); this.g.terrain.touched(); this.g.stumps.ground();
     this.snow.press(e.hot ? 0 : 5, x, z, e.r * (e.hot ? 1.5 : 1.3), 0.13, e.hot ? 0.02 : 0.12 + Math.min(e.r, 9) * 0.035, Math.random() * TAU, 0); // fire leaves no heaps, it melts them
     const y = heightAt(H, x, z), a = this.few();
     for (let i = 0; i < clamp(e.r * 9, 6, 60) * a; i++) { const q = Math.random() * TAU, v = 1.5 + Math.random() * e.r * 1.6; this.p.bit(this.p.lump, C.snow, x + Math.cos(q) * e.r * 0.4, y + 0.3, z + Math.sin(q) * e.r * 0.4, Math.cos(q) * v, 2.5 + Math.random() * e.r * 1.5, Math.sin(q) * v, 0.07 + Math.random() * 0.06 * (2 + e.r), 2.4); }
   }
   // Time runs back over the moment it was made: the ground closes, and the snow on it is as it was.
-  uncrater(e) { const h = this.dug.pop(); if (!h) return; putGround(this.g.world.H, h); this.g.pits.pop(); this.g.terrain.touched(); this.g.stumps.ground(); this.snow.refill(e.p[0], e.p[1], e.r * 2.1); this.fx.wave([e.p[0], heightAt(this.g.world.H, ...e.p) + 0.5, e.p[1]], e.r * 2.5, 0.6, 0.35); }
+  uncrater(e) { const h = this.dug.pop(); if (!h) return; putGround(this.g.world.H, h); this.g.pits.pop(); this.g.terrain.touched(); this.g.stumps.ground(); this.snow.refill(e.p[0], e.p[1], e.r * (e.s ? 3.4 : 2.1)); this.fx.wave([e.p[0], heightAt(this.g.world.H, ...e.p) + 0.5, e.p[1]], e.r * 2.5, 0.6, 0.35); }
   icecrack(e) { this.p.chips(e.p[0], e.p[1], e.p[2], 20, WHITE, { kind: C.ice, speed: 1.6, up: 1.4 }); this.snow.mark(1, e.p[0], e.p[2], e.r * 1.4, 0.9, 0.2); this.s.play('ice_break', { p: e.p, v: 0.8, rate: 0.6, wet: 0.4 }); }
 
   // ---------------------------------------------------------------------------------------------- time

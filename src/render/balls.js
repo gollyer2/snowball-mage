@@ -77,6 +77,7 @@ void main(){
   float px=.02; vec3 e=vec3(px,0.,0.); vec3 l2=l*f*5.5+s; vec3 g=vec3(texture(uVolT,l2+e.xyy).b,texture(uVolT,l2+e.yxy).b,texture(uVolT,l2+e.yyx).b)-b.b;
   vec3 N=normalize(mix(G,normalize(vN),.35)); float D=distance(uCam,vP); vec3 gw=g-dot(g,l)*l; if(wall>.5) N=G; N=normalize(N-gw*2.6*smoothstep(60.,6.,D/max(r,.3)));
   float ao=clamp(.62+vD*3.2+(b.b-.5)*.5,.35,1.); vec3 Ns=wall>.5?G:normalize(vN); float nls=dot(Ns,uSun); float sh=sunAt(vP+uSun*r*(2.2*max(-nls,0.)+.16),Ns); float nv=sat(dot(N,V)); vec3 c; // its own shade comes from its shape, not from the shadow map
+  if(wall>.5) sh*=smoothstep(0.,.32,nls); // a broken face the sun barely grazes: no bump on it may light up alone
   float seam=0.; if(raw>.003&&wall<.5&&!cut(k)&&k!=6){ cell(unbent(normalize(l))); seam=smoothstep(.055,.004,cE+(b.b-.5)*.03)*raw; } // freshly packed, the seams still show
   if(k==1) c=wall>.5||dep>1.5?shard(V,G,l,sh,s,1.-wall,r)+vec3(.25,.7,1.2)*raw*wall*sat(1.-dep)*.6:glassy(normalize(l),V,r,s,hot+raw*.9,sh,a);
   else if(k==2||k==8||k==7){ // snow around a coal: crust, cracks and glow
@@ -97,7 +98,7 @@ void main(){
   else if(k==6){ // the moon, close enough to touch
     vec3 al=mix(vec3(.62,.63,.70),vec3(.86,.86,.88),a.r); al*=mix(.70,1.,smoothstep(.40,.62,texture(uVolT,l*.21+.4).r)); N=normalize(mix(N,normalize(vN),.55)); float cr=clamp(ao+vD*6.,.3,1.); c=snowLit(al,N,V,vP,cr,mix(1.,sh,.6),.3)*.9+al*vec3(.70,.82,1.12)*(.62+1.25*pow(1.-nv,1.6))*(.35+.65*cr)*hot*1.35;
     if(raw>.02&&wall<.5) c=mix(c,snowy(l,V,G,gw,b,D,sh,r,nls,nv,1.),smoothstep(.02,1.,raw)); if(wall>.5){ // a crust of grey dust, then layer on layer of packed snow, blue and cold towards the heart
-      vec3 q=l*r+s*7.; float h=relief(q), w=texture(uVolT,q*.09+.3).r, lay=dep+(w-.5)*.34, band=smoothstep(.13,.03,abs(fract(lay*4.6+h*.12)-.5)), ice=smoothstep(.50,.66,texture(uVolT,q*.21+.6).g)*smoothstep(.95,.6,lay); N=rough(q,h,G,1.0);
+      vec3 q=l*r+s*7.; float h=relief(q*.6), w=texture(uVolT,q*.09+.3).r, lay=dep+(w-.5)*.34, band=smoothstep(.13,.03,abs(fract(lay*4.6+h*.12)-.5)), ice=smoothstep(.50,.66,texture(uVolT,q*.21+.6).g)*smoothstep(.95,.6,lay); N=rough(q*.6,h,G,.42);
       vec3 al2=mix(vec3(.80,.87,.97),vec3(.56,.57,.64),smoothstep(.74,.93,lay)); al2=mix(al2*mix(1.,.80,band),vec3(.42,.66,.90),ice*.55); c=snowLit(al2,N,V,vP,mix(.50,.96,dep)*mix(.52,1.,smoothstep(.45,.95,h)),sh,.3)*held(N,sh)+vec3(.16,.32,.80)*sat(1.05-dep)*(.25+raw)*(.4+1.5*smoothstep(.8,.45,h)); } }
   else if(k==10){ // cold itself: milk glass with a slow light in it, and frost flowers grown round it from both ends
     vec3 n=normalize(vN), u=normalize(l), tl=qback(vQ,refract(-V,n,.80)), p=u+tl*.45; float m=texture(uVolT,p*.42+vec3(0.,uTime*.035,s)).r, m2=texture(uVolT,p*1.05-vec3(uTime*.05,0.,s)).g, lt=smoothstep(.42,.80,m*.65+m2*.45);

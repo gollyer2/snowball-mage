@@ -202,7 +202,7 @@ export class Powers {
   face(i, p, r) {
     const D = this.g.blocks.dyn, C = this.g.blocks.cur, H = this.g.world.half, o = i * 16 + 12, q = [D[o], D[o + 1], D[o + 2], D[o + 3]], c = [C[i * 3], C[i * 3 + 1], C[i * 3 + 2]], h = [H[i * 3], H[i * 3 + 1], H[i * 3 + 2]], l = quatRot([-q[0], -q[1], -q[2], q[3]], p[0] - c[0], p[1] - c[1], p[2] - c[2]);
     let k = 0, b = -9; for (const a of [0, 1, 2]) { const d = Math.abs(l[a]) - h[a]; if (d > b) { b = d; k = a; } } const n = [0, 0, 0]; n[k] = l[k] < 0 ? -1 : 1; for (const a of [0, 1, 2]) { const m = Math.max(0, h[a] - r * 0.75); l[a] = a === k ? n[k] * h[k] : clamp(l[a], -m, m); }
-    const w = quatRot(q, ...l); return { p: [c[0] + w[0], c[1] + w[1], c[2] + w[2]], n: quatRot(q, ...n) };
+    const w = quatRot(q, ...l), P = [c[0] + w[0], c[1] + w[1], c[2] + w[2]], N = quatRot(q, ...n); return this.g.sight.skin(i, P, N) || { p: P, n: N };
   }
 
   // Crystals that stand out of a surface at p, away from it (n).

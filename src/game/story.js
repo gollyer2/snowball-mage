@@ -62,7 +62,7 @@ export class Story {
 
   resume(w) {
     const g = this.g, s = g.spells;
-    for (const [x, z, r, d] of w.world.pits) { carveCrater(g.world.H, x, z, r, d, 1); g.snow.press(2, x, z, r * 1.05, 0.13, 0.16); }
+    for (const [x, z, r, d, s] of w.world.pits) { carveCrater(g.world.H, x, z, r, d, s); g.snow.press(2, x, z, r * 1.05, 0.13, 0.16); }
     g.pits = w.world.pits.slice(); g.terrain.touched(); g.physics.send({ t: 'load', ...w.world, out: w.out });
     for (const h of g.hearths) if (w.out.includes(h.s.name)) { h.out = h.counted = true; h.v.z = 0; }
     // Three of the mage's skills once grew on the snowflake. They stay, and their points come back.

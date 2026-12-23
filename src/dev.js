@@ -101,12 +101,21 @@ export function dev(g) {
     async go(sec, f) { const t0 = g.time; let n = 0; g.script = () => { n++; }; const it = 0.5; while (g.time - t0 < sec) { await g.film('x_go', it, 99999, null, null, 60, [320, 180]); if (f && f()) break; } g.script = null; return n; },
     // Plays by itself with the player's own controls: play('long', 900) or play('boss', 300). T.log tells what happened.
     log: [],
-    async play(mode, sec, want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo']) {
+    // o.human: sees a sign late or not at all, aims a little off, hesitates between throws.
+    async play(mode, sec, { human = 0, want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo'] } = {}) {
       while (!g.running) await wait(60);
       g.input.free = true; await g.ui.start(mode); if (mode === 'boss') g.ui.open('play');
       const log = (this.log = []), say = (t) => log.push(`${g.story.time.toFixed(0)}s ${t}`), D = (a, x, z) => Math.hypot(a.x - x, a.z - z);
       const s = g.spells, st = g.story, seen = new Set(); let hold = 0, next = 0, side = 1, turn = 0, stuck = 0, falls = 0, was = null, hp = 0, after = 0, rubble = null, far = 0, jx = 0, jy = 0, low = 100, end = 0, jam = 0;
-      const aim = (x, y, z) => { const c = g.engine.cam.position, dx = x - c.x, dy = y - c.y, dz = z - c.z; look(Math.atan2(-dx, -dz), Math.max(-1.2, Math.min(1.1, Math.atan2(dy, Math.hypot(dx, dz))))); };
+      const rnd = Math.random, got = { hurt: 0, coat: 0, perfect: 0, catch: 0 }, known = new WeakMap(); let pain = 0, ax = null, ay = 0, wx = 0, wy = 0;
+      for (const k in got) if (g.react[k]) { const q = g.react[k].bind(g.react); g.react[k] = (e) => { got[k]++; if (k === 'hurt') pain += e.d; q(e); }; }
+      // Whether a person would have seen this one by now, and in time.
+      const sees = (m, first = 0.26, more = 0.36, miss = 0.2) => { if (!human) return true; let q = known.get(m); if (!q) known.set(m, (q = { t: g.time, after: first + rnd() * more, miss: rnd() < miss, off: (rnd() - 0.5) * 5 })); return !q.miss && g.time - q.t >= q.after && q; };
+      const aim = (x, y, z) => {
+        const c = g.engine.cam.position, dx = x - c.x, dy = y - c.y, dz = z - c.z; let yaw = Math.atan2(-dx, -dz), pitch = Math.max(-1.2, Math.min(1.1, Math.atan2(dy, Math.hypot(dx, dz))));
+        if (human) { const h = Math.sqrt(g.dt) * 0.06, n = () => rnd() + rnd() + rnd() + rnd() - 2, k = 1 - Math.exp(-g.dt * 9); wx += -wx * 1.6 * g.dt + n() * 1.7 * h; wy += -wy * 1.6 * g.dt + n() * 1.1 * h; if (ax === null) { ax = yaw; ay = pitch; } ax += Math.atan2(Math.sin(yaw + wx - ax), Math.cos(yaw + wx - ax)) * k; ay += (pitch + wy - ay) * k; yaw = ax; pitch = ay; }
+        look(yaw, pitch);
+      };
       const f = () => {
         const t = g.time, p = g.pl;
         if (g.ui.view === 'tree' && !st.points) g.ui.open('play');
@@ -125,9 +134,9 @@ export function dev(g) {
           if (b.hp < hp - 250) { hp = b.hp; say(`boss hp ${b.hp.toFixed(0)}, mine ${p.hp.toFixed(0)}, act ${b.act}`); }
           tx = b.x; ty = b.y + 5.5; tz = b.z; d = D(p, tx, tz);
           go = [side > 0 ? 'KeyD' : 'KeyA']; if (d > 24) go.push('KeyW'); if (d < 14) go.push('KeyS');
-          for (const m of b.marks) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 2 && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; }
-          for (const q of b.rings || []) { const r = q.r ?? q[2]; if (r !== undefined && Math.abs(D(p, q.x ?? b.x, q.z ?? b.z) - r) < 3 && !(g.t8 > t)) { g.move.jump = 1; g.t8 = t + 0.9; } }
-        } else if (b.on && was && !end) { end = t; say(`boss beaten after ${(t - was).toFixed(0)}s, lowest health ${low.toFixed(0)}, falls ${st.falls}`); key(); s.drop(); hold = 0; return; }
+          for (const m of b.marks) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 2 && sees(m) && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; }
+          for (const q of b.rings || []) { const r = q.r ?? q[2]; const e = sees(q, 0.1, 0.2, 0.22); if (r !== undefined && e && Math.abs(D(p, q.x ?? b.x, q.z ?? b.z) - r + (e.off || 0) * 0.5) < 3 && !(g.t8 > t)) { g.move.jump = 1; g.t8 = t + 0.9; } }
+        } else if (b.on && was && !end) { end = t; say(`boss beaten after ${(t - was).toFixed(0)}s, lowest health ${low.toFixed(0)}, falls ${st.falls}, blows ${got.hurt} (${pain.toFixed(0)} health), caught by the coat ${got.coat}, perfect steps ${got.perfect}, caught ${got.catch}`); key(); s.drop(); hold = 0; return; }
         else if (after > t && rubble) { tx = rubble.x + Math.sin(t * 1.7) * 6; tz = rubble.z + Math.cos(t * 1.7) * 6; ty = p.y; d = D(p, tx, tz); go = ['KeyW']; }
         else {
           const h = g.hearths.filter((q) => !q.counted && ['cottage', 'mill', 'tower', 'abbey', 'keep'].includes(q.s.name)).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
@@ -143,8 +152,8 @@ export function dev(g) {
         if (close) {
           if (hold && t > hold - 0.8 && this.how === 'left') { s.leftUp(); hold = 0; next = t + 0.2; }
           aim(foe.x, foe.y + 0.5, foe.z); key(side > 0 ? 'KeyD' : 'KeyA', 'KeyS');
-          if (D(p, foe.x, foe.z) < 3 && foe.last === 1 && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 1.1; }
-          if (!hold && t > next) { s.left(); s.leftUp(); next = t + 0.3; }
+          if (D(p, foe.x, foe.z) < 3 && foe.last === 1 && !(g.t9 > t)) { if (!human || rnd() < 0.45) g.move.dash = 1; g.t9 = t + 1.1; }
+          if (!hold && t > next) { s.left(); s.leftUp(); next = t + 0.3 + human * rnd() * 0.35; }
           return;
         }
         aim(tx, ty, tz); key(...go); far = d;
@@ -154,11 +163,11 @@ export function dev(g) {
           const ready = s.slots.findIndex((k) => !(s.cd[k] > 0) && k !== 'breath' && k !== 'rewind');
           if (ready >= 0 && s.slots.length) { s.pick = ready; s.right(); hold = t + (s.holding ? 1.5 : 0.1); this.how = 'right'; } else { s.left(); hold = t + 1.45; this.how = 'left'; }
         }
-        if (hold && t > hold) { if (this.how === 'right') s.rightUp(); else s.leftUp(); hold = 0; next = t + 0.25; jx = (Math.random() - 0.5) * 5; jy = (Math.random() - 0.5) * 5; }
+        if (hold && t > hold) { if (this.how === 'right') s.rightUp(); else s.leftUp(); hold = 0; next = t + 0.25 + human * (0.15 + rnd() * 0.6); jx = (Math.random() - 0.5) * 5; jy = (Math.random() - 0.5) * 5; }
       };
       const t0 = g.time; this.stop = false;
       while (g.time - t0 < sec && !this.stop) { g.script = f; await g.film('x_go', 1, 99999, null, null, 60, [320, 180]); if (end && g.time > end + 9) break; }
-      g.script = null; key(); s.drop(); say(`done: out ${st.out}, points earned ${st.earned}, falls ${st.falls}, thrown ${g.stats.thrown}, broken ${g.stats.broken}`);
+      g.script = null; key(); s.drop(); say(`done: out ${st.out}, points earned ${st.earned}, falls ${st.falls}, blows ${got.hurt} (${pain.toFixed(0)} health), coat ${got.coat}, perfect steps ${got.perfect}, thrown ${g.stats.thrown}, broken ${g.stats.broken}`);
       return log.join('\n');
     },
     spot() { const l = (g.story.spots = g.story.spots || g.story.look()); return l.reduce((a, b) => (Math.hypot(b[0] + 20, b[1] - 6) < Math.hypot(a[0] + 20, a[1] - 6) ? b : a)); },
