@@ -1,0 +1,91 @@
+// The eye behind the mage: over the right shoulder, further back for bigger snowballs, never inside a
+// wall, shaken only by things that deserve it.
+import * as THREE from 'three';
+import { clamp, damp, lerp } from '../core/util.js';
+import { heightAt } from '../world/height.js';
+
+export class Camera {
+  constructor(cam, sight, H) {
+    this.cam = cam; this.sight = sight; this.H = H;
+    this.yaw = 0; this.pitch = -0.1;
+    this.x = 0; this.y = 0; this.z = 0;      // what it looks past, smoothed
+    this.dist = 4.6; this.want = 4.6; this.side = 0.72; this.up = 1.62;
+    this.fov = 60; this.kick = 0; this.trauma = 0; this.t = 0; this.shake = 1; this.push = [0, 0, 0];
+    this.free = null;                        // a scripted view: { p, look, fov }
+    this.mix = 0; this.baseFov = 60; this.clear = 4.6; this.lift = 0;
+    this.v = new THREE.Vector3(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion(); this.m = new THREE.Matrix4();
+    this.dir = [0, 0, -1];
+  }
+
+  turn(dx, dy, sens) {
+    const k = 0.0021 * sens * (this.fov / 60);
+    this.yaw -= dx * k;
+    this.pitch = clamp(this.pitch - dy * k, -1.35, 1.15);
+  }
+
+  add(t) { this.trauma = Math.min(1, this.trauma + t); }
+  // A shake that fades with distance.
+  boom(p, k) { const d = Math.hypot(p[0] - this.cam.position.x, p[1] - this.cam.position.y, p[2] - this.cam.position.z); this.add(k * clamp(1.15 - d / (18 + k * 60), 0, 1)); }
+
+  snap(p) { this.x = p.x; this.y = p.y; this.z = p.z; }
+
+  // f: { x, y, z, ride radius, charge radius, speed, sprint, down }
+  update(dt, f) {
+    this.t += dt;
+    const big = Math.max(f.ride, 0), grow = f.charge;
+    const wide = this.far ? 1 : 0;
+    const back = (f.ride ? 5.4 + big * 2.75 : 4.5 + grow * 2.3) * (1 + wide * 0.75), up = (f.ride ? 1.9 + big * 0.62 : 1.62 + grow * 0.34) + wide * 0.45, side = f.ride ? 0.2 : 0.74 + grow * 0.98 + wide * 0.3;
+    this.want = damp(this.want, back + (f.down ? 1.6 : 0), 4, dt); this.up = damp(this.up, up, 4, dt); this.side = damp(this.side, side, 4, dt);
+    // Level movement is followed at once; steps and landings are smoothed.
+    this.x = damp(this.x, f.x, 40, dt); this.z = damp(this.z, f.z, 40, dt);
+    this.y = Math.abs(f.y - this.y) > 6 ? f.y : damp(this.y, f.y, f.ride ? 9 : 14, dt);
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const dx = -sy * cp, dy = sp, dz = -cy * cp;
+    this.dir = [dx, dy, dz];
+    // First sideways from the head, then back.
+    const hx = this.x, hy = this.y + this.up, hz = this.z;
+    let sd = this.side;
+    const s = this.sight.cast(hx, hy, hz, cy, 0, -sy, sd + 0.3, 0.12, true);
+    sd = Math.min(sd, Math.max(0, s.t - 0.3));
+    const px = hx + cy * sd, pz = hz - sy * sd;
+    // Looking up from below: come closer instead of diving underground.
+    const h = this.sight.cast(px, hy, pz, -dx, -dy, -dz, this.want + 0.35, 0.16, true);
+    const room = Math.max(Math.min(2.3, this.want), h.t - 0.35); // closer than that, walls thin out instead
+    this.clear = room < this.clear ? damp(this.clear, room, 26, dt) : damp(this.clear, room, 3.2, dt);
+    this.dist = Math.min(this.want, this.clear);
+    let x = px - dx * this.dist, y = hy - dy * this.dist, z = pz - dz * this.dist;
+    const g = heightAt(this.H, x, z) + 0.38;
+    if (y < g) y = g;
+    // High enough to see the mage's feet over whatever rises in between.
+    let lift = 0;
+    for (let u = 0.2; u < 0.85; u += 0.15) lift = Math.max(lift, (heightAt(this.H, lerp(x, f.x, u), lerp(z, f.z, u)) + 0.14 - (f.y + 0.2) * u) / (1 - u) - y);
+    this.lift = damp(this.lift, clamp(lift, 0, 3), 7, dt); y += this.lift;
+    // Shake.
+    this.trauma = Math.max(0, this.trauma - dt * 1.35);
+    const a = this.trauma * this.trauma * this.shake, T = this.t;
+    const n = (k, b) => Math.sin(T * k + b) * 0.6 + Math.sin(T * k * 2.13 + b * 1.7) * 0.4;
+    x += n(31, 1) * a * 0.32; y += n(27, 2) * a * 0.32; z += n(29, 3) * a * 0.32;
+    this.kick = damp(this.kick, 0, 9, dt);
+    this.fov = damp(this.fov, this.baseFov + (f.sprint ? 6 : 0) + (f.ride ? clamp(f.speed * 0.45, 0, 11) : 0) - (grow > 0 ? 3 : 0) + (f.dash ? 9 : 0), 6, dt);
+    const c = this.cam;
+    c.position.set(x, y, z);
+    this.e.set(this.pitch + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0));
+    c.quaternion.setFromEuler(this.e);
+    c.fov = this.fov;
+    if (this.free || this.mix > 0.001) {
+      this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || 3, dt);
+      const v = this.free || this.last;
+      if (v) {
+        this.last = v;
+        const k = this.mix * this.mix * (3 - 2 * this.mix);
+        this.m.lookAt(this.v.set(...v.p), new THREE.Vector3(...v.look), UP);
+        this.q2.setFromRotationMatrix(this.m);
+        const u = v.hold ? 1 : k;
+        c.position.set(lerp(x, v.p[0], u) + n(31, 1) * a * 0.3, lerp(y, v.p[1], u) + n(27, 2) * a * 0.3, lerp(z, v.p[2], u) + n(29, 3) * a * 0.3);
+        c.quaternion.slerp(this.q2, u);
+        c.fov = lerp(this.fov, v.fov || 55, u);
+      }
+    }
+  }
+}
+const UP = new THREE.Vector3(0, 1, 0);

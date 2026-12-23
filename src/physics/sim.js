@@ -1,0 +1,1614 @@
+// The whole physical world: buildings that hold together until they cannot, snowballs that roll and
+// grow, frost, fire, gravity, stopped time, time run backwards, the mage's body and the cinderlings.
+// Runs inside a worker in the game and straight in Node for the checks.
+import { clamp, clamp01, lerp, quatInv, quatMul, quatRot, rng, TAU } from '../core/util.js';
+import { MAT, MATS, SHAPE } from '../world/build.js';
+import { carveCrater, FALL, floorAt, GRID, HALF, heightAt, LAKE, normalAt, overLake, PLAY_RADIUS, SITES, streamDistance, streamX } from '../world/height.js';
+import { buildWorld } from '../world/layout.js';
+import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
+
+export const DT = 1 / 60;
+export const ST = { HELD: 0, LOOSE: 1, CHUNK: 2, STUCK: 3, GONE: 4, SINK: 5, SPARE: 6, GHOST: 7, ICE: 8 };
+export const BLOCK_STRIDE = 9;   // index, position, rotation, state
+export const LOOK_STRIDE = 6;    // index, frost, heat, char, scale, time it began
+export const BALL_STRIDE = 16;   // id, position, rotation, radius, velocity, kind, state, glow, stuck
+export const FOE_STRIDE = 10;    // id, position, yaw, state, time in state, health, speed, tilt
+export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9 };
+
+const HIST_EVERY = 3, HIST_LEN = 200;            // ten seconds of memory
+const CH = 8, CS = 48;                           // ground collider: 8 x 8 tiles of 48 cells
+const B = { ground: 1, held: 2, loose: 4, ball: 8, player: 16, foe: 32, boss: 64, chunk: 128, tree: 256, small: 512 };
+const ALL = 0xffff;
+const grp = (member, mask = ALL) => ((member << 16) | mask) >>> 0;
+const T_BALL = 1e6, T_FOE = 2e6, T_GROUND = 3e6, T_BOSS = 4e6, T_PLAYER = 5e6;
+const FLAMMABLE = new Set([MAT.timber, MAT.plank, MAT.door, MAT.hay, MAT.cloth]);
+const FRAGILE = new Set([MAT.glass, MAT.ice, MAT.snow]);
+
+export class Sim {
+  constructor(R, opts = {}) {
+    this.R = R;
+    this.maxLoose = opts.maxLoose || 900;
+    const w = (this.w = buildWorld());
+    this.g = buildGraph(w);
+    this.H0 = w.H.slice();
+    this.H = w.H;
+    const n = (this.n = w.count);
+    this.st = new Uint8Array(n);
+    this.pos = new Float32Array(n * 7);
+    this.loc = new Float32Array(n * 7);
+    this.vol = new Float32Array(n);
+    this.big = new Float32Array(n);
+    this.frost = new Float32Array(n); this.heat = new Float32Array(n); this.char = new Float32Array(n);
+    this.scale = new Float32Array(n); this.since = new Float32Array(n);
+    this.paid = new Uint8Array(n); this.wear = new Float32Array(n);
+    this.restT = new Float32Array(n); this.relT = new Float32Array(n);
+    this.sent = new Uint8Array(n); this.lookDirty = new Uint8Array(n);
+    this.alive = new Uint8Array(n);
+    this.body = new Array(n).fill(null); this.col = new Array(n).fill(null); this.owner = new Array(n).fill(null);
+    this.looseAt = new Int32Array(n).fill(-1);
+    for (let i = 0; i < n; i++) {
+      const a = w.half[i * 3], b = w.half[i * 3 + 1], c = w.half[i * 3 + 2];
+      this.vol[i] = 8 * a * b * c;
+      this.big[i] = Math.max(a, b, c);
+    }
+    this.ownerOf = new Int32Array(n).fill(-1);
+    // Blocks by place, for blasts.
+    this.cells = new Map();
+    for (let i = 0; i < w.firstExtra; i++) {
+      const k = cellKey(w.rest[i * 7], w.rest[i * 7 + 1], w.rest[i * 7 + 2]);
+      let l = this.cells.get(k);
+      if (!l) this.cells.set(k, (l = []));
+      l.push(i);
+    }
+    this.outB = new Float32Array(n * BLOCK_STRIDE);
+    this.outL = new Float32Array(n * LOOK_STRIDE);
+    this.q3 = { x: 0, y: 0, z: 0 }; this.q4 = { x: 0, y: 0, z: 0, w: 1 };
+    this.v3 = { x: 0, y: 0, z: 0 }; this.a3 = { x: 0, y: 0, z: 0 };
+    this.input = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0 };
+    this.reset();
+  }
+
+  // ------------------------------------------------------------------------------------------- set up
+
+  reset() {
+    const { R, w } = this;
+    if (this.world) { this.events.free(); this.world.free(); }
+    this.world = new R.World({ x: 0, y: -13, z: 0 });
+    // The library goes through every collider after every step, in case a soft body has made new ones, and
+    // again whenever a body leaves. There are thousands of them here and nothing soft.
+    this.world.mapNewSoftBodies = () => {};
+    this.world.colliders.unmapRemovedColliders = () => {};
+    this.world.timestep = DT;
+    this.world.numSolverIterations = 4;
+    this.events = new R.EventQueue(true);
+    this.H.set(this.H0);
+    this.r = rng(99);
+    this.time = 0; this.n60 = 0;
+    this.tags = new Map();
+    this.loose = []; this.chunks = []; this.balls = []; this.shots = []; this.foes = []; this.wells = []; this.fires = new Map();
+    this.spread = []; this.fuses = []; this.chain = []; this.sinking = []; this.rains = [];
+    this.boss = null; this.stopT = 0; this.back = null; this.nextId = 1; this.lost = 0;
+    this.dirty = new Map(); this.ev = [];
+    this.hist = new Array(HIST_LEN).fill(null); this.histN = 0; this.goneLog = [];
+    this.structState = w.structs.map((s) => ({ total: s.count, down: 0, out: false, weak: 1 }));
+    this.freeSpare = [];
+    for (let i = w.count - 1; i >= w.firstExtra; i--) this.freeSpare.push(i);
+    this.pos.set(w.rest);
+    this.st.fill(ST.HELD); this.st.fill(ST.SPARE, w.firstExtra);
+    this.alive.fill(1); this.alive.fill(0, w.firstExtra);
+    this.frost.fill(0); this.heat.fill(0); this.char.fill(0); this.scale.fill(1); this.scale.fill(0, w.firstExtra);
+    this.since.fill(0); this.relT.fill(-1); this.looseAt.fill(-1); this.paid.fill(0); this.wear.fill(0);
+    this.body.fill(null); this.col.fill(null); this.owner.fill(null); this.lookDirty.fill(0);
+    this.sent.fill(1);
+
+    this.tiles = new Array(CH * CH).fill(null);
+    for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) this.groundTile(i, j);
+    // Ice on the lake and the stream.
+    const ice = (x, z, hx, hz, yaw = 0) => {
+      const c = this.world.createCollider(R.ColliderDesc.cuboid(hx, 0.5, hz).setTranslation(x, LAKE.level - 0.5, z)
+        .setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setFriction(0.25).setCollisionGroups(grp(B.ground)));
+      this.tags.set(c.handle, T_GROUND + 1);
+    };
+    ice(LAKE.x, LAKE.z, LAKE.rx + 1.5, LAKE.rz + 1.5);
+    for (let z = -14; z < FALL.z + 4; z += 5) ice(streamX(z), z, 6.4, 3.0, Math.atan2(streamX(z + 2.5) - streamX(z - 2.5), 5));
+    for (let i = 0; i < w.firstExtra; i++) this.holdBlock(i);
+
+    const p = (this.pl = {
+      x: SITES.start.x, y: 0, z: SITES.start.z, vx: 0, vy: 0, vz: 0, ground: true, air: 0, jumps: 0, dash: 0, dashes: 1, dashCd: 0,
+      dx: 0, dz: 0, ride: null, hp: 100, inv: 0, down: false, ice: false, glide: false, lift: 0,
+      up: { speed: 1, dashes: 1, glide: 0, heal: 0 },
+    });
+    p.y = heightAt(this.H, p.x, p.z) + 0.05;
+    this.ctl = this.world.createCharacterController(0.03);
+    this.ctl.setUp({ x: 0, y: 1, z: 0 });
+    this.ctl.setMaxSlopeClimbAngle(0.95);
+    this.ctl.setMinSlopeSlideAngle(1.05);
+    this.ctl.enableAutostep(0.55, 0.22, true);
+    this.ctl.enableSnapToGround(0.45);
+    p.body = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y + 0.86, p.z));
+    p.col = this.world.createCollider(R.ColliderDesc.capsule(0.47, 0.36).setCollisionGroups(grp(B.player, B.ground | B.held | B.ball | B.foe | B.boss | B.chunk | B.tree | B.loose)), p.body);
+    this.tags.set(p.col.handle, T_PLAYER);
+  }
+
+  groundTile(ci, cj) {
+    const H = this.H, n = CS + 1, h = new Float32Array(n * n);
+    const at = (i, j) => H[clamp(j, 0, GRID - 1) * GRID + clamp(i, 0, GRID - 1)];
+    for (let a = 0; a < n; a++) {
+      const gi = ci * CS + a;
+      for (let b = 0; b < n; b++) {
+        const gj = cj * CS + b;
+        h[a * n + b] = (16 * at(gi, gj) + 4 * (at(gi - 1, gj) + at(gi + 1, gj) + at(gi, gj - 1) + at(gi, gj + 1))
+          + at(gi - 1, gj - 1) + at(gi + 1, gj - 1) + at(gi - 1, gj + 1) + at(gi + 1, gj + 1)) / 36;
+      }
+    }
+    const k = cj * CH + ci;
+    if (this.tiles[k]) { this.tags.delete(this.tiles[k].handle); this.world.removeCollider(this.tiles[k], true); }
+    const c = this.world.createCollider(this.R.ColliderDesc.heightfield(CS, CS, h, { x: CS, y: 1, z: CS })
+      .setTranslation(-HALF + (ci + 0.5) * CS, 0, -HALF + (cj + 0.5) * CS).setFriction(0.85).setCollisionGroups(grp(B.ground)));
+    this.tags.set(c.handle, T_GROUND);
+    this.tiles[k] = c;
+  }
+
+  shapeOf(i) {
+    const { R, w } = this, s = w.shape[i], k = this.g.shrink[i];
+    let a = w.half[i * 3] * k, b = w.half[i * 3 + 1] * k, c = w.half[i * 3 + 2] * k;
+    if (s >= 32 && s < 40) return R.ColliderDesc.cylinder(b, a);
+    if (s >= 40) return R.ColliderDesc.cuboid(a * 0.82, b * 0.82, c * 0.82);
+    if (s === SHAPE.ball || s === SHAPE.carrot) return R.ColliderDesc.ball(Math.min(a, b, c));
+    if (s === SHAPE.drum || s === SHAPE.wheel || s === SHAPE.hat || s === SHAPE.bell) return R.ColliderDesc.cylinder(b, a);
+    a *= w.phys[i];
+    return R.ColliderDesc.cuboid(Math.max(a, 0.03), Math.max(b, 0.025), Math.max(c, 0.025));
+  }
+
+  holdBlock(i) {
+    const o = i * 7, p = this.w.rest, s = this.w.shape[i];
+    const d = this.shapeOf(i).setTranslation(p[o], p[o + 1], p[o + 2]).setRotation({ x: p[o + 3], y: p[o + 4], z: p[o + 5], w: p[o + 6] })
+      .setFriction(0.7).setCollisionGroups(grp(s >= 32 && s < 40 ? B.tree : B.held));
+    const c = this.world.createCollider(d);
+    this.tags.set(c.handle, i);
+    this.col[i] = c;
+    this.st[i] = ST.HELD;
+    this.alive[i] = i < this.w.nBlocks ? 1 : 0;
+    for (let k = 0; k < 7; k++) this.pos[o + k] = p[o + k];
+    this.sent[i] = 1;
+  }
+
+  dropCollider(i) {
+    if (this.col[i]) { this.tags.delete(this.col[i].handle); this.world.removeCollider(this.col[i], false); this.col[i] = null; }
+  }
+
+  // ------------------------------------------------------------------------------- blocks coming loose
+
+  markDown(i) {
+    if (this.st[i] !== ST.HELD) return;
+    this.relT[i] = this.time;
+    this.alive[i] = 0;
+    const s = this.w.struct[i];
+    if (s >= 0) {
+      this.structState[s].down++;
+      this.dirty.set(s, this.time);
+      const t = this.tally || (this.tally = new Map());
+      let e = t.get(s);
+      if (!e) t.set(s, (e = { n: 0, pay: 0, x: 0, y: 0, z: 0 }));
+      e.n++; e.pay += this.paid[i] ? 0.15 : 1;
+      this.paid[i] = 1;
+      e.x += this.pos[i * 7]; e.y += this.pos[i * 7 + 1]; e.z += this.pos[i * 7 + 2];
+    }
+  }
+
+  // Takes a block out of whatever holds it and makes it a body of its own.
+  release(i, vx = 0, vy = 0, vz = 0, spin = 2) {
+    const st = this.st[i];
+    if (st === ST.LOOSE) { const b = this.body[i]; if (b) b.setLinvel({ x: vx, y: vy, z: vz }, true); return true; }
+    if (st === ST.GONE || st === ST.SINK || st === ST.SPARE || st === ST.GHOST) return false;
+    if (this.loose.length > this.maxLoose + 260 && this.big[i] < 0.55) { this.markDown(i); this.leave(i); this.vanish(i, 'crumble', Math.hypot(vx, vy, vz)); return false; }
+    this.markDown(i);
+    this.leave(i);
+    this.makeLoose(i, vx, vy, vz, spin);
+    return true;
+  }
+
+  leave(i) {
+    const o = this.owner[i];
+    if (this.st[i] === ST.CHUNK && o) { const k = o.ids.indexOf(i); if (k >= 0) { o.ids[k] = o.ids[o.ids.length - 1]; o.ids.pop(); } }
+    else if (this.st[i] === ST.STUCK && o) { const k = o.stuck.indexOf(i); if (k >= 0) o.stuck.splice(k, 1); }
+    else if (this.st[i] === ST.LOOSE) this.unlist(i);
+    this.owner[i] = null;
+    this.dropCollider(i);
+    if (this.body[i]) { this.world.removeRigidBody(this.body[i]); this.body[i] = null; }
+  }
+
+  makeLoose(i, vx, vy, vz, spin = 2) {
+    const { R, w } = this, o = i * 7, p = this.pos, r = this.r;
+    const tree = w.shape[i] >= 32 && w.shape[i] < 40;
+    const small = this.big[i] < 0.52 && !tree;
+    const d = R.RigidBodyDesc.dynamic().setTranslation(p[o], p[o + 1], p[o + 2]).setRotation({ x: p[o + 3], y: p[o + 4], z: p[o + 5], w: p[o + 6] })
+      .setLinvel(vx, vy, vz).setAngvel({ x: (r() - 0.5) * spin, y: (r() - 0.5) * spin, z: (r() - 0.5) * spin }).setLinearDamping(0.05).setAngularDamping(tree ? 0.5 : 0.25);
+    const b = this.world.createRigidBody(d);
+    const c = this.world.createCollider(this.shapeOf(i).setDensity(MATS[w.mat[i]].dens).setFriction(0.75).setRestitution(0.06)
+      .setCollisionGroups(grp(small ? B.small : B.loose, ALL)).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(30 + this.g.mass[i] * 160), b);
+    this.tags.set(c.handle, i);
+    if (tree) {
+      const h = w.half[i * 3 + 1];
+      for (const [y, q] of [[-0.35, 1.15], [0.1, 0.95], [0.5, 0.6]]) {
+        const e = this.world.createCollider(R.ColliderDesc.ball(q * h * 0.24).setTranslation(0, y * h, 0).setDensity(0.02).setFriction(0.9).setCollisionGroups(grp(B.small, B.ground | B.held)), b);
+        this.tags.set(e.handle, i);
+      }
+      b.setAdditionalMass(0.5, true);
+    }
+    this.body[i] = b; this.col[i] = c;
+    this.st[i] = ST.LOOSE; this.restT[i] = 0; this.owner[i] = null;
+    this.looseAt[i] = this.loose.length;
+    this.loose.push(i);
+    this.sent[i] = 1;
+  }
+
+  unlist(i) {
+    const k = this.looseAt[i];
+    if (k < 0) return;
+    const last = this.loose.pop();
+    if (last !== i) { this.loose[k] = last; this.looseAt[last] = k; }
+    this.looseAt[i] = -1;
+  }
+
+  // The block is destroyed: turned to dust, ash, shards.
+  vanish(i, how, v = 0) {
+    if (this.st[i] === ST.GONE || this.st[i] === ST.SPARE) return;
+    if (this.st[i] === ST.HELD) this.markDown(i);
+    this.leave(i);
+    this.goneLog.push({ i, t: this.time });
+    this.st[i] = i >= this.w.firstExtra ? ST.SPARE : ST.GONE;
+    if (i >= this.w.firstExtra) this.freeSpare.push(i);
+    this.sent[i] = 1;
+    this.fires.delete(i);
+    const o = i * 7;
+    this.ev.push({ e: how, i, p: [this.pos[o], this.pos[o + 1], this.pos[o + 2]], q: [this.pos[o + 3], this.pos[o + 4], this.pos[o + 5], this.pos[o + 6]], h: [this.w.half[i * 3], this.w.half[i * 3 + 1], this.w.half[i * 3 + 2]], m: this.w.mat[i], v });
+  }
+
+  // Several blocks that still hold each other fall as one piece.
+  makeChunk(ids, vx = 0, vy = 0, vz = 0, wx = 0, wy = 0, wz = 0) {
+    const { R, w, g } = this;
+    if (ids.length === 1) { const i = ids[0]; if (this.st[i] === ST.HELD) this.markDown(i); this.leave(i); this.makeLoose(i, vx, vy, vz, 1.2); return null; }
+    let m = 0, cx = 0, cy = 0, cz = 0;
+    for (const i of ids) { const q = g.mass[i]; m += q; cx += this.pos[i * 7] * q; cy += this.pos[i * 7 + 1] * q; cz += this.pos[i * 7 + 2] * q; }
+    cx /= m; cy /= m; cz /= m;
+    const b = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(cx, cy, cz).setLinvel(vx, vy, vz).setAngvel({ x: wx, y: wy, z: wz }).setLinearDamping(0.02).setAngularDamping(0.12));
+    const c = { id: this.nextId++, body: b, ids: ids.slice(), born: this.time, cool: this.time + 0.12, m, vx, vy, vz, wx, wy, wz, x: cx, y: cy, z: cz, hit: null, still: 0 };
+    for (const i of ids) {
+      if (this.st[i] === ST.HELD) this.markDown(i);
+      this.leave(i);
+      const o = i * 7;
+      this.loc[o] = this.pos[o] - cx; this.loc[o + 1] = this.pos[o + 1] - cy; this.loc[o + 2] = this.pos[o + 2] - cz;
+      for (let k = 3; k < 7; k++) this.loc[o + k] = this.pos[o + k];
+      const e = this.world.createCollider(this.shapeOf(i).setTranslation(this.loc[o], this.loc[o + 1], this.loc[o + 2])
+        .setRotation({ x: this.loc[o + 3], y: this.loc[o + 4], z: this.loc[o + 5], w: this.loc[o + 6] }).setDensity(MATS[w.mat[i]].dens).setFriction(0.75)
+        .setCollisionGroups(grp(B.chunk)).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(60), b);
+      this.tags.set(e.handle, i);
+      this.col[i] = e; this.owner[i] = c; this.st[i] = ST.CHUNK; this.sent[i] = 1;
+    }
+    this.chunks.push(c);
+    return c;
+  }
+
+  // A falling piece hits something: pieces near the blow come off, the rest cracks into lumps.
+  crack(c, i, v) {
+    const g = this.g, r = this.r, o = i * 7;
+    const px = this.pos[o], py = this.pos[o + 1], pz = this.pos[o + 2];
+    const R1 = 0.45 + v * 0.2, ids = c.ids.slice();
+    const free = [], rest = [];
+    for (const j of ids) {
+      const d = Math.hypot(this.pos[j * 7] - px, this.pos[j * 7 + 1] - py, this.pos[j * 7 + 2] - pz);
+      if (d < R1 * (0.55 + r() * 0.6)) free.push(j); else rest.push(j);
+    }
+    // Weak planes: blocks belong to the nearest of a few random centres.
+    const size = clamp(26 - v * 1.3, 4, 26), K = Math.max(1, Math.round(rest.length / size));
+    const cell = new Map(), seeds = [];
+    for (let k = 0; k < K && rest.length; k++) seeds.push(rest[(r() * rest.length) | 0]);
+    for (const j of rest) {
+      let best = 1e9, bk = 0;
+      for (let k = 0; k < seeds.length; k++) {
+        const s = seeds[k] * 7, d = (this.pos[j * 7] - this.pos[s]) ** 2 + (this.pos[j * 7 + 1] - this.pos[s + 1]) ** 2 + (this.pos[j * 7 + 2] - this.pos[s + 2]) ** 2;
+        if (d < best) { best = d; bk = k; }
+      }
+      cell.set(j, bk);
+    }
+    const left = new Set(rest), parts = [], hold = clamp01(1.15 - v * 0.09);
+    for (const s of rest) {
+      if (!left.has(s)) continue;
+      left.delete(s);
+      const comp = [s];
+      for (let k = 0; k < comp.length; k++) for (const j of g.adj[comp[k]]) {
+        if (!left.has(j)) continue;
+        if (cell.get(j) !== cell.get(comp[k]) && r() > hold * 0.35) continue;
+        left.delete(j); comp.push(j);
+      }
+      parts.push(comp);
+    }
+    const at = (x, y, z, keep) => {
+      const dx = x - c.x, dy = y - c.y, dz = z - c.z;
+      return [(c.vx + c.wy * dz - c.wz * dy) * keep, (c.vy + c.wz * dx - c.wx * dz) * keep, (c.vz + c.wx * dy - c.wy * dx) * keep];
+    };
+    c.ids = [];
+    this.killChunk(c);
+    for (const j of [...free, ...rest]) { this.owner[j] = null; this.col[j] = null; }
+    for (const j of free) {
+      const q = j * 7, u = at(this.pos[q], this.pos[q + 1], this.pos[q + 2], 0.35), k = v * 0.12;
+      const m = this.w.mat[j];
+      this.st[j] = ST.LOOSE; // out of the chunk already
+      if (FRAGILE.has(m) || (v > 8 && (m === MAT.plaster || m === MAT.roof || m === MAT.slate) && r() < 0.55)) { this.looseAt[j] = -1; this.vanish(j, FRAGILE.has(m) ? 'shatter' : 'crumble', v); continue; }
+      const dx = this.pos[q] - px, dz = this.pos[q + 2] - pz, l = Math.hypot(dx, dz) + 0.3;
+      this.makeLoose(j, u[0] + (dx / l) * k * 2 + (r() - 0.5) * k, Math.abs(u[1]) * 0.25 + r() * k * 1.6, u[2] + (dz / l) * k * 2 + (r() - 0.5) * k, 4);
+    }
+    for (const comp of parts) {
+      let x = 0, y = 0, z = 0;
+      for (const j of comp) { x += this.pos[j * 7]; y += this.pos[j * 7 + 1]; z += this.pos[j * 7 + 2]; }
+      const n = comp.length, u = at(x / n, y / n, z / n, 0.72);
+      for (const j of comp) { this.st[j] = ST.LOOSE; this.looseAt[j] = -1; }
+      this.makeChunk(comp, u[0], u[1], u[2], c.wx * 0.6, c.wy * 0.6, c.wz * 0.6);
+    }
+    this.ev.push({ e: 'crack', p: [px, py, pz], v, n: ids.length, f: free.length, m: this.w.mat[i] });
+  }
+
+  killChunk(c) {
+    for (let k = 0; k < c.body.numColliders(); k++) this.tags.delete(c.body.collider(k).handle);
+    this.world.removeRigidBody(c.body);
+    c.dead = true;
+  }
+
+  // ------------------------------------------------------------------------------------------- damage
+
+  near(x, y, z, R, fn) {
+    const c = 4;
+    for (let a = Math.floor((x - R) / c); a <= Math.floor((x + R) / c); a++)
+      for (let b = Math.floor((y - R) / c); b <= Math.floor((y + R) / c); b++)
+        for (let d = Math.floor((z - R) / c); d <= Math.floor((z + R) / c); d++) {
+          const l = this.cells.get((a + 512) * 1048576 + (b + 512) * 1024 + d + 512);
+          if (l) for (const i of l) if (this.st[i] === ST.HELD) fn(i);
+        }
+  }
+
+  tough(i) {
+    const w = this.w, s = w.shape[i];
+    if (s >= 40) return 4 + this.vol[i] * 3;
+    if (s >= 32) return 0.9;
+    return MATS[w.mat[i]].tough * (0.55 + this.vol[i] * 0.55) * (this.frost[i] > 0.4 ? 0.3 : 1) * (1 - this.char[i] * 0.7);
+  }
+
+  // Everything within R of a point is pushed outwards. power about 1 loosens single stones,
+  // 5 breaks walls, 15 levels a house.
+  blast(x, y, z, R, power, o = {}) {
+    const r = this.r, hits = [];
+    const push = (i) => {
+      const q = i * 7, dx = this.pos[q] - x, dy = this.pos[q + 1] - y, dz = this.pos[q + 2] - z;
+      const d = Math.max(0, Math.hypot(dx, dy, dz) - this.big[i] * 0.55);
+      if (d < R) hits.push([d, i, dx, dy, dz]);
+    };
+    this.near(x, y, z, R + 1.5, push);
+    for (const i of this.loose) push(i);
+    for (const c of this.chunks) if (!c.dead && Math.hypot(c.x - x, c.y - y, c.z - z) < R + 16) for (const i of c.ids) push(i);
+    hits.sort((a, b) => a[0] - b[0]);
+    let n = 0;
+    for (const [d, i, dx, dy, dz] of hits) {
+      const f = 1 - d / R, e = power * f * (0.8 + r() * 0.4), st = this.st[i];
+      if (o.ignite && f > 0.12 && r() < f * 1.6) this.ignite(i);
+      if (o.freeze) this.setFrost(i, 1);
+      if (e < this.tough(i) && st !== ST.LOOSE) continue;
+      if (st === ST.HELD || st === ST.CHUNK) {
+        const m = this.w.mat[i];
+        if (this.frost[i] > 0.5 || m === MAT.glass || m === MAT.ice || (o.dust && e > 6 && f > 0.55 && r() < 0.5)) { this.shatter(i, e, 0); n++; continue; }
+      }
+      const l = Math.hypot(dx, dy, dz) + 0.25, k = (e * 3.4) / (1 + this.g.mass[i] * 0.22), up = o.up ?? 0.45;
+      let vx = (dx / l) * k, vy = (dy / l) * k + k * up, vz = (dz / l) * k;
+      if (o.dir) { vx = vx * 0.45 + o.dir[0] * k; vy = vy * 0.45 + o.dir[1] * k + k * 0.12; vz = vz * 0.45 + o.dir[2] * k; }
+      const cap = 26; const s = Math.hypot(vx, vy, vz);
+      if (s > cap) { vx *= cap / s; vy *= cap / s; vz *= cap / s; }
+      if (st === ST.LOOSE) {
+        const b = this.body[i], v = b.linvel(this.v3);
+        b.setLinvel({ x: v.x + vx, y: v.y + vy, z: v.z + vz }, true);
+        b.setAngvel({ x: (r() - 0.5) * k, y: (r() - 0.5) * k, z: (r() - 0.5) * k }, true);
+        this.restT[i] = 0;
+      } else if (this.release(i, vx, vy, vz, 2 + k * 0.6)) n++;
+      if (o.max && n >= o.max) break;
+    }
+    if (!o.noFoes) for (const f of this.foes) {
+      const d = Math.hypot(f.x - x, f.y - y, f.z - z);
+      if (d < R + 0.6) this.hurtFoe(f, power * (1 - d / (R + 0.6)) * 12 + 6, (f.x - x) / (d + 0.3), (f.z - z) / (d + 0.3), o.freeze);
+    }
+    if (o.hurt) {
+      const p = this.pl, d = Math.hypot(p.x - x, p.y + 0.8 - y, p.z - z);
+      if (d < R) this.hurt(o.hurt * (1 - (d / R) * 0.6), p.x - x, p.z - z, o.force || 9);
+    }
+    if (this.boss && o.boss !== 0) this.bossBlast(x, y, z, R, power, o.kind || 0);
+    if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24);
+    return n;
+  }
+
+  crater(x, z, radius, depth) {
+    if (heightAt(this.H, x, z) < LAKE.level + 0.2 && (overLake(x, z) || streamDistance(x, z) < 7)) { this.ev.push({ e: 'icecrack', p: [x, LAKE.level, z], r: radius }); return; }
+    // Buildings that still stand keep the ground they stand on.
+    let hold = 0;
+    for (const k in SITES) { const s = SITES[k]; if (k !== 'start' && Math.hypot(x - s.x, z - s.z) < s.flat * 0.9) hold = 0.45; }
+    depth *= 1 - hold;
+    const t = carveCrater(this.H, x, z, radius, depth, 1);
+    for (let j = Math.max(0, Math.floor((t.j0 - 1) / CS)); j <= Math.min(CH - 1, Math.floor((t.j1 + 1) / CS)); j++)
+      for (let i = Math.max(0, Math.floor((t.i0 - 1) / CS)); i <= Math.min(CH - 1, Math.floor((t.i1 + 1) / CS)); i++) this.groundTile(i, j);
+    for (const i of this.loose) if ((this.pos[i * 7] - x) ** 2 + (this.pos[i * 7 + 2] - z) ** 2 < radius * radius * 4) { this.body[i].wakeUp(); this.restT[i] = 0; }
+    this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth });
+  }
+
+  setFrost(i, v) {
+    if (this.st[i] === ST.GONE || this.st[i] === ST.SPARE) return;
+    if (v > 0 && this.heat[i] > 0) { this.heat[i] = 0; this.fires.delete(i); this.steam(i); }
+    if (this.frost[i] === v) return;
+    this.frost[i] = v; this.since[i] = this.time; this.lookDirty[i] = 1;
+  }
+
+  steam(i) { const o = i * 7; this.ev.push({ e: 'steam', p: [this.pos[o], this.pos[o + 1], this.pos[o + 2]], r: 0.8 }); }
+
+  freeze(x, y, z, R) {
+    const f = (i) => { const o = i * 7; if ((this.pos[o] - x) ** 2 + (this.pos[o + 1] - y) ** 2 + (this.pos[o + 2] - z) ** 2 < R * R) this.setFrost(i, 1); };
+    this.near(x, y, z, R, f);
+    for (const i of this.loose) f(i);
+    for (const c of this.chunks) if (!c.dead) for (const i of c.ids) f(i);
+    for (const q of this.foes) if (Math.hypot(q.x - x, q.y - y, q.z - z) < R + 0.5) this.freezeFoe(q, 5);
+    this.ev.push({ e: 'freeze', p: [x, y, z], r: R });
+  }
+
+  // A frozen block bursts into splinters, and the frost carries the crack to its neighbours.
+  shatter(i, e = 3, delay = 0, depth = 0) {
+    if (delay > 0) { this.chain.push({ i, t: this.time + delay, e, depth }); return; }
+    const st = this.st[i];
+    if (st === ST.GONE || st === ST.SPARE || st === ST.SINK) return;
+    const frozen = this.frost[i] > 0.5, held = st === ST.HELD;
+    this.vanish(i, 'shatter', e);
+    if (frozen && i < this.w.nBlocks && depth < 60) {
+      for (const j of this.g.adj[i]) if (this.frost[j] > 0.5 && (this.st[j] === ST.HELD || this.st[j] === ST.CHUNK) && !this.chainSet.has(j)) {
+        this.chainSet.add(j);
+        this.shatter(j, e * 0.97, 0.035 + this.r() * 0.05, depth + 1);
+      }
+    }
+    return held;
+  }
+
+  ignite(i, spread = 1) {
+    if (this.fires.has(i) || this.st[i] === ST.GONE || this.st[i] === ST.SPARE || !FLAMMABLE.has(this.w.mat[i]) && this.w.shape[i] < 32) return;
+    if (this.w.shape[i] >= 40 || this.fires.size > 150) return;
+    if (this.frost[i] > 0.5) { this.frost[i] = 0; this.lookDirty[i] = 1; this.steam(i); return; }
+    const life = clamp(2.6 + this.vol[i] * 9, 2.4, 8) * (0.8 + this.r() * 0.5);
+    this.fires.set(i, { t: 0, life, next: 0.7 + this.r() * 1.1, spread });
+    this.heat[i] = 1; this.since[i] = this.time; this.lookDirty[i] = 1;
+  }
+
+  stepFires() {
+    if (!this.fires.size) return;
+    for (const [i, f] of this.fires) {
+      f.t += DT;
+      if (f.t > f.next && f.spread > 0) {
+        f.next = f.t + 0.6 + this.r() * 1.2;
+        if (i < this.w.nBlocks) {
+          const a = this.g.adj[i], j = a[(this.r() * a.length) | 0];
+          if (j !== undefined && this.st[j] === ST.HELD) this.ignite(j, f.spread);
+          const k = a[(this.r() * a.length) | 0];
+          if (k !== undefined && this.st[k] === ST.HELD && this.r() < 0.6) this.ignite(k, f.spread);
+        }
+      }
+      const c = clamp01(f.t / f.life);
+      if (c - this.char[i] > 0.12) { this.char[i] = c; this.lookDirty[i] = 1; }
+      if (f.t > f.life) {
+        this.fires.delete(i);
+        this.heat[i] = 0; this.char[i] = 1; this.lookDirty[i] = 1;
+        if (this.w.shape[i] >= 32) continue; // trees stay as black trunks
+        this.vanish(i, 'ash', 1);
+      }
+    }
+  }
+
+  // --------------------------------------------------------------------------------- does it still stand
+
+  settle() {
+    if (!this.dirty.size) return;
+    let done = 0;
+    for (const [s, t] of this.dirty) {
+      if (this.time - t > 0.5) { this.dirty.delete(s); continue; }
+      const q = this.structState[s];
+      if ((q.next || 0) > this.time) continue;
+      const S = this.w.structs[s];
+      q.next = this.time + (S.count > 900 ? 0.1 : 0.05);
+      const { loose } = solveSupport(this.w, this.g, S, this.alive, q.weak);
+      let fell = false;
+      if (loose.length) {
+        fell = true;
+        for (const grp of groups(this.g, loose)) this.letGo(grp, S);
+      } else {
+        const tip = overbalanced(this.w, this.g, S, this.alive);
+        if (tip) {
+          fell = true;
+          for (const grp of groups(this.g, tip.ids)) {
+            const h = this.pos[grp[0] * 7 + 1] - tip.y, k = clamp(2.2 / Math.sqrt(Math.max(3, h)), 0.12, 0.6);
+            const c = this.letGo(grp, S);
+            if (c) c.body.setAngvel({ x: tip.dir[1] * k, y: 0, z: -tip.dir[0] * k }, true);
+          }
+        }
+      }
+      if (fell) this.dirty.set(s, this.time); else this.dirty.delete(s);
+      if (++done >= 2) break;
+    }
+  }
+
+  letGo(ids, S) {
+    if (ids.length > 24) {
+      let x = 0, y = 0, z = 0;
+      for (const i of ids) { x += this.pos[i * 7]; y += this.pos[i * 7 + 1]; z += this.pos[i * 7 + 2]; }
+      this.ev.push({ e: 'collapse', p: [x / ids.length, y / ids.length, z / ids.length], n: ids.length, s: S.id });
+    }
+    return this.makeChunk(ids);
+  }
+
+  hearths() {
+    const S = this.w.structs;
+    for (let s = 0; s < S.length; s++) {
+      if (!S[s].hearth) continue;
+      const q = this.structState[s];
+      if (q.out) continue;
+      const f = q.down / (q.total * 0.52);
+      if (Math.abs(f - (q.shown || 0)) > 0.004) { q.shown = f; this.ev.push({ e: 'hearth', s, f: clamp01(f) }); }
+      if (f >= 1) {
+        q.out = true; q.weak = 0.34;
+        this.dirty.set(s, this.time);
+        this.ev.push({ e: 'hearthOut', s });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------ snowballs
+
+  // Small ones are arrows: a swept sphere, no body.
+  shot(o) {
+    this.shots.push({ id: this.nextId++, kind: 0, r: 0.2, vx: 0, vy: 0, vz: 0, age: 0, dmg: 1, pierce: 0, own: 0, g: 9, spin: this.r() * TAU, life: 5, hung: 0, ...o });
+  }
+
+  stepShots() {
+    const { R } = this;
+    for (let k = this.shots.length - 1; k >= 0; k--) {
+      const s = this.shots[k];
+      if (this.stopT > 0) { if (s.own === 2) continue; s.hung += DT; if (s.hung > 0.13) continue; }
+      s.age += DT;
+      s.vy -= s.g * DT;
+      const sp = Math.hypot(s.vx, s.vy, s.vz);
+      let left = DT, dead = false;
+      for (let bounce = 0; bounce < 6 && left > 1e-4 && !dead; bounce++) {
+        const mask = s.own === 2 ? B.ground | B.held | B.tree | B.chunk | B.player | B.ball : ALL & ~B.player;
+        const h = this.world.castShape({ x: s.x, y: s.y, z: s.z }, ID, { x: s.vx, y: s.vy, z: s.vz }, new R.Ball(s.r), 0, left, true, undefined, grp(B.ball, mask),
+          undefined, undefined, s.skip ? (c) => !s.skip.has(this.tags.get(c.handle)) : undefined);
+        if (!h) { s.x += s.vx * left; s.y += s.vy * left; s.z += s.vz * left; break; }
+        const t = Math.max(0, h.time_of_impact);
+        s.x += s.vx * t; s.y += s.vy * t; s.z += s.vz * t;
+        left -= t;
+        dead = this.strike(s, this.tags.get(h.collider.handle), sp, h.normal1);
+      }
+      if (s.y < -30 || s.age > s.life || Math.hypot(s.x, s.z) > 190) dead = true;
+      if (dead) { this.shots[k] = this.shots[this.shots.length - 1]; this.shots.pop(); }
+    }
+  }
+
+  // A small ball meets something. Returns true when that is the end of it.
+  strike(s, tag, sp, n) {
+    const d = [s.vx / sp, s.vy / sp, s.vz / sp], p = [s.x, s.y, s.z], pow = s.dmg * (0.7 + s.r * 2.2);
+    if (tag === T_PLAYER) { this.hurt(s.hurt || 12, s.vx, s.vz, 7); this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: -3 }); if (s.kind === KIND.ember) this.explode(s, 2.2, 1.2); return true; }
+    if (tag >= T_BOSS && tag < T_PLAYER) this.ev.push({ e: 'bossHit', part: tag - T_BOSS, p, d: pow * 7, k: s.kind, r: s.r });
+    if (tag >= T_FOE && tag < T_GROUND) {
+      const f = this.foes.find((q) => q.id === tag - T_FOE);
+      if (f) this.hurtFoe(f, 26 * pow, d[0], d[2], s.kind === KIND.ice || s.kind === KIND.glacier);
+    }
+    if (tag >= T_BALL && tag < T_FOE) { const b = this.balls.find((q) => q.id === tag - T_BALL); if (b) b.body.applyImpulse({ x: s.vx * 0.12, y: 0.4, z: s.vz * 0.12 }, true); }
+    const isBlock = tag !== undefined && tag < T_BALL;
+    const mat = isBlock ? this.w.mat[tag] : tag === T_GROUND ? -1 : tag === T_GROUND + 1 ? MAT.ice : -2;
+    switch (s.kind) {
+      case KIND.fire: case KIND.ember: this.explode(s, 2.3 + s.r * 3.4, 2.6 * s.dmg); return true;
+      case KIND.shock: this.shock(p, 3.2 + s.r * 4.2, s.dmg); return true;
+      case KIND.frostfire: this.frostfire(p, tag, 40 + s.r * 130 * s.dmg); return true;
+      case KIND.glacier: this.glacier(p, s.r, s.dmg); return true;
+      case KIND.hole: this.openWell(p, 8 + s.r * 7, s.dmg); return true;
+      case KIND.ice: {
+        if (!isBlock) { this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat }); this.freeze(p[0], p[1], p[2], 1.5); return true; }
+        // Goes straight through, freezing as it goes.
+        this.setFrost(tag, 0.45);
+        for (const j of tag < this.w.nBlocks ? this.g.adj[tag] : []) this.setFrost(j, 1);
+        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat });
+        const e = 3.2 * pow;
+        if (this.frost[tag] > 0.5) this.shatter(tag, e); else if (!this.knock(tag, d, e, sp)) return true;
+        s.skip = s.skip || new Set(); s.skip.add(tag);
+        s.vx *= 0.94; s.vy *= 0.94; s.vz *= 0.94;
+        return s.pierce-- <= 0;
+      }
+      default: {
+        if (isBlock) {
+          const o = this.blast(p[0], p[1], p[2], 0.6 + s.r * 1.8 + s.dmg * 0.12, 0.8 * pow, { dir: d, max: Math.max(1, Math.round(s.r * 7 * s.dmg)), noFoes: true, boss: 0 });
+          if (!o) this.knock(tag, d, 1.35 * pow, sp);
+        } else this.blast(p[0], p[1], p[2], 1.1 + s.r, 0.6 * pow, { dir: [d[0], 0.3, d[2]], noFoes: true, max: 4, boss: 0 });
+        this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: isBlock ? tag : -1, n: n ? [n.x, n.y, n.z] : [0, 1, 0] });
+        return true;
+      }
+    }
+  }
+
+  knock(i, d, e, sp) {
+    if (this.st[i] === ST.LOOSE) {
+      const k = clamp((e * 7) / (0.4 + this.g.mass[i]), 1, 14), o = i * 7;
+      this.body[i].applyImpulseAtPoint({ x: d[0] * k * this.g.mass[i], y: (d[1] * 0.4 + 0.3) * k * this.g.mass[i], z: d[2] * k * this.g.mass[i] }, { x: this.pos[o], y: this.pos[o + 1] + 0.1, z: this.pos[o + 2] }, true);
+      this.restT[i] = 0;
+      return true;
+    }
+    // Stone wants hitting twice.
+    this.wear[i] += e * 0.62;
+    if (this.wear[i] < this.tough(i)) return false;
+    if (this.frost[i] > 0.5 || FRAGILE.has(this.w.mat[i])) { this.shatter(i, e); return true; }
+    const k = clamp((e * 6) / (0.5 + this.g.mass[i]), 2, 16);
+    if (this.w.shape[i] >= 32 && this.w.shape[i] < 40) { this.fell(i, d[0], d[2], 1); return true; }
+    this.release(i, d[0] * k, d[1] * k + 1.2, d[2] * k, 5);
+    return true;
+  }
+
+  // A tree goes over.
+  fell(i, dx, dz, hard = 1) {
+    if (this.st[i] !== ST.HELD) return;
+    this.release(i, dx * 1.2 * hard, 0.4, dz * 1.2 * hard, 0.4);
+    const b = this.body[i];
+    if (b) { const k = 0.75 + hard * 0.5; b.setAngvel({ x: dz * k, y: 0, z: -dx * k }, true); }
+    const o = i * 7;
+    this.ev.push({ e: 'tree', i, p: [this.pos[o], this.pos[o + 1], this.pos[o + 2]] });
+  }
+
+  explode(s, R, power) {
+    this.ev.push({ e: 'boom', p: [s.x, s.y, s.z], r: R, k: s.kind });
+    const own = s.own === 2;
+    this.blast(s.x, s.y, s.z, R, power * (own ? 0.8 : 1.7), { ignite: true, crater: R > 2.8 ? R * 0.62 : 0, depth: R * 0.13, hurt: own ? 14 : 0, kind: KIND.fire, dust: true, boss: own ? 0 : 1 });
+    if (s.split) {
+      for (let k = 0; k < s.split; k++) {
+        const a = (k / s.split) * TAU + this.r(), v = 5 + this.r() * 4;
+        this.shot({ kind: KIND.fire, r: 0.17, dmg: s.dmg * 0.45, x: s.x, y: s.y + 0.6, z: s.z, vx: Math.cos(a) * v, vy: 7 + this.r() * 4, vz: Math.sin(a) * v, own: s.own, g: 12, split: 0 });
+      }
+    }
+  }
+
+  // Cold and heat at once: first everything freezes, then the steam wants out.
+  shock(p, R, dmg = 1) {
+    this.freeze(p[0], p[1], p[2], R);
+    this.fuses.push({ t: this.time + 0.62, f: () => {
+      this.ev.push({ e: 'shock', p, r: R });
+      this.chainSet.clear();
+      this.blast(p[0], p[1], p[2], R * 1.15, 6.5 * dmg, { kind: KIND.shock, crater: R * 0.5, depth: R * 0.1 });
+    } });
+  }
+
+  frostfire(p, tag, n) {
+    this.ev.push({ e: 'boom', p, r: 3, k: KIND.frostfire });
+    this.blast(p[0], p[1], p[2], 2.2, 1.6, { kind: KIND.frostfire });
+    // It takes hold of whatever still stands around the place.
+    const q = [];
+    this.near(p[0], p[1], p[2], 5, (i) => { if (i >= this.w.nBlocks) return; const o = i * 7, d = Math.hypot(this.pos[o] - p[0], this.pos[o + 1] - p[1], this.pos[o + 2] - p[2]) - this.big[i] * 0.5; if (d < 3.6) q.push([i, d]); });
+    void tag;
+    q.sort((a, b) => a[1] - b[1]); q.length = Math.min(q.length, 7);
+    if (q.length) this.spread.push({ q, seen: new Set(q.map((e) => e[0])), left: n, t: this.time });
+  }
+
+  stepSpread() {
+    for (let k = this.spread.length - 1; k >= 0; k--) {
+      const s = this.spread[k];
+      while (s.q.length && s.left > 0 && s.t <= this.time) {
+        const [i] = s.q.shift();
+        s.t += 0.0035 + 0.02 / Math.sqrt(1 + s.q.length);
+        if (this.st[i] !== ST.HELD && this.st[i] !== ST.CHUNK) continue;
+        s.left--;
+        this.heat[i] = 2; this.frost[i] = 0.4; this.since[i] = this.time; this.lookDirty[i] = 1; // 2: the blue flame
+        this.chain.push({ i, t: this.time + 1.25 + this.r() * 0.9, e: 1.5, depth: 99 });
+        for (const j of this.g.adj[i]) if (!s.seen.has(j)) { s.seen.add(j); s.q.push([j, 0]); }
+      }
+      if (!s.q.length || s.left <= 0) this.spread.splice(k, 1);
+    }
+  }
+
+  // Ice grows out of the ground and through whatever stands on it.
+  glacier(p, r, dmg = 1) {
+    const R = 3.4 + r * 3.6, n = Math.round(9 + r * 11);
+    this.freeze(p[0], p[1], p[2], R * 1.25);
+    this.blast(p[0], p[1], p[2], R * 0.55, 1.6 * dmg, { up: 1.2, kind: KIND.ice });
+    this.ev.push({ e: 'glacier', p, r: R });
+    for (let k = 0; k < n; k++) {
+      const a = k * 2.4 + this.r() * 0.5, q = Math.sqrt((k + 0.4) / n), d = q * R, x = p[0] + Math.cos(a) * d, z = p[2] + Math.sin(a) * d;
+      const y = floorAt(this.H, x, z);
+      if (Math.abs(y - p[1]) > 6) continue;
+      const h = (1.15 - q * 0.7) * (2.2 + r * 3.4) * (0.75 + this.r() * 0.5), wd = h * (0.16 + this.r() * 0.06);
+      const tilt = 0.12 + q * 0.62, i = this.spare(MAT.ice, SHAPE.shard, [wd, h / 2, wd]);
+      if (i < 0) break;
+      // Leaning outwards.
+      const ax = Math.sin(a), az = -Math.cos(a), s = Math.sin(tilt / 2), yaw = this.r() * TAU;
+      const rot = quatMul([ax * s, 0, az * s, Math.cos(tilt / 2)], [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]);
+      const up = quatRot(rot, 0, h / 2 - 0.35, 0);
+      this.placeIce(i, x + up[0], y + up[1], z + up[2], rot, 0.05 + q * 0.28 + this.r() * 0.06);
+    }
+  }
+
+  spare(mat, shape, half) {
+    if (!this.freeSpare.length) return -1;
+    const i = this.freeSpare.pop(), w = this.w;
+    w.mat[i] = mat; w.shape[i] = shape;
+    w.half.set(half, i * 3);
+    this.vol[i] = 8 * half[0] * half[1] * half[2]; this.big[i] = Math.max(...half);
+    this.g.mass[i] = Math.max(0.05, this.vol[i] * MATS[mat].dens); this.g.shrink[i] = 0.95;
+    this.frost[i] = 0; this.heat[i] = 0; this.char[i] = 0; this.scale[i] = 1; this.since[i] = this.time; this.lookDirty[i] = 1;
+    this.ev.push({ e: 'spare', i, m: mat, s: shape, h: half });
+    return i;
+  }
+
+  placeIce(i, x, y, z, q, delay) {
+    const o = i * 7;
+    this.pos.set([x, y, z, ...q], o);
+    const c = this.world.createCollider(this.R.ColliderDesc.cuboid(this.w.half[i * 3] * 0.72, this.w.half[i * 3 + 1] * 0.94, this.w.half[i * 3 + 2] * 0.72).setTranslation(x, y, z)
+      .setRotation({ x: q[0], y: q[1], z: q[2], w: q[3] }).setFriction(0.15).setCollisionGroups(grp(B.held)));
+    this.tags.set(c.handle, i);
+    this.col[i] = c; this.st[i] = ST.ICE; this.sent[i] = 1; this.since[i] = this.time + delay; this.lookDirty[i] = 1;
+    this.fuses.push({ t: this.time + 22 + this.r() * 6, f: () => { if (this.st[i] === ST.ICE) this.vanish(i, 'shatter', 1); } });
+  }
+
+  // ------------------------------------------------------------------------------------------- gravity
+
+  openWell(p, R, dmg = 1) {
+    this.wells.push({ x: p[0], y: p[1] + 2.4 + R * 0.12, z: p[2], R, t: 0, life: 3.3, dmg, rip: 0, id: this.nextId++ });
+    this.ev.push({ e: 'well', p: [p[0], p[1] + 2.4 + R * 0.12, p[2]], r: R, life: 3.3 });
+  }
+
+  stepWells() {
+    for (let k = this.wells.length - 1; k >= 0; k--) {
+      const q = this.wells[k];
+      q.t += DT;
+      const f = clamp01(q.t / q.life), pull = 30 + f * 46, R = q.R * (0.55 + 0.6 * f);
+      // Tear off the nearest pieces first.
+      q.rip += (22 + 95 * f) * q.dmg * DT;
+      if (q.rip >= 1) {
+        const c = [];
+        this.near(q.x, q.y, q.z, R, (i) => {
+          if (this.w.shape[i] >= 40) return;
+          const o = i * 7, d = Math.hypot(this.pos[o] - q.x, this.pos[o + 1] - q.y, this.pos[o + 2] - q.z);
+          if (d < R) c.push([d + this.r() * 1.8, i]);
+        });
+        c.sort((a, b) => a[0] - b[0]);
+        for (const [, i] of c) {
+          if (q.rip < 1) break;
+          q.rip--;
+          if (this.w.shape[i] >= 32) this.fell(i, q.x - this.pos[i * 7], q.z - this.pos[i * 7 + 2], 0.2);
+          else this.release(i, 0, 1.5, 0, 2);
+        }
+        q.rip = Math.min(q.rip, 2);
+      }
+      const drag = (b, m) => {
+        const p = b.translation(this.q3), dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z, d = Math.hypot(dx, dy, dz) + 0.01;
+        if (d > R * 1.35) return;
+        const core = 0.7 + 1.7 * f, v = b.linvel(this.v3), a = pull * clamp01(1.35 - d / R) * (d < core ? -0.25 : 1);
+        // Inwards, round and round, and a brake so they spiral instead of swinging through.
+        const tx = -dz / d, tz = dx / d, w = 15 * clamp01(d / 3);
+        b.setLinvel({ x: v.x * 0.965 + ((dx / d) * a + tx * w) * DT, y: v.y * 0.965 + ((dy / d) * a + 13) * DT, z: v.z * 0.965 + ((dz / d) * a + tz * w) * DT }, true);
+      };
+      for (const i of this.loose) { drag(this.body[i]); this.restT[i] = 0; }
+      for (const c of this.chunks) if (!c.dead) { drag(c.body); if (Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z) < 3.5 && this.time > c.cool) this.crack(c, c.ids[0], 7); }
+      for (const b of this.balls) if (!b.dead) drag(b.body);
+      for (const e of this.foes) if (e.body) { drag(e.body); if (Math.hypot(e.x - q.x, e.y - q.y, e.z - q.z) < 1.6) this.hurtFoe(e, 200, 0, 0); }
+      if (q.t >= q.life) {
+        this.wells.splice(k, 1);
+        this.ev.push({ e: 'wellEnd', p: [q.x, q.y, q.z], r: q.R });
+        this.blast(q.x, q.y, q.z, q.R * 1.25, 8.5 * q.dmg, { up: 0.25, kind: KIND.hole, dust: true });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------------------------- big snowballs
+
+  ball(o) {
+    const { R } = this, r = o.r, kind = o.kind || 0;
+    // Never starts inside a slope.
+    if (r > 0.3) for (let i = 0; i < 17; i++) { const d = i ? r * (i > 8 ? 0.85 : 0.5) : 0, a = i * 0.785; o.y = Math.max(o.y, floorAt(this.H, o.x + Math.cos(a) * d, o.z + Math.sin(a) * d) + Math.sqrt(r * r - d * d) + 0.03); }
+    const dens = kind === KIND.ice || kind === KIND.glacier ? 0.75 : kind === KIND.moon ? 0.6 : 0.42;
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(o.x, o.y, o.z).setLinvel(o.vx || 0, o.vy || 0, o.vz || 0)
+      .setAngvel({ x: (o.vz || 0) / r, y: 0, z: -(o.vx || 0) / r }).setLinearDamping(0.03).setAngularDamping(0.05).setCcdEnabled(true).setCanSleep(true));
+    // In contacts it is five times as heavy as snow is, so that rubble does not push it about.
+    const col = this.world.createCollider(R.ColliderDesc.ball(r).setDensity(dens * 5 * (o.heavy ? 1.7 : 1)).setFriction(kind === KIND.ice ? 0.35 : 1.1).setRestitution(0).setCollisionGroups(grp(B.ball)), body);
+    const b = { id: this.nextId++, r, r0: r, kind, body, col, born: this.time, made: this.time, stuck: [], still: 0, dmg: 1, grow: 1, own: 0, max: 5, life: 26, heft: dens * (o.heavy ? 1.7 : 1) * 4.19, tear: -9, x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, air: 1, ...o, dead: false };
+    this.tags.set(col.handle, T_BALL + b.id);
+    this.balls.push(b);
+    const mine = this.balls.filter((q) => !q.dead && !q.wave);
+    if (mine.length > 7) { const old = mine.find((q) => q !== this.pl.ride); if (old) this.burst(old, 0); }
+    return b;
+  }
+
+  ballsBefore() {
+    const { R } = this;
+    for (const b of this.balls) {
+      if (b.dead) continue;
+      const v = b.body.linvel(this.v3), p = b.body.translation(this.q3);
+      b.x = p.x; b.y = p.y; b.z = p.z; b.vx = v.x; b.vy = v.y; b.vz = v.z;
+      let sp = Math.hypot(v.x, v.y, v.z);
+      const age = this.time - b.born, ground = floorAt(this.H, b.x, b.z), touching = b.y - b.r < ground + 0.12;
+      const onIce = heightAt(this.H, b.x, b.z) < LAKE.level;
+      if (touching && b.air > 0.35 && b.vy0 < -5) {
+        const k = -b.vy0;
+        this.ev.push({ e: 'thump', p: [b.x, ground, b.z], r: b.r, v: k, k: b.kind });
+        if (b.heavy) this.blast(b.x, ground, b.z, b.r * 2.6, 0.9 + b.r * 0.7, { up: 1.3, boss: 0 });
+        if (b.r > 1.3 && k > 8 && !onIce) this.crater(b.x, b.z, b.r * 1.1, b.r * 0.16);
+      }
+      b.air = touching ? 0 : b.air + DT;
+      b.vy0 = v.y;
+      if (b.wave && b.air > 0.05) { v.y -= 28 * DT; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true); }
+
+      if (this.pl.ride === b) {
+        // The rider leans, the ball follows.
+        const i = this.input, top = (11 + b.r * 1.6) * this.pl.up.speed * (i.sprint ? 1.25 : 1), a = 17;
+        const tx = i.mx * top, tz = i.mz * top, moving = Math.hypot(i.mx, i.mz) > 0.1;
+        const g = touching ? 1 : 0.25, dx = tx - v.x, dz = tz - v.z, l = Math.hypot(dx, dz), m = Math.min(l, (moving ? a : 7) * g * DT);
+        if (l > 1e-3) { v.x += (dx / l) * m; v.z += (dz / l) * m; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true); if (touching) b.body.setAngvel({ x: v.z / b.r, y: 0, z: -v.x / b.r }, true); }
+        sp = Math.hypot(v.x, v.y, v.z);
+        b.born = this.time - 1;
+      }
+
+      // Rolling over snow picks the snow up.
+      const flat = Math.hypot(v.x, v.z);
+      if (touching && !onIce && b.kind !== KIND.ice && b.kind !== KIND.moon && b.r < b.max && flat > 1) {
+        const dr = ((0.056 * flat) / (1 + b.r * 0.36)) * b.grow * DT;
+        b.r += dr; b.col.setRadius(b.r);
+        b.body.setTranslation({ x: p.x, y: p.y + dr, z: p.z }, true);
+      }
+
+      if (sp > 1.2) this.plow(b, v, sp);
+      if (b.kind === KIND.fire || b.kind === KIND.shock || b.kind === KIND.frostfire || b.kind === KIND.hole || b.kind === KIND.glacier) {
+        if (b.touched || (touching && age > 0.08)) this.detonate(b);
+      } else if (this.pl.ride !== b) {
+        b.still = sp < 1.1 ? b.still + DT : 0;
+        if (b.wave && (b.still > 0.4 || age > b.life)) this.burst(b, 2);
+        else if (age > b.life && b.still > 1) this.burst(b, 0);
+      }
+      if (b.y < -30 || Math.hypot(b.x, b.z) > 186) this.burst(b, 0);
+    }
+  }
+
+  // The front of a big ball tears through what is weaker than it is.
+  plow(b, v, sp) {
+    const { R } = this, hits = [];
+    const reach = b.r * 1.015 + 0.06;
+    this.world.intersectionsWithShape({ x: b.x + v.x * DT * 1.2, y: b.y + v.y * DT * 1.2, z: b.z + v.z * DT * 1.2 }, ID, new R.Ball(reach), (c) => {
+      const t = this.tags.get(c.handle);
+      if (t !== undefined && t !== T_BALL + b.id && t !== T_GROUND && t !== T_PLAYER) hits.push(t);
+      return true;
+    }, undefined, grp(B.ball, ALL & ~B.ground & ~B.player));
+    if (!hits.length) return;
+    const mass = b.heft * b.r ** 3, hard = (b.kind === KIND.ice ? 2.6 : b.kind === KIND.moon ? 40 : 1) * (b.heavy ? 1.6 : 1) * b.dmg;
+    let e = mass * sp * sp * 0.07 * hard, e0 = e, lost = 0, first = false;
+    const dx = v.x / sp, dy = v.y / sp, dz = v.z / sp, r = this.r;
+    let s0;
+    for (const t of hits) {
+      if (t >= T_BOSS && t < T_PLAYER) {
+        if ((b.bossT || 0) < this.time) { b.bossT = this.time + 0.5; this.ev.push({ e: 'bossHit', part: t - T_BOSS, p: [b.x + dx * b.r, b.y, b.z + dz * b.r], d: clamp(b.r * sp * 1.9 * b.dmg, 6, 130), k: b.kind, r: b.r }); b.touched = true; if (b.kind === 0) { this.burst(b, sp); return; } }
+        continue;
+      }
+      if (t >= T_FOE && t < T_GROUND) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead') { if (b.r > 0.7) this.stickFoe(f, b); else this.hurtFoe(f, 60 * b.r, dx, dz); } continue; }
+      if (t >= T_BALL) continue;
+      const i = t, st = this.st[i];
+      if (st === ST.HELD || st === ST.CHUNK || st === ST.ICE) {
+        b.touched = true;
+        if (b.kind === KIND.fire || b.kind === KIND.shock || b.kind === KIND.frostfire || b.kind === KIND.hole || b.kind === KIND.glacier) { b.on = i; continue; }
+        const need = this.tough(i) * 1.15;
+        if (need > e) continue;
+        e -= need; lost += Math.min(this.g.mass[i], mass * 0.2); if (s0 === undefined) { s0 = this.time - b.tear > 0.7; first = s0; }
+        const o = i * 7, ox = this.pos[o] - b.x, oy = this.pos[o + 1] - b.y, oz = this.pos[o + 2] - b.z, l = Math.hypot(ox, oy, oz) + 0.1;
+        if (b.kind === KIND.ice) { this.setFrost(i, 1); if (i < this.w.nBlocks) for (const j of this.g.adj[i]) this.setFrost(j, 1); }
+        if (this.frost[i] > 0.5 || FRAGILE.has(this.w.mat[i])) { this.shatter(i, sp * 0.4); continue; }
+        const s = this.w.shape[i];
+        if (s >= 32 && s < 40 && b.r < 2.6) { this.fell(i, dx, dz, clamp(sp * 0.16, 0.8, 2.2)); this.ev.push({ e: 'bump', p: [this.pos[o], b.y, this.pos[o + 2]], v: sp, m: MAT.timber, s: 1.4 }); continue; }
+        const k = sp * (0.62 + r() * 0.3), out = sp * 0.26;
+        if (b.r > 0.85 && this.big[i] < b.r * 0.62 && b.stuck.length < 14 + b.r * 26 && r() < 0.34) { this.markDown(i); this.leave(i); this.stick(i, b); }
+        else this.release(i, dx * k + (ox / l) * out, dy * k * 0.5 + (oy / l) * out + 1.4 + r() * 1.2, dz * k + (oz / l) * out, 6);
+      } else if (st === ST.LOOSE && b.r > 0.75 && this.big[i] < b.r * 0.6 && b.stuck.length < 14 + b.r * 26 && this.time - this.relT[i] > 0.5 && r() < 0.22) {
+        this.leave(i); this.stick(i, b);
+      }
+    }
+    if (e < e0) {
+      this.ev.push({ e: 'plow', p: [b.x + dx * b.r * 0.9, b.y + dy * b.r * 0.9, b.z + dz * b.r * 0.9], r: b.r, v: sp, n: hits.length });
+      const k = clamp(mass / (mass + lost * 0.055), 0.92, 1);
+      b.tear = this.time; b.kx = v.x * k; b.ky = v.y * k; b.kz = v.z * k;
+      b.body.setLinvel({ x: b.kx, y: b.ky, z: b.kz }, true);
+      // The first blow goes through the whole wall, not only the hole the ball makes.
+      if (first && b.r > 0.75 && sp > 6) this.blast(b.x + dx * b.r * 0.8, b.y + dy * b.r * 0.8, b.z + dz * b.r * 0.8, b.r * 1.7 + 0.7, (0.55 + b.r * 0.75) * clamp(sp / 13, 0.5, 1.8) * Math.min(1.6, b.dmg), { dir: [dx, 0.12, dz], up: 0.2, noFoes: true, boss: 0 });
+    }
+  }
+
+  stick(i, b) {
+    const o = i * 7, q = b.body.rotation(this.q4), inv = [-q.x, -q.y, -q.z, q.w];
+    let dx = this.pos[o] - b.x, dy = this.pos[o + 1] - b.y, dz = this.pos[o + 2] - b.z;
+    const l = Math.hypot(dx, dy, dz) + 1e-3, h = Math.min(this.w.half[i * 3], this.w.half[i * 3 + 1], this.w.half[i * 3 + 2]), d = b.r - h * 0.25;
+    const p = quatRot(inv, (dx / l) * d, (dy / l) * d, (dz / l) * d), r = quatMul(inv, [this.pos[o + 3], this.pos[o + 4], this.pos[o + 5], this.pos[o + 6]]);
+    this.loc.set([...p, ...r], o);
+    this.st[i] = ST.STUCK; this.owner[i] = b; this.sent[i] = 1;
+    b.stuck.push(i);
+    this.ev.push({ e: 'stick', p: [b.x + (dx / l) * d, b.y + (dy / l) * d, b.z + (dz / l) * d], m: this.w.mat[i] });
+  }
+
+  detonate(b) {
+    const p = [b.x + b.vx * DT, b.y, b.z + b.vz * DT], r = b.r;
+    this.burst(b, 0, true);
+    if (b.kind === KIND.fire) this.explode({ x: p[0], y: p[1], z: p[2], kind: KIND.fire, own: b.own, dmg: b.dmg, split: b.split }, 3 + r * 4.4, (3.2 + r * 2.5) * b.dmg);
+    else if (b.kind === KIND.shock) this.shock(p, 4 + r * 5, b.dmg * (1 + r * 0.35));
+    else if (b.kind === KIND.frostfire) this.frostfire(p, b.on ?? 1e9, (70 + r * 230) * b.dmg);
+    else if (b.kind === KIND.hole) this.openWell(p, 9 + r * 6.5, b.dmg * (1 + r * 0.4));
+    else if (b.kind === KIND.glacier) this.glacier(p, 0.45 + r * 0.8, b.dmg);
+  }
+
+  burst(b, v = 0, quiet = false) {
+    if (b.dead) return;
+    b.dead = true;
+    if (this.pl.ride === b) { this.pl.ride = null; this.pl.vy = 7; this.ev.push({ e: 'dismount' }); }
+    const r = this.r;
+    for (const i of b.stuck.slice()) {
+      const o = i * 7, dx = this.pos[o] - b.x, dy = this.pos[o + 1] - b.y, dz = this.pos[o + 2] - b.z, l = Math.hypot(dx, dy, dz) + 0.1, k = 2 + v * 0.35;
+      this.owner[i] = null;
+      this.st[i] = ST.LOOSE; this.looseAt[i] = -1;
+      this.makeLoose(i, b.vx * 0.4 + (dx / l) * k, (dy / l) * k + 1, b.vz * 0.4 + (dz / l) * k, 3);
+    }
+    b.stuck = [];
+    this.tags.delete(b.col.handle);
+    this.world.removeRigidBody(b.body);
+    if (!quiet) {
+      this.ev.push({ e: 'burst', p: [b.x, b.y, b.z], r: b.r, k: b.kind, v });
+      if (v > 4) this.blast(b.x, b.y, b.z, b.r * 1.9 + 0.8, (0.7 + b.r * 1.2) * clamp(v / 12, 0.4, 2) * b.dmg, { dir: [b.vx / (v + 1), 0.2, b.vz / (v + 1)], freeze: b.kind === KIND.ice, boss: 0 });
+    }
+  }
+
+  ballsAfter() {
+    let live = 0;
+    for (const b of this.balls) {
+      if (b.dead) continue;
+      live++;
+      const p = b.body.translation(this.q3), v = b.body.linvel(this.v3), q = b.body.rotation(this.q4);
+      // Stopped dead by something it could not break.
+      const dv = Math.hypot(v.x - b.vx, v.y - b.vy, v.z - b.vz), sp0 = Math.hypot(b.vx, b.vy, b.vz);
+      b.x = p.x; b.y = p.y; b.z = p.z;
+      // While it tears through something, what it has broken does not stop it.
+      if (this.stopT <= 0 && this.time - b.tear < 0.05) {
+        const s = Math.hypot(b.kx, b.ky, b.kz) + 1e-6, a = (v.x * b.kx + v.y * b.ky + v.z * b.kz) / s, k = (s * 0.985 - a) * 0.92;
+        if (k > 0) b.body.setLinvel({ x: v.x + (b.kx / s) * k, y: v.y + (b.ky / s) * k, z: v.z + (b.kz / s) * k }, true);
+      } else if (this.stopT <= 0 && dv > 9 + b.r * 1.4 && sp0 > 9 && this.time - b.made > 0.35 && b.kind !== KIND.moon) {
+        // The ground only makes it bounce and roll on; a wall that holds is the end of it.
+        const low = p.y - b.r < floorAt(this.H, p.x, p.z) + 0.3 && Math.hypot(v.x - b.vx, v.z - b.vz) < 13 + b.r * 1.4;
+        if (!low && (b.kind === KIND.snow || b.kind === KIND.ice)) { this.burst(b, sp0); continue; }
+        if (low && (b.kind === KIND.snow || b.kind === KIND.ice)) { const f = Math.hypot(v.x, v.z), g = Math.hypot(b.vx, b.vz); if (f < g * 0.7 && f > 0.5) b.body.setLinvel({ x: v.x * (g * 0.7 / f), y: v.y, z: v.z * (g * 0.7 / f) }, true); }
+        b.touched = true;
+      }
+      for (const i of b.stuck) {
+        const o = i * 7, l = this.loc, a = quatRot([q.x, q.y, q.z, q.w], l[o], l[o + 1], l[o + 2]), c = quatMul([q.x, q.y, q.z, q.w], [l[o + 3], l[o + 4], l[o + 5], l[o + 6]]);
+        this.pos[o] = p.x + a[0]; this.pos[o + 1] = p.y + a[1]; this.pos[o + 2] = p.z + a[2];
+        this.pos[o + 3] = c[0]; this.pos[o + 4] = c[1]; this.pos[o + 5] = c[2]; this.pos[o + 6] = c[3];
+        this.sent[i] = 1;
+      }
+    }
+    if (live !== this.balls.length) this.balls = this.balls.filter((b) => !b.dead);
+    // The rider stands where the ball is now, not where it was a step ago: at speed that is a hand's breadth of air.
+    const p = this.pl, r = p.ride;
+    if (r && !r.dead) { p.x = r.x; p.y = r.y + r.r; p.z = r.z; }
+  }
+
+  // A sky-fall: moon or comet, straight at a point.
+  skyfall(kind, x, z, o = {}) {
+    const y = floorAt(this.H, x, z);
+    this.rains.push({ kind, x, y, z, t: 0, life: o.life || (kind === KIND.moon ? 3.4 : 1.7), r: o.r || (kind === KIND.moon ? 7.5 : 2.6), dmg: o.dmg || 1, dx: o.dx || 0, dz: o.dz || 0, id: this.nextId++ });
+    this.ev.push({ e: 'skyfall', k: kind, p: [x, y, z], r: o.r || (kind === KIND.moon ? 7.5 : 2.6), life: o.life || (kind === KIND.moon ? 3.4 : 1.7), id: this.nextId - 1, d: [o.dx || 0, o.dz || 0] });
+  }
+
+  stepSky() {
+    for (let k = this.rains.length - 1; k >= 0; k--) {
+      const q = this.rains[k];
+      q.t += DT;
+      const f = clamp01(q.t / q.life);
+      if (q.kind === KIND.moon) {
+        // What is loose under the moon grows light and rises to meet it.
+        const R = 20 * f;
+        for (const i of this.loose) {
+          const o = i * 7, dx = q.x - this.pos[o], dz = q.z - this.pos[o + 2], d = Math.hypot(dx, dz);
+          if (d < R) { const b = this.body[i], v = b.linvel(this.v3); b.setLinvel({ x: v.x + dx * 0.006, y: Math.min(v.y + (13 + 5 * (1 - d / R)) * DT, 5), z: v.z + dz * 0.006 }, true); }
+        }
+      }
+      if (q.t < q.life) continue;
+      this.rains.splice(k, 1);
+      const p = [q.x, q.y, q.z];
+      if (q.kind === KIND.moon) {
+        this.ev.push({ e: 'moonfall', p, r: q.r });
+        this.blast(q.x, q.y + 1, q.z, 21, 17 * q.dmg, { crater: 12, depth: 3.1, up: 0.7, kind: KIND.moon, dust: true });
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9) * TAU + this.r() * 0.4, r = 1.1 + this.r() * 1.1, v = 11 + this.r() * 5;
+          this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 4, y: q.y + 3 + r, z: q.z + Math.sin(a) * 4, vx: Math.cos(a) * v, vy: 5 + this.r() * 3, vz: Math.sin(a) * v, wave: true, life: 6, heavy: true });
+        }
+      } else {
+        this.ev.push({ e: 'boom', p, r: 15, k: KIND.comet });
+        this.blast(q.x, q.y + 1, q.z, 15.5, 15 * q.dmg, { ignite: true, crater: 8, depth: 2.4, up: 0.6, kind: KIND.fire, dust: true });
+      }
+    }
+  }
+
+  avalanche(x, z, dx, dz, dmg = 1) {
+    const sx = -dz, sz = dx;
+    this.ev.push({ e: 'avalanche', p: [x, floorAt(this.H, x, z), z], d: [dx, dz] });
+    // Three ranks, shoulder to shoulder, that stay on the ground.
+    for (let k = 0; k < 27; k++) {
+      const j = k % 9, row = (k - j) / 9;
+      this.fuses.push({ t: this.time + 0.04 + row * 0.3 + this.r() * 0.12, f: () => {
+        const s = ((j + 0.2 + this.r() * 0.6) / 9 - 0.5) * 19, b = -7 - this.r() * 2, r = 0.7 + this.r() * (0.95 - row * 0.15), px = x + sx * s + dx * b, pz = z + sz * s + dz * b, v = 18.5 + this.r() * 3;
+        this.ball({ kind: 0, r, x: px, y: floorAt(this.H, px, pz) + r + 0.1, z: pz, vx: dx * v, vy: 0.4, vz: dz * v, wave: true, life: 4.6, grow: 1.6, max: 2.4, dmg });
+      } });
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------- time
+
+  stopTime(sec) {
+    if (this.stopT > 0) { this.stopT = sec; return; }
+    this.stopT = sec;
+    this.saved = [];
+    const hold = (b, o) => {
+      const v = b.linvel(), a = b.angvel();
+      this.saved.push([b, v, a, o]);
+      b.setBodyType(this.R.RigidBodyType.Fixed, false);
+    };
+    for (const i of this.loose) hold(this.body[i], { i });
+    for (const c of this.chunks) if (!c.dead) hold(c.body, { c });
+    for (const b of this.balls) if (!b.dead && this.pl.ride !== b) hold(b.body, { b });
+    for (const f of this.foes) if (f.body) hold(f.body, { f });
+    this.ev.push({ e: 'timeStop', p: [this.pl.x, this.pl.y, this.pl.z], sec });
+  }
+
+  goTime() {
+    this.stopT = 0;
+    for (const [b, v, a, o] of this.saved || []) {
+      const live = o.i !== undefined ? this.body[o.i] === b : o.c ? !o.c.dead : o.b ? !o.b.dead : o.f.body === b;
+      if (!live) continue;
+      b.setBodyType(this.R.RigidBodyType.Dynamic, true);
+      b.setLinvel(v, true); b.setAngvel(a, true);
+    }
+    this.saved = [];
+    for (const s of this.shots) { s.hung = 0; s.vx *= 1.25; s.vy *= 1.25; s.vz *= 1.25; s.dmg *= 1.35; }
+    this.ev.push({ e: 'timeGo', n: this.shots.length });
+  }
+
+  remember() {
+    if (this.n60 % HIST_EVERY) return;
+    let n = this.loose.length + this.sinking.length;
+    for (const c of this.chunks) if (!c.dead) n += c.ids.length;
+    for (const b of this.balls) n += b.stuck.length;
+    const a = new Float32Array(n * 8);
+    let k = 0;
+    const add = (i) => { if (k >= n) return; a[k * 8] = i; for (let j = 0; j < 7; j++) a[k * 8 + 1 + j] = this.pos[i * 7 + j]; k++; };
+    for (const i of this.loose) add(i);
+    for (const s of this.sinking) add(s.i);
+    for (const c of this.chunks) if (!c.dead) for (const i of c.ids) add(i);
+    for (const b of this.balls) for (const i of b.stuck) add(i);
+    this.hist[this.histN % HIST_LEN] = { t: this.time, a, n: k };
+    this.histN++;
+  }
+
+  // Winds the valley back. Everything that fell flies up along the way it came and joins on again.
+  rewind(sec = 8) {
+    if (this.back || !this.histN) return;
+    if (this.stopT > 0) this.goTime();
+    const first = Math.max(0, this.histN - HIST_LEN), at = (k) => this.hist[k % HIST_LEN];
+    let k0 = this.histN - 1;
+    while (k0 > first && this.time - at(k0).t < sec) k0--;
+    const target = at(k0).t;
+    for (const b of this.balls.slice()) { for (const i of b.stuck) this.owner[i] = null; const s = b.stuck; b.stuck = []; this.burst(b, 0); for (const i of s) this.st[i] = ST.GHOST; }
+    const live = new Set();
+    for (const i of this.loose.slice()) { this.leave(i); this.st[i] = ST.GHOST; live.add(i); }
+    for (const c of this.chunks) if (!c.dead) { const ids = c.ids; c.ids = []; this.killChunk(c); for (const i of ids) { this.owner[i] = null; this.col[i] = null; this.st[i] = ST.GHOST; live.add(i); } }
+    this.chunks = []; this.sinking = []; this.chain = []; this.spread = [];
+    for (const [i] of this.fires) { this.heat[i] = 0; this.lookDirty[i] = 1; }
+    this.fires.clear();
+    const gone = this.goneLog.filter((g) => g.t > target && g.i < this.w.firstExtra);
+    this.goneLog = this.goneLog.filter((g) => g.t <= target);
+    for (let i = this.w.firstExtra; i < this.n; i++) if (this.st[i] === ST.GHOST) { this.st[i] = ST.SPARE; this.freeSpare.push(i); this.sent[i] = 1; live.delete(i); }
+    this.back = { k: this.histN - 1, k0, target, live, gone: gone.sort((a, b) => b.t - a.t), speed: Math.max(0.8, (this.histN - 1 - k0) / 96), f: 0, now: this.time };
+    this.ev.push({ e: 'rewind', p: [this.pl.x, this.pl.y, this.pl.z], sec: this.time - target });
+  }
+
+  stepBack() {
+    const b = this.back, at = (k) => this.hist[((k % HIST_LEN) + HIST_LEN) % HIST_LEN];
+    b.f += 1;
+    const n = Math.min(b.speed, 0.15 + b.f * 0.04);
+    b.acc = (b.acc || 0) + n;
+    const k = Math.max(b.k0, b.k - Math.floor(b.acc));
+    const s = at(k);
+    b.now = Math.max(b.target, this.time - b.acc * HIST_EVERY * DT);
+    while (b.gone.length && b.gone[0].t > s.t) { const { i } = b.gone.shift(); this.st[i] = ST.GHOST; b.live.add(i); this.char[i] = 0; this.frost[i] = 0; this.lookDirty[i] = 1; }
+    for (let q = 0; q < s.n; q++) {
+      const i = s.a[q * 8];
+      if (this.st[i] !== ST.GHOST) continue;
+      const o = i * 7;
+      for (let j = 0; j < 7; j++) this.pos[o + j] = s.a[q * 8 + 1 + j];
+      this.sent[i] = 1;
+      const f = this.foes; // debris on its way home hits whoever stands there
+      for (const e of f) if (Math.abs(e.x - this.pos[o]) < 0.9 && Math.abs(e.z - this.pos[o + 2]) < 0.9 && Math.abs(e.y - this.pos[o + 1]) < 1.2) this.hurtFoe(e, 30, 0, 0);
+    }
+    for (const i of b.live) if (this.relT[i] > s.t) { b.live.delete(i); this.rejoin(i); }
+    if (k <= b.k0) {
+      for (const i of b.live) { this.looseAt[i] = -1; this.makeLoose(i, 0, 0, 0, 0.1); }
+      this.histN = b.k0 + 1;
+      this.lost += this.time - b.target;
+      this.back = null;
+      this.ev.push({ e: 'rewound', p: [this.pl.x, this.pl.y, this.pl.z] });
+    }
+  }
+
+  rejoin(i) {
+    this.holdBlock(i);
+    this.relT[i] = -1;
+    this.frost[i] = 0; this.heat[i] = 0; this.char[i] = 0; this.lookDirty[i] = 1;
+    const s = this.w.struct[i];
+    if (s >= 0) this.structState[s].down = Math.max(0, this.structState[s].down - 1);
+    this.back.joined = (this.back.joined || 0) + 1;
+    if (this.back.joined % 5 === 0) this.ev.push({ e: 'join', p: [this.pos[i * 7], this.pos[i * 7 + 1], this.pos[i * 7 + 2]], m: this.w.mat[i] });
+  }
+
+  // ------------------------------------------------------------------------------------------- the mage
+
+  stepPlayer() {
+    const p = this.pl, i = this.input, H = this.H, R = this.R;
+    p.inv = Math.max(0, p.inv - DT); p.dashCd = Math.max(0, p.dashCd - DT);
+    if (p.up.heal && !p.down && p.hp < 100) p.hp = Math.min(100, p.hp + p.up.heal * DT);
+    if (p.ride) {
+      const b = p.ride;
+      if (b.dead) p.ride = null;
+      else {
+        p.x = b.x; p.z = b.z; p.y = b.y + b.r; p.vx = b.vx; p.vy = 0; p.vz = b.vz; p.ground = true; p.jumps = 0; p.dashes = p.up.dashes; p.air = 0;
+        if (i.jump || i.ride) { p.ride = null; p.vy = i.jump ? 9.6 : 6; p.ground = false; p.jumps = 1; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); b.born = this.time; }
+        i.jump = 0; i.ride = 0;
+        p.body.setNextKinematicTranslation({ x: p.x, y: p.y + 0.86, z: p.z });
+        return;
+      }
+    }
+    if (i.ride) {
+      i.ride = 0;
+      let best = null, bd = 3.2;
+      for (const b of this.balls) { if (b.dead || b.r < 0.6) continue; const d = Math.hypot(b.x - p.x, b.z - p.z) - b.r; if (d < bd && Math.abs(b.y - p.y) < b.r + 4) { bd = d; best = b; } }
+      if (best) { p.ride = best; best.still = 0; best.wave = false; this.ev.push({ e: 'ride', r: best.r }); return; }
+    }
+    p.ice = p.ground && heightAt(H, p.x, p.z) < LAKE.level + 0.02 && p.y < LAKE.level + 0.3;
+    let mx = p.down ? 0 : i.mx, mz = p.down ? 0 : i.mz;
+    const l = Math.hypot(mx, mz);
+    if (l > 1) { mx /= l; mz /= l; }
+    let top = (i.sprint ? 9.6 : 5.4) * p.up.speed * (i.slow ? 0.62 : 1);
+    if (p.ice) top *= 1.3;
+    // Dash.
+    if (i.dash && p.dashes > 0 && p.dash <= 0 && !p.down) {
+      p.dashes--; p.dash = 0.2; p.dashCd = 0.55; p.inv = Math.max(p.inv, 0.3);
+      const a = l > 0.1 ? [mx / (l > 1 ? 1 : l), mz / (l > 1 ? 1 : l)] : [-Math.sin(i.yaw), -Math.cos(i.yaw)];
+      p.dx = a[0]; p.dz = a[1];
+      this.ev.push({ e: 'dash', p: [p.x, p.y, p.z], d: a });
+    }
+    i.dash = 0;
+    if (p.ground && p.dashCd <= 0) p.dashes = p.up.dashes;
+    if (p.dash > 0) {
+      p.dash -= DT;
+      const s = 24 * clamp01(p.dash / 0.2 + 0.35);
+      p.vx = p.dx * s; p.vz = p.dz * s; p.vy = Math.max(p.vy, 0) * 0.5;
+      if (p.dash <= 0) { p.vx = p.dx * 11; p.vz = p.dz * 11; }
+    } else {
+      const acc = p.ground ? (p.ice ? 9 : 62) : 22, tx = mx * top, tz = mz * top;
+      const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz), over = Math.hypot(p.vx, p.vz) > top + 0.5;
+      const a = Math.min(d, (over && !p.ground ? 7 : l < 0.05 && !p.ground ? 8 : acc) * DT);
+      if (d > 1e-4) { p.vx += (dx / d) * a; p.vz += (dz / d) * a; }
+    }
+    // Jump, second jump, glide.
+    if (p.ground) { p.jumps = 0; p.air = 0; } else p.air += DT;
+    let snap = p.ground;
+    if (i.jump && !p.down) {
+      if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9; p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); }
+      else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z] }); if (l > 0.1) { p.vx = mx * Math.max(top, 7); p.vz = mz * Math.max(top, 7); } }
+    }
+    i.jump = 0;
+    const falling = p.vy < 0;
+    p.glide = !!(p.up.glide && i.glide && !p.ground && falling && p.air > 0.15 && !p.down);
+    if (p.glide) {
+      p.vy = lerp(p.vy, -2.0, 0.14);
+      const f = 13; if (l > 0.1) { p.vx = lerp(p.vx, mx * f, 0.03); p.vz = lerp(p.vz, mz * f, 0.03); }
+    } else if (p.dash <= 0) p.vy -= (falling ? 27 : 21) * DT;
+    if (p.lift) { p.vy = p.lift; p.lift = 0; snap = false; p.ground = false; }
+    p.vy = Math.max(p.vy, -42);
+
+    if (snap && p.vy <= 0) this.ctl.enableSnapToGround(0.5); else this.ctl.disableSnapToGround();
+    this.ctl.computeColliderMovement(p.col, { x: p.vx * DT, y: (snap ? Math.min(p.vy, -1.5) : p.vy) * DT, z: p.vz * DT }, undefined,
+      grp(B.player, B.ground | B.held | B.ball | B.boss | B.chunk | B.tree | B.loose));
+    const m = this.ctl.computedMovement(), was = p.ground, vy = p.vy;
+    p.ground = this.ctl.computedGrounded() && p.vy <= 0.01;
+    p.x += m.x; p.y += m.y; p.z += m.z;
+    // Lost speed against a wall is lost.
+    const ax = m.x / DT, az = m.z / DT;
+    if (Math.abs(ax) < Math.abs(p.vx) * 0.8) p.vx = lerp(p.vx, ax, 0.5);
+    if (Math.abs(az) < Math.abs(p.vz) * 0.8) p.vz = lerp(p.vz, az, 0.5);
+    if (p.vy > 0 && m.y < p.vy * DT * 0.4) p.vy = 0;
+    if (p.ground) { if (!was && vy < -5) this.ev.push({ e: 'land', p: [p.x, p.y, p.z], v: -vy }); p.vy = 0; }
+    const f = floorAt(H, p.x, p.z);
+    if (p.y < f - 0.6) { p.y = f + 0.02; p.vy = 0; p.ground = true; }
+    const rad = Math.hypot(p.x, p.z);
+    if (rad > PLAY_RADIUS) { const k = PLAY_RADIUS / rad; p.x *= k; p.z *= k; this.ev.push({ e: 'edge' }); }
+    p.body.setNextKinematicTranslation({ x: p.x, y: p.y + 0.86, z: p.z });
+    // Shoulder small rubble aside.
+    const sp = Math.hypot(p.vx, p.vz);
+    if (sp > 0.6) for (const j of this.loose) {
+      const o = j * 7, dx = this.pos[o] - p.x, dz = this.pos[o + 2] - p.z, dy = this.pos[o + 1] - p.y;
+      if (dy < 1.8 && dy > -0.5 && dx * dx + dz * dz < 0.62 && this.big[j] < 0.52) {
+        const d = Math.hypot(dx, dz) + 0.05, b = this.body[j];
+        b.setLinvel({ x: p.vx * 0.7 + (dx / d) * 1.6, y: 1 + this.r(), z: p.vz * 0.7 + (dz / d) * 1.6 }, true);
+        this.restT[j] = 0;
+      }
+    }
+  }
+
+  hurt(d, dx, dz, force) {
+    const p = this.pl;
+    if (p.inv > 0 || p.down || p.god) return;
+    p.hp -= d; p.inv = 0.75;
+    const l = Math.hypot(dx, dz) + 0.01;
+    if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2) { p.ride = b; } }
+    if (!p.ride) { p.vx = (dx / l) * force; p.vz = (dz / l) * force; p.lift = 4 + force * 0.25; }
+    this.ev.push({ e: 'hurt', d, hp: p.hp, p: [p.x, p.y, p.z] });
+    if (p.hp <= 0) { p.hp = 0; p.down = true; p.ride = null; this.ev.push({ e: 'down' }); }
+  }
+
+  // ---------------------------------------------------------------------------------------- cinderlings
+
+  foe(x, z, o = {}) {
+    const { R } = this, y = o.y ?? floorAt(this.H, x, z) + 0.55;
+    const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(o.vx || 0, o.vy || 0, o.vz || 0).lockRotations().setLinearDamping(0.2));
+    const col = this.world.createCollider(R.ColliderDesc.ball(0.44).setDensity(2).setFriction(0.2).setCollisionGroups(grp(B.foe, ALL & ~B.small & ~B.player)), body);
+    const f = { id: this.nextId++, body, col, x, y, z, hp: 34, state: o.vy ? 'leap' : 'run', t: 0, yaw: 0, speed: 4.6 + this.r() * 1.8, cd: 1, wob: this.r() * TAU, tilt: 0 };
+    this.tags.set(col.handle, T_FOE + f.id);
+    this.foes.push(f);
+    this.ev.push({ e: 'foe', p: [x, y, z] });
+    return f;
+  }
+
+  stepFoes() {
+    const p = this.pl;
+    for (let k = this.foes.length - 1; k >= 0; k--) {
+      const f = this.foes[k];
+      f.t += DT; f.cd -= DT;
+      if (f.state === 'dead') { if (f.t > 0.9) { this.dropFoe(f); this.foes.splice(k, 1); } continue; }
+      if (f.state === 'stuck') {
+        const b = f.on;
+        if (b.dead || f.t > 5) { this.killFoe(f); continue; }
+        const q = b.body.rotation(this.q4), a = quatRot([q.x, q.y, q.z, q.w], f.lx, f.ly, f.lz), l = Math.hypot(f.lx, f.ly, f.lz) || 1, s = (b.r + 0.12) / l;
+        f.x = b.x + a[0] * s; f.y = b.y + a[1] * s; f.z = b.z + a[2] * s; f.yaw += 0.1;
+        continue;
+      }
+      const b = f.body, t = b.translation(this.q3), v = b.linvel(this.v3);
+      f.x = t.x; f.y = t.y - 0.44; f.z = t.z;
+      if (f.y < -25) { this.killFoe(f); continue; }
+      const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) + 0.01, near = d < 60 && !p.down;
+      if (f.state === 'frozen') { b.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true); if (f.t > f.until) { f.state = 'run'; f.t = 0; } continue; }
+      if (f.state === 'dizzy') { if (f.t > 0.9) { f.state = 'run'; f.t = 0; } continue; }
+      const low = f.y < floorAt(this.H, f.x, f.z) + 0.25 || Math.abs(v.y) < 0.2;
+      if (f.state === 'leap') {
+        if (f.t > 0.35 && low) { f.state = 'run'; f.t = 0; f.cd = 0.9 + this.r(); }
+      } else if (near && low) {
+        const w = Math.sin(this.time * 2.3 + f.wob) * 0.5, c = Math.cos(w), s = Math.sin(w), ux = (dx / d) * c - (dz / d) * s, uz = (dx / d) * s + (dz / d) * c;
+        const sp = f.speed * (d > 25 ? 1.35 : 1);
+        b.setLinvel({ x: lerp(v.x, ux * sp, 0.12), y: v.y, z: lerp(v.z, uz * sp, 0.12) }, true);
+        if (Math.hypot(v.x, v.z) < 1 && f.t > 0.8) { b.setLinvel({ x: ux * 4, y: 6.5, z: uz * 4 }, true); f.t = 0; f.state = 'leap'; }
+        if (d < 5.2 && f.cd <= 0) { f.state = 'leap'; f.t = 0; f.cd = 1.6; b.setLinvel({ x: (dx / d) * 8, y: 5.6, z: (dz / d) * 8 }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] }); }
+      } else if (!near) b.setLinvel({ x: v.x * 0.92, y: v.y, z: v.z * 0.92 }, true);
+      for (const o of this.foes) if (o !== f && o.state !== 'stuck') { const ex = f.x - o.x, ez = f.z - o.z, e = Math.hypot(ex, ez); if (e < 1.1 && e > 0.01) b.applyImpulse({ x: (ex / e) * 0.06, y: 0, z: (ez / e) * 0.06 }, true); }
+      if (d < 0.95 && Math.abs(p.y - f.y) < 1.5) { this.hurt(9, dx, dz, 7); if (f.state === 'leap' || p.dash > 0) { f.state = 'dizzy'; f.t = 0; b.setLinvel({ x: (-dx / d) * 5, y: 4, z: (-dz / d) * 5 }, true); } }
+      if (Math.hypot(v.x, v.z) > 0.4) f.yaw = Math.atan2(v.x, v.z);
+      f.sp = Math.hypot(v.x, v.z);
+    }
+  }
+
+  hurtFoe(f, d, dx, dz, cold) {
+    if (f.state === 'dead') return;
+    if (f.state === 'stuck') { if (d > 8) this.killFoe(f); return; } // rolled up in a ball: no body of its own to push about
+    if (f.state === 'frozen' && d > 8) { this.ev.push({ e: 'shatter', p: [f.x, f.y + 0.4, f.z], q: ID4, h: [0.4, 0.4, 0.4], m: MAT.iron, v: 5, i: -1 }); this.killFoe(f, true); return; }
+    f.hp -= d;
+    if (f.hp <= 0) { this.killFoe(f); return; }
+    if (cold) { this.freezeFoe(f, 3); return; }
+    f.state = 'dizzy'; f.t = 0;
+    if (f.body) f.body.setLinvel({ x: dx * 7, y: 4.4, z: dz * 7 }, true);
+    this.ev.push({ e: 'foeHit', p: [f.x, f.y + 0.5, f.z] });
+  }
+
+  freezeFoe(f, sec) { if (f.state === 'dead' || f.state === 'stuck') return; f.state = 'frozen'; f.t = 0; f.until = sec; }
+
+  stickFoe(f, b) {
+    if (f.state === 'dead' || f.state === 'stuck') return;
+    const q = b.body.rotation(this.q4), l = quatRot([-q.x, -q.y, -q.z, q.w], f.x - b.x, f.y + 0.4 - b.y, f.z - b.z);
+    f.lx = l[0]; f.ly = l[1]; f.lz = l[2]; f.on = b; f.state = 'stuck'; f.t = 0;
+    this.dropFoe(f);
+    this.ev.push({ e: 'foeStuck', p: [f.x, f.y, f.z] });
+  }
+
+  killFoe(f, quiet) {
+    if (f.state === 'dead') return;
+    f.state = 'dead'; f.t = quiet ? 0.95 : 0;
+    this.dropFoe(f);
+    this.ev.push({ e: 'foeDead', p: [f.x, f.y + 0.4, f.z] });
+  }
+
+  dropFoe(f) { if (f.body) { this.tags.delete(f.col.handle); this.world.removeRigidBody(f.body); f.body = null; } }
+
+  // -------------------------------------------------------------------------------------------- the boss
+
+  // The page animates him; here he is a handful of moving spheres that go through walls.
+  bossParts(a) {
+    const n = a.length / 4;
+    if (!this.boss) this.boss = { b: [], c: [], p: a, n };
+    const B0 = this.boss;
+    while (B0.b.length < n) {
+      const k = B0.b.length, o = k * 4;
+      const b = this.world.createRigidBody(this.R.RigidBodyDesc.kinematicPositionBased().setTranslation(a[o], a[o + 1], a[o + 2]));
+      const c = this.world.createCollider(this.R.ColliderDesc.ball(Math.max(0.1, a[o + 3])).setFriction(0.4).setCollisionGroups(grp(B.boss, ALL & ~B.ground & ~B.held)), b);
+      this.tags.set(c.handle, T_BOSS + k);
+      B0.b.push(b); B0.c.push(c);
+    }
+    B0.old = B0.p; B0.p = a;
+    for (let k = 0; k < n; k++) B0.b[k].setNextKinematicTranslation({ x: a[k * 4], y: a[k * 4 + 1], z: a[k * 4 + 2] });
+  }
+
+  bossGone() {
+    if (!this.boss) return;
+    for (let k = 0; k < this.boss.b.length; k++) { this.tags.delete(this.boss.c[k].handle); this.world.removeRigidBody(this.boss.b[k]); }
+    this.boss = null;
+  }
+
+  stepBoss() {
+    const q = this.boss;
+    if (!q || this.stopT > 0) return;
+    const a = q.p, o = q.old || a;
+    for (let k = 0; k < q.b.length; k++) {
+      const x = a[k * 4], y = a[k * 4 + 1], z = a[k * 4 + 2], r = a[k * 4 + 3] * 0.96;
+      const vx = (x - o[k * 4]) / DT, vy = (y - o[k * 4 + 1]) / DT, vz = (z - o[k * 4 + 2]) / DT, sp = Math.min(Math.hypot(vx, vy, vz), 30), hit = [];
+      this.near(x, y, z, r + 1.2, (i) => { const s = i * 7; if (Math.hypot(this.pos[s] - x, this.pos[s + 1] - y, this.pos[s + 2] - z) < r + this.big[i] * 0.6) hit.push(i); });
+      for (const i of hit) {
+        const s = i * 7, dx = this.pos[s] - x, dy = this.pos[s + 1] - y, dz = this.pos[s + 2] - z, l = Math.hypot(dx, dy, dz) + 0.2;
+        const f = 3 + sp * 0.5;
+        if (this.w.shape[i] >= 32 && this.w.shape[i] < 40) this.fell(i, dx / l, dz / l, 1.6);
+        else this.release(i, (dx / l) * f + vx * 0.3, (dy / l) * f + 2 + vy * 0.2, (dz / l) * f + vz * 0.3, 5);
+      }
+      const p = this.pl, dx = p.x - x, dy = p.y + 0.8 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz);
+      if (d < r + 0.55 && sp > 5) this.hurt(16, dx, dz, 13);
+    }
+    q.old = q.p;
+  }
+
+  bossBlast(x, y, z, R, power, kind) {
+    const a = this.boss.p;
+    let best = 1e9, bk = -1;
+    for (let k = 0; k < a.length / 4; k++) { const d = Math.hypot(a[k * 4] - x, a[k * 4 + 1] - y, a[k * 4 + 2] - z) - a[k * 4 + 3]; if (d < best) { best = d; bk = k; } }
+    if (best < R) this.ev.push({ e: 'bossHit', part: bk, p: [x, y, z], d: power * 5.5 * (1 - Math.max(0, best) / R), k: kind, r: R * 0.3, area: 1 });
+  }
+
+  // ---------------------------------------------------------------------------------------- orders in
+
+  command(c) {
+    const p = this.pl;
+    switch (c.t) {
+      case 'shot': this.shot(c); break;
+      case 'ball': { const b = this.ball(c); if (c.ride) { p.ride = b; this.ev.push({ e: 'ride', r: b.r }); } break; }
+      case 'zero': this.freeze(c.x, c.y, c.z, c.r); break;
+      case 'sky': this.skyfall(c.kind, c.x, c.z, c); break;
+      case 'avalanche': this.avalanche(c.x, c.z, c.dx, c.dz, c.dmg); break;
+      case 'stop': this.stopTime(c.sec); break;
+      case 'go': if (this.stopT > 0) this.goTime(); break;
+      case 'rewind': this.rewind(c.sec); break;
+      case 'blast': this.blast(c.x, c.y, c.z, c.r, c.power, c); break;
+      case 'foe': this.foe(c.x, c.z, c); break;
+      case 'clearFoes': for (const f of this.foes.slice()) this.killFoe(f); break;
+      case 'boss': this.bossParts(c.a); break;
+      case 'bossGone': this.bossGone(); break;
+      case 'up': Object.assign(p.up, c.up); break;
+      case 'god': p.god = c.on; break;
+      case 'hurt': this.hurt(c.d, c.dx, c.dz, c.force); break;
+      case 'heal': p.hp = Math.min(100, p.hp + c.n); break;
+      case 'revive': p.hp = 100; p.down = false; p.inv = 2; if (c.x !== undefined) { p.x = c.x; p.z = c.z; p.y = floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; } break;
+      case 'put': p.x = c.x; p.z = c.z; p.y = c.y ?? floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; p.ride = null; break;
+      case 'max': this.maxLoose = c.n; break;
+      case 'reset': this.reset(); break;
+      case 'plate': { // a boss plate or a cinderling part drops as a body of its own
+        const i = this.spare(MAT.iron, c.shape, c.h);
+        if (i >= 0) { this.pos.set([...c.p, ...c.q], i * 7); this.looseAt[i] = -1; this.makeLoose(i, c.v[0], c.v[1], c.v[2], 4); }
+        break;
+      }
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------- one step
+
+  step() {
+    this.ev = [];
+    this.tally = null;
+    this.chainSet = this.chainSet || new Set();
+    this.n60++;
+    if (this.queue) { const q = this.queue; this.queue = null; for (const c of q) this.command(c); }
+    if (this.back) {
+      this.stepPlayer(); this.stepFoes(); this.stepBack();
+      this.world.step(this.events);
+      this.events.clear();
+      return this.finish();
+    }
+    const stopped = this.stopT > 0;
+    if (stopped) { this.stopT -= DT; if (this.stopT <= 0) this.goTime(); } else this.time += DT;
+    this.stepPlayer();
+    this.stepShots();
+    if (!stopped) {
+      for (let k = this.fuses.length - 1; k >= 0; k--) if (this.fuses[k].t <= this.time) { const f = this.fuses[k]; this.fuses.splice(k, 1); f.f(); }
+      if (this.chain.length) {
+        const now = this.chain.filter((c) => c.t <= this.time);
+        if (now.length) { this.chain = this.chain.filter((c) => c.t > this.time); for (const c of now) this.shatter(c.i, c.e, 0, c.depth); }
+        if (!this.chain.length) this.chainSet.clear();
+      }
+      this.stepFires(); this.stepSpread(); this.stepWells(); this.stepSky();
+      this.ballsBefore();
+      this.stepFoes();
+      this.stepBoss();
+      if (this.chunks.some((c) => c.dead)) this.chunks = this.chunks.filter((c) => !c.dead);
+      for (const c of this.chunks) {
+        const p = c.body.translation(this.q3), v = c.body.linvel(this.v3), a = c.body.angvel(this.a3);
+        c.x = p.x; c.y = p.y; c.z = p.z; c.vx = v.x; c.vy = v.y; c.vz = v.z; c.wx = a.x; c.wy = a.y; c.wz = a.z;
+      }
+    }
+    this.world.step(this.events);
+    if (!stopped) { this.contacts(); this.ballsAfter(); this.settle(); this.tidy(); this.hearths(); this.collect(); this.remember(); } else this.events.clear();
+    return this.finish();
+  }
+
+  contacts() {
+    let sounds = null;
+    this.events.drainContactForceEvents((e) => {
+      const a = this.tags.get(e.collider1()), b = this.tags.get(e.collider2()), F = e.totalForceMagnitude();
+      for (const [i, o] of [[a, b], [b, a]]) {
+        if (i === undefined || i >= T_BALL) continue;
+        const st = this.st[i];
+        if (st === ST.CHUNK) {
+          const c = this.owner[i];
+          if (!c || c.dead || this.time < c.cool) continue;
+          const q = i * 7, dx = this.pos[q] - c.x, dy = this.pos[q + 1] - c.y, dz = this.pos[q + 2] - c.z;
+          let vx = c.vx + c.wy * dz - c.wz * dy, vy = c.vy + c.wz * dx - c.wx * dz, vz = c.vz + c.wx * dy - c.wy * dx;
+          const oc = o < T_BALL ? this.owner[o] : null;
+          if (oc && oc.ids && !oc.dead) { vx -= oc.vx; vy -= oc.vy; vz -= oc.vz; }
+          const v = Math.hypot(vx, vy, vz);
+          if (v > 2.6 && (!c.hit || v > c.hit.v)) c.hit = { i, v };
+        } else if (st === ST.LOOSE) {
+          const m = this.g.mass[i], v = Math.min(30, (F * DT) / (m + 0.1));
+          if (v < 1.5) continue;
+          (sounds = sounds || []).push({ i, v, s: v * Math.sqrt(m) });
+        }
+      }
+    });
+    for (const c of this.chunks) if (!c.dead && c.hit) { const h = c.hit; c.hit = null; if (this.owner[h.i] === c) this.crack(c, h.i, h.v); }
+    if (sounds) {
+      sounds.sort((a, b) => b.s - a.s);
+      let n = 0;
+      for (const { i, v } of sounds) {
+        if (this.st[i] !== ST.LOOSE) continue;
+        const m = this.w.mat[i], o = i * 7;
+        if (v > 2.2 && FRAGILE.has(m)) { this.vanish(i, 'shatter', v); continue; }
+        if (this.frost[i] > 0.5 && v > 4) { this.vanish(i, 'shatter', v); continue; }
+        if (v > 9 && (m === MAT.plaster || m === MAT.roof || m === MAT.slate) && this.r() < 0.5) { this.vanish(i, 'crumble', v); continue; }
+        if (n++ < 5) this.ev.push({ e: 'bump', p: [this.pos[o], this.pos[o + 1], this.pos[o + 2]], v, m, s: this.vol[i] });
+      }
+    }
+    if (this.chunks.some((c) => c.dead)) this.chunks = this.chunks.filter((c) => !c.dead);
+  }
+
+  // Keeps the number of bodies in hand: what has lain still longest sinks into the snow.
+  tidy() {
+    for (const c of this.chunks) {
+      if (c.dead) continue;
+      c.still = c.body.isSleeping() || Math.hypot(c.vx, c.vy, c.vz) < 0.12 ? c.still + DT : 0;
+      if (c.still > 2.5 && c.ids.length) { c.still = 0; this.crack(c, c.ids[(this.r() * c.ids.length) | 0], 3.2); }
+    }
+    const extra = this.loose.length - this.maxLoose;
+    if (extra > 0 && this.n60 % 4 === 0) {
+      const c = this.loose.filter((i) => this.restT[i] > 1.2 && this.w.shape[i] < 32).sort((a, b) => this.restT[b] / (0.3 + this.vol[b]) - this.restT[a] / (0.3 + this.vol[a]));
+      for (const i of c.slice(0, Math.min(14, extra))) {
+        this.leave(i);
+        this.st[i] = ST.SINK;
+        this.sinking.push({ i, t: 0, d: this.big[i] * 2 + 0.3 });
+      }
+    }
+    for (let k = this.sinking.length - 1; k >= 0; k--) {
+      const s = this.sinking[k];
+      s.t += DT;
+      this.pos[s.i * 7 + 1] -= (s.d / 2.2) * DT;
+      this.sent[s.i] = 1;
+      if (s.t > 2.2) { this.st[s.i] = s.i >= this.w.firstExtra ? ST.SPARE : ST.GONE; if (s.i >= this.w.firstExtra) this.freeSpare.push(s.i); else this.goneLog.push({ i: s.i, t: this.time }); this.sent[s.i] = 1; this.sinking.splice(k, 1); }
+    }
+    if (this.goneLog.length > 4000) this.goneLog = this.goneLog.filter((g) => this.time - g.t < 12);
+  }
+
+  // Reads the new places of everything that moves.
+  collect() {
+    const t = this.q3, q = this.q4, P = this.pos;
+    for (const i of this.loose) {
+      const b = this.body[i];
+      if (b.isSleeping()) { this.restT[i] += DT; continue; }
+      b.translation(t); b.rotation(q);
+      const o = i * 7, dx = t.x - P[o], dy = t.y - P[o + 1], dz = t.z - P[o + 2];
+      this.restT[i] = dx * dx + dy * dy + dz * dz < 4e-6 ? this.restT[i] + DT : 0;
+      // Thin pieces at speed can slip through the ground sheet: put them back on it.
+      if (dy < -0.02 && t.y < 40) {
+        const f = this.under(t.x, t.z);
+        if (t.y < f - 0.35) { t.y = f + 0.12; b.setTranslation(t, true); const v = b.linvel(this.v3); b.setLinvel({ x: v.x * 0.4, y: 0.5, z: v.z * 0.4 }, true); }
+      }
+      P[o] = t.x; P[o + 1] = t.y; P[o + 2] = t.z; P[o + 3] = q.x; P[o + 4] = q.y; P[o + 5] = q.z; P[o + 6] = q.w;
+      this.sent[i] = 1;
+      if (t.y < -40) { this.vanish(i, 'lost'); }
+    }
+    for (const c of this.chunks) {
+      if (c.dead || c.body.isSleeping()) continue;
+      c.body.translation(t); c.body.rotation(q);
+      const x = q.x, y = q.y, z = q.z, w = q.w, L = this.loc;
+      for (const i of c.ids) {
+        const o = i * 7, a = L[o], b = L[o + 1], d = L[o + 2];
+        const tx = 2 * (y * d - z * b), ty = 2 * (z * a - x * d), tz = 2 * (x * b - y * a);
+        P[o] = t.x + a + w * tx + y * tz - z * ty; P[o + 1] = t.y + b + w * ty + z * tx - x * tz; P[o + 2] = t.z + d + w * tz + x * ty - y * tx;
+        const e = L[o + 3], f = L[o + 4], g = L[o + 5], h = L[o + 6];
+        P[o + 3] = w * e + x * h + y * g - z * f; P[o + 4] = w * f - x * g + y * h + z * e; P[o + 5] = w * g + x * f - y * e + z * h; P[o + 6] = w * h - x * e - y * f - z * g;
+        this.sent[i] = 1;
+      }
+    }
+  }
+
+  under(x, z) {
+    const i = clamp(Math.round(x + HALF), 0, GRID - 1), j = clamp(Math.round(z + HALF), 0, GRID - 1), h = this.H[j * GRID + i];
+    return h < LAKE.level && overLake(x, z) ? LAKE.level : h - 0.25;
+  }
+
+  // Packs what the page needs to draw this step.
+  finish() {
+    const n = this.n, B9 = this.outB, L6 = this.outL, P = this.pos;
+    let b = 0, l = 0;
+    for (let i = 0; i < n; i++) {
+      if (this.sent[i]) {
+        const o = b * BLOCK_STRIDE, q = i * 7;
+        B9[o] = i;
+        for (let k = 0; k < 7; k++) B9[o + 1 + k] = P[q + k];
+        B9[o + 8] = this.st[i];
+        b++;
+        // One more time after it stops, so that both ends of the blend agree.
+        this.sent[i] = this.sent[i] === 1 ? 2 : 0;
+      }
+      if (this.lookDirty[i]) {
+        const o = l * LOOK_STRIDE;
+        L6[o] = i; L6[o + 1] = this.frost[i]; L6[o + 2] = this.heat[i]; L6[o + 3] = this.char[i]; L6[o + 4] = this.scale[i]; L6[o + 5] = this.since[i];
+        l++;
+        this.lookDirty[i] = 0;
+      }
+    }
+    if (this.tally) for (const [s, t] of this.tally) this.ev.push({ e: 'broke', s, n: t.n, pay: t.pay, p: [t.x / t.n, t.y / t.n, t.z / t.n] });
+    const balls = new Float32Array((this.balls.length + this.shots.length) * BALL_STRIDE);
+    let k = 0;
+    for (const a of this.balls) {
+      if (a.dead) continue;
+      const q = a.body.rotation(this.q4);
+      balls.set([a.id, a.x, a.y, a.z, q.x, q.y, q.z, q.w, a.r, a.vx, a.vy, a.vz, a.kind, this.pl.ride === a ? 2 : 1, a.air > 0.08 ? 0 : 1, a.stuck.length], k++ * BALL_STRIDE);
+    }
+    for (const s of this.shots) {
+      const a = s.spin + s.age * 14, h = Math.sin(a / 2);
+      balls.set([s.id, s.x, s.y, s.z, h * 0.8, h * 0.6, 0, Math.cos(a / 2), s.r, s.vx, s.vy, s.vz, s.kind, 0, s.own, s.hung], k++ * BALL_STRIDE);
+    }
+    const foes = new Float32Array(this.foes.length * FOE_STRIDE);
+    this.foes.forEach((f, j) => foes.set([f.id, f.x, f.y, f.z, f.yaw, FOE_STATES.indexOf(f.state), f.t, f.hp, f.sp || 0, f.tilt], j * FOE_STRIDE));
+    const p = this.pl;
+    return {
+      n: this.n60, time: this.time, clock: (this.back ? this.back.now : this.time) - this.lost,
+      blocks: B9.slice(0, b * BLOCK_STRIDE), look: L6.slice(0, l * LOOK_STRIDE), balls: balls.slice(0, k * BALL_STRIDE), foes,
+      pl: new Float32Array([p.x, p.y, p.z, p.vx, p.vy, p.vz, p.ground ? 1 : 0, p.ride ? p.ride.r : 0, p.glide ? 1 : 0, p.dash > 0 ? 1 : 0, p.hp, p.ice ? 1 : 0, p.down ? 1 : 0, p.dashes, p.air, p.ride ? p.ride.id : 0]),
+      ev: this.ev, stop: this.stopT, back: this.back ? 1 : 0, loose: this.loose.length, chunks: this.chunks.length,
+    };
+  }
+}
+
+export const FOE_STATES = ['run', 'leap', 'frozen', 'dizzy', 'dead', 'stuck'];
+const ID = { x: 0, y: 0, z: 0, w: 1 }, ID4 = [0, 0, 0, 1];
+const cellKey = (x, y, z) => (Math.floor(x / 4) + 512) * 1048576 + (Math.floor(y / 4) + 512) * 1024 + Math.floor(z / 4) + 512;

@@ -1,0 +1,210 @@
+// Plays scenes in the simulation without a browser and measures what happened and how long it took.
+// node tools/check-sim.mjs [scene ...]
+import R from '@dimforge/rapier3d-simd-compat';
+import { heightAt } from '../src/world/height.js';
+import { KIND, Sim, ST } from '../src/physics/sim.js';
+
+if (process.env.MARGIN) globalThis.MARGIN = +process.env.MARGIN;
+await R.init();
+const t0 = performance.now();
+const sim = new Sim(R);
+console.log(`built in ${(performance.now() - t0).toFixed(0)} ms, ${sim.world.colliders.len()} colliders`);
+// This machine is often busy. A fixed piece of arithmetic, timed between the steps, tells how much
+// slower than a free core we are running; times are divided by that.
+let sink = 0;
+const ref = () => { const a = performance.now(); for (let i = 0; i < 2e5; i++) sink += Math.sqrt(i); return performance.now() - a; };
+const REF = 0.26; // ms on a free core of this machine
+const at = (n) => sim.w.structs.find((s) => s.name === n);
+// A start in the open air: at least r and a bit above the ground.
+const free = (x, y, z, r) => { let g = -1e9; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) g = Math.max(g, heightAt(sim.H, x + a, z + b)); return { x, y: Math.max(y, g + r + 0.4), z }; };
+const aim = (a, b, v) => { const d = [b[0] - a.x, b[1] - a.y, b[2] - a.z], l = Math.hypot(...d); return { ...a, vx: (d[0] / l) * v, vy: (d[1] / l) * v, vz: (d[2] / l) * v }; };
+
+function run(sec, each) {
+  const n = Math.round(sec * 60), T = [], ev = {};
+  let bytes = 0, maxLoose = 0, maxChunks = 0, busy = 0, cpu = 0;
+  for (let k = 0; k < n; k++) {
+    if (each) each(k);
+    const a = performance.now();
+    const c0 = process.threadCpuUsage(), o = sim.step(), c1 = process.threadCpuUsage(); cpu += c1.user - c0.user + c1.system - c0.system;
+    T.push(performance.now() - a);
+    busy += ref();
+    bytes += o.blocks.byteLength;
+    maxLoose = Math.max(maxLoose, o.loose); maxChunks = Math.max(maxChunks, o.chunks);
+    for (const e of o.ev) ev[e.e] = (ev[e.e] || 0) + 1;
+    for (let i = 0; i < o.blocks.length; i++) if (!Number.isFinite(o.blocks[i])) throw new Error('not a number in the blocks at step ' + k);
+  }
+  const slow = Math.max(1, busy / n / REF);
+  const s = T.map((v) => v / slow).sort((a, b) => a - b);
+  return { slow, cpu: cpu / n / 1000, mean: s.reduce((a, b) => a + b, 0) / n, p95: s[(n * 0.95) | 0], max: s[n - 1], ev, kb: bytes / n / 1024, maxLoose, maxChunks };
+}
+const show = (name, r) => console.log(`${name.padEnd(26)} cpu ${r.cpu.toFixed(2)} mean ${r.mean.toFixed(1)} p95 ${r.p95.toFixed(1)} max ${r.max.toFixed(1)} ms (machine ${r.slow.toFixed(0)}x busy) | loose ${r.maxLoose} chunks ${r.maxChunks} | ${r.kb.toFixed(0)} KB/step | ${Object.entries(r.ev).map(([k, v]) => k + ' ' + v).join(', ')}`);
+const down = (n) => { const s = at(n), q = sim.structState[s.id]; return `${n}: ${q.down}/${q.total} down${q.out ? ', hearth out' : ''}`; };
+const order = (c) => { (sim.queue = sim.queue || []).push(c); };
+
+const scenes = {
+  ride() { // on a big one, down the hill and into the cottage
+    for (const [x, z, r0] of [[-2, 58, 2.3], [-6, 82, 1.2]]) {
+      sim.reset(); order({ t: 'put', x, z }); run(0.3);
+      const y = heightAt(sim.H, x, z); order({ t: 'ball', kind: 0, r: r0, x, y: y + r0 + 0.05, z: z - 0.2, vx: 0, vy: 0, vz: -7, ride: true });
+      sim.input.mz = -1; const log = []; let off = 0;
+      const R0 = run(9, (k) => { const b = sim.balls[0]; if (b && k % 15 === 0 && log.length < 40) log.push(`${b.x.toFixed(0)},${b.z.toFixed(0)} r${b.r.toFixed(1)} v${Math.hypot(b.vx, b.vz).toFixed(0)}${sim.pl.ride ? '' : ' OFF'}`); if (!sim.pl.ride && k > 5 && !off) off = k / 60; });
+      sim.input.mz = 0; show(`ride from ${x},${z}`, R0); console.log('  off after', off, 's |', log.join(' | '), '\n  ' + down('cottage'));
+    }
+  },
+  stuck() { // a cinderling caught in a rolling ball is hurt by everything that can hurt one
+    for (const [name, hit] of [['blow', (f) => sim.hurtFoe(f, 5, 1, 0)], ['cold blow', (f) => sim.hurtFoe(f, 5, 1, 0, true)], ['frost', (f) => sim.freezeFoe(f, 3)], ['hard blow', (f) => sim.hurtFoe(f, 500, 1, 0)]]) {
+      sim.reset(); order({ t: 'put', x: -6, z: 82 }); run(0.1);
+      const y = heightAt(sim.H, -6, 70);
+      order({ t: 'ball', kind: 0, r: 1.4, x: -6, y: y + 2, z: 70, vx: 0, vy: 0, vz: -4 }); order({ t: 'foe', x: -6, y: y + 1, z: 66 }); run(0.05);
+      const f = sim.foes[0], b = sim.balls[0]; if (!f || !b) { console.log('!! no cinderling or ball'); return; }
+      sim.stickFoe(f, b); run(0.1); hit(f); const was = f.state; run(3);
+      console.log(`stuck, then ${name}: ${was}, after 3 s ${f.state}, ${sim.foes.length} left, body ${!!f.body}`);
+    }
+  },
+  still() {
+    const r = run(3);
+    show('nothing happens', r);
+    if (r.maxLoose) console.log('  !! things fell by themselves');
+    const p = sim.pl;
+    console.log(`  mage at ${p.x.toFixed(2)} ${p.y.toFixed(2)} ${p.z.toFixed(2)}, ground ${heightAt(sim.H, p.x, p.z).toFixed(2)}, standing ${p.ground}`);
+  },
+  walk() {
+    sim.input.mz = -1; sim.input.sprint = 1;
+    const p = sim.pl, z0 = p.z, r = run(5, (k) => { if (k === 60) sim.input.jump = 1; if (k === 80) sim.input.jump = 1; });
+    sim.input.mz = 0; sim.input.sprint = 0;
+    show('sprint down the hill', r);
+    console.log(`  covered ${(z0 - p.z).toFixed(1)} m, height over ground ${(p.y - heightAt(sim.H, p.x, p.z)).toFixed(2)}`);
+  },
+  ground() {
+    let worst = 0;
+    for (let k = 0; k < 400; k++) {
+      const x = Math.sin(k * 12.9) * 120, z = Math.cos(k * 7.1) * 120;
+      const h = sim.world.castRay(new R.Ray({ x, y: 200, z }, { x: 0, y: -1, z: 0 }), 400, true, undefined, ((1 << 16) | 1) >>> 0);
+      if (!h) { console.log('  no ground at', x, z); continue; }
+      worst = Math.max(worst, Math.abs(200 - h.timeOfImpact - Math.max(heightAt(sim.H, x, z), -1.55)));
+    }
+    console.log(`ground collider is within ${worst.toFixed(3)} m of the drawn ground (or the ice over it)`);
+  },
+  firstroll() {
+    order({ t: 'ball', kind: 0, r: 0.8, x: -6, y: 17.5, z: 78, vx: -1.2, vy: 1, vz: -11 });
+    let log = [];
+    const r = run(9, (k) => { const b = sim.balls[0]; if (b && k % 60 === 0) log.push(`${b.x.toFixed(0)},${b.z.toFixed(0)} r${b.r.toFixed(1)} v${Math.hypot(b.vx, b.vz).toFixed(0)}`); });
+    show('first ball down the hill', r);
+    console.log('  ' + log.join(' | '), '\n  ' + down('cottage'));
+  },
+  smash() {
+    // A big ball straight at the cottage's front: it should go through, not bounce.
+    const s = at('cottage');
+    for (const R0 of (process.env.R0 || '1.2 2 3').split(' ').map(Number)) {
+      sim.reset(); sim.queue = null; run(0.2);
+      order({ t: 'ball', kind: 0, r: R0, max: 6, ...aim(free(s.x + 1, s.y + R0, s.z + 17, R0), [s.x + 1, s.y + R0 + 0.4, s.z], 18) });
+      const log = [];
+      const r = run(4, (k) => { const b = sim.balls[0]; if (b && k % 20 === 0) log.push(`${(b.z - s.z).toFixed(0)}:${Math.hypot(b.vx, b.vz).toFixed(0)}`); });
+      show('ball r ' + R0 + ' at the cottage', r);
+      console.log('  distance:speed ' + log.join(' ') + '\n  ' + down('cottage'));
+    }
+  },
+  taps() {
+    const s = at('tower');
+    let fell = 0;
+    const r = run(12, (k) => { if (k % 9 === 0 && !fell) order({ t: 'shot', kind: 0, r: 0.2, x: s.x + 18, y: s.y + 3, z: s.z + 2, vx: -40, vy: 2 + Math.sin(k) * 3, vz: -3 + Math.cos(k * 3) * 3, dmg: 1 }); if (!fell && sim.structState[s.id].down > s.count * 0.5) fell = k / 9; });
+    show('small throws at the tower', r);
+    console.log('  ' + down('tower') + `, came down after ${fell.toFixed(0)} throws`);
+  },
+  topple() {
+    const s = at('tower');
+    for (let k = 0; k < 3; k++) order({ t: 'ball', kind: 0, r: 1.8, x: s.x + 22, y: s.y + 2.5, z: s.z + (k - 1) * 2.5, vx: -21, vy: 2, vz: 0 });
+    let first = 0;
+    const r = run(9, (k) => { if (!first && sim.structState[s.id].down > s.count * 0.7) first = k / 60; });
+    show('three big ones at the tower', r);
+    console.log('  ' + down('tower') + `, mostly down after ${first.toFixed(1)} s`);
+  },
+  comet() {
+    const s = at('keep');
+    order({ t: 'sky', kind: KIND.comet, x: s.x, z: s.z - 4 });
+    const r = run(8);
+    show('comet on the keep', r);
+    console.log('  ' + down('keep'));
+  },
+  moon() {
+    const s = at('abbey');
+    order({ t: 'sky', kind: KIND.moon, x: s.x, z: s.z });
+    const r = run(9);
+    show('moon on the abbey', r);
+    console.log('  ' + down('abbey'));
+  },
+  frost() {
+    const s = at('mill');
+    order({ t: 'zero', x: s.x, y: s.y + 4, z: s.z, r: 14 });
+    run(0.5);
+    order({ t: 'shot', kind: 0, r: 0.25, x: s.x, y: s.y + 2, z: s.z + 14, vx: 0, vy: 1, vz: -40, dmg: 2 });
+    const r = run(5);
+    show('freeze the mill, one tap', r);
+    console.log('  ' + down('mill'));
+  },
+  well() {
+    const s = at('barn');
+    order({ t: 'shot', kind: KIND.hole, r: 0.5, dmg: 1, ...aim(free(s.x - 2, s.y + 3, s.z + 14, 0.5), [s.x, s.y + 3, s.z], 30) });
+    const r = run(7);
+    show('snowhole at the barn', r);
+    console.log('  ' + down('barn'));
+  },
+  fire() {
+    const s = at('barn');
+    order({ t: 'ball', kind: KIND.fire, r: 0.9, ...aim(free(s.x - 2, s.y + 4, s.z + 14, 0.9), [s.x, s.y + 3, s.z], 24) });
+    const r = run(8);
+    show('cinderball at the barn', r);
+    console.log('  ' + down('barn'));
+  },
+  merges() {
+    const s = at('cottage');
+    order({ t: 'shot', kind: KIND.shock, r: 0.4, dmg: 1, ...aim(free(s.x + 1, s.y + 2, s.z + 14, 0.4), [s.x + 1, s.y + 2, s.z], 34) });
+    const a = run(3);
+    show('thermal shock', a);
+    console.log('  ' + down('cottage'));
+    const m = at('mill');
+    order({ t: 'shot', kind: KIND.frostfire, r: 0.4, dmg: 1, ...aim(free(m.x, m.y + 2, m.z + 14, 0.4), [m.x, m.y + 3, m.z], 34) });
+    const b = run(6);
+    show('frostfire', b);
+    console.log('  ' + down('mill'));
+  },
+  glacier() {
+    const s = at('cottage');
+    order({ t: 'shot', kind: KIND.glacier, r: 0.5, dmg: 1, ...aim(free(s.x + 1, s.y + 2, s.z + 14, 0.5), [s.x + 1, s.y + 1.5, s.z], 30) });
+    let where = '';
+    const r = run(4, () => { for (const e of sim.ev || []) if (e.e === 'glacier') where = e.p.map((v) => v.toFixed(1)).join(' '); });
+    console.log('  came up at', where, 'cottage at', s.x, s.y.toFixed(1), s.z);
+    show('glacier under the cottage', r);
+    console.log('  ' + down('cottage'), 'spikes', sim.st.filter((q) => q === ST.ICE).length);
+  },
+  time() {
+    const s = at('cottage');
+    order({ t: 'ball', kind: 0, r: 1.6, ...aim(free(s.x + 1, s.y + 2, s.z + 15, 1.6), [s.x + 1, s.y + 2, s.z], 20) });
+    run(1.4);
+    order({ t: 'stop', sec: 3 });
+    const a = run(2.5, (k) => { if (k % 5 === 0) order({ t: 'shot', kind: 0, r: 0.3, x: s.x + 8, y: s.y + 2, z: s.z + 12, vx: -20, vy: 0, vz: -30, dmg: 1.5 }); });
+    show('time held', a);
+    const hung = sim.shots.length;
+    const b = run(3);
+    show('time let go', b);
+    console.log(`  ${hung} balls hung in the air; ` + down('cottage'));
+    order({ t: 'rewind', sec: 8 });
+    const c = run(3);
+    show('rewind', c);
+    console.log('  ' + down('cottage'), 'loose', sim.loose.length, 'gone', sim.st.slice(0, sim.w.nBlocks).filter((q) => q === ST.GONE).length);
+  },
+  foes() {
+    for (let k = 0; k < 12; k++) order({ t: 'foe', x: -6 + Math.cos(k) * 12, z: 82 + Math.sin(k) * 12 });
+    const r = run(6);
+    show('twelve cinderlings', r);
+    console.log(`  mage health ${sim.pl.hp.toFixed(0)}, ` + sim.foes.map((f) => f.state).join(' '));
+  },
+  avalanche() {
+    order({ t: 'avalanche', x: -10, z: 40, dx: -0.3, dz: -0.95, dmg: 1 });
+    const r = run(7);
+    show('avalanche', r);
+    console.log('  ' + down('cottage'));
+  },
+};
+const pick = process.argv.slice(2);
+for (const n of pick.length ? pick : Object.keys(scenes)) { sim.reset(); sim.queue = null; sim.pl.god = n !== 'foes'; run(0.2); scenes[n](); }

@@ -1,0 +1,12 @@
+{
+  "charge_loop": {"length": 4.0, "offset": 0.1, "sampleRate": 44100, "samples": 176400, "offsetSamples": 4410},
+  "fire_loop": {"length": 8.0, "offset": 0.1, "sampleRate": 44100, "samples": 352800, "offsetSamples": 4410},
+  "music_action": {"length": 182.857142857, "offset": 0.1, "sampleRate": 44100, "samples": 8064000, "offsetSamples": 4410, "bpm": 84, "bars": 64},
+  "music_boss": {"length": 91.428571429, "offset": 0.1, "sampleRate": 44100, "samples": 4032000, "offsetSamples": 4410, "bpm": 126, "bars": 48},
+  "music_title": {"length": 91.428571429, "offset": 0.1, "sampleRate": 44100, "samples": 4032000, "offsetSamples": 4410, "bpm": 84, "bars": 32},
+  "music_valley": {"length": 182.857142857, "offset": 0.1, "sampleRate": 44100, "samples": 8064000, "offsetSamples": 4410, "bpm": 84, "bars": 64},
+  "roll_loop": {"length": 4.0, "offset": 0.1, "sampleRate": 44100, "samples": 176400, "offsetSamples": 4410},
+  "slide_loop": {"length": 2.0, "offset": 0.1, "sampleRate": 44100, "samples": 88200, "offsetSamples": 4410},
+  "well_loop": {"length": 4.0, "offset": 0.1, "sampleRate": 44100, "samples": 176400, "offsetSamples": 4410},
+  "wind_loop": {"length": 16.0, "offset": 0.1, "sampleRate": 44100, "samples": 705600, "offsetSamples": 4410}
+}

@@ -1,0 +1,25 @@
+{
+  "name": "snowball-mage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "You are a mage who only ever learned one spell: the snowball. Entry for Winter GenJam 2026.",
+  "scripts": {
+    "dev": "vite --port 5187 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 5188 --strictPort",
+    "play": "vite build && vite preview --port 5188 --open",
+    "pack": "vite build && python tools/pack.py"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@dimforge/rapier3d-simd-compat": "^0.21.0",
+    "@fontsource-variable/grenze-gotisch": "^5.3.1",
+    "@fontsource/grenze": "^5.3.1",
+    "three": "^0.188.0",
+    "vite": "^8.4.5"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}
