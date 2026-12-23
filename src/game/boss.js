@@ -52,7 +52,7 @@ export class Boss {
   }
 
   // The mage has fallen: he takes back an eighth of his life, but nothing of a part that is over.
-  mend() { if (!this.on || this.hp <= 0) return; this.hp = Math.min(this.hp + LIFE * 0.125, [LIFE, LIFE * 0.66, LIFE * 0.33][this.stage]); }
+  mend(k = 1) { if (!this.on || this.hp <= 0) return; this.hp = Math.min(this.hp + LIFE * 0.125 * k, [LIFE, LIFE * 0.66, LIFE * 0.33][this.stage]); }
 
   stop() { this.on = false; this.a.show(false); for (const p of this.plates) p.n.visible = false; this.g.physics.send({ t: 'bossGone' }); this.rings = []; this.marks = []; }
   get fighting() { return this.on && this.hp > 0 && this.act !== 'Climb'; }
@@ -79,7 +79,7 @@ export class Boss {
     this.last = can[k][1]; can[k][2]();
     // Later on one blow follows straight on the other, and only then does he take a breath.
     this.chain = (this.chain || 0) + 1; const more = this.chain <= hard; if (!more) this.chain = 0;
-    this.rest = more ? 0 : [1.15, 0.9, 0.7][hard];
+    this.rest = more ? 0 : [1.15, 0.9, 0.7][hard] * g.story.hard.rest;
   }
 
   swipe() { this.do('Swipe', { pace: 1.12 + this.stage * 0.13, turn: 0.95, hits: [[0.6, () => this.g.sound.play('dash', { p: this.at('FistR'), v: 1, rate: 0.42, ref: 60 })], [0.95, () => { const p = this.at('FistR'); this.dust(p, 2.2); this.g.camera.boom(p, 0.4); }]] }); }
@@ -144,6 +144,7 @@ export class Boss {
     if (!near.length || near[0].l > 3.4) bare = 1.25;
     let feed = false;
     if (open && (part === MOUTH || (part < 2 && this.facing(e.p) > 0.35))) { d *= 2.4; feed = true; } else d *= bare;
+    d *= this.g.story.hard.tough;
     // No single blow ends more than one part of the fight.
     const floor = [LIFE * 0.66, LIFE * 0.33, 0][this.stage]; this.hp = Math.max(this.hp - d, this.stage < 2 ? floor : 0);
     this.flash = Math.min(1, this.flash + 0.25 + d * 0.012);

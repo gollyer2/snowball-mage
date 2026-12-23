@@ -5,6 +5,7 @@ import { clamp, clamp01, lerp, quatInv, quatMul, quatRot, rng, TAU } from '../co
 import { MAT, MATS, SHAPE } from '../world/build.js';
 import { carveCrater, FALL, floorAt, GRID, HALF, heightAt, LAKE, normalAt, overLake, PLAY_RADIUS, SITES, streamDistance, streamX } from '../world/height.js';
 import { buildWorld } from '../world/layout.js';
+import { HARD } from '../game/hard.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
 
 export const DT = 1 / 60;
@@ -27,7 +28,7 @@ const FRAGILE = new Set([MAT.glass, MAT.ice, MAT.snow]);
 export class Sim {
   constructor(R, opts = {}) {
     this.R = R;
-    this.maxLoose = opts.maxLoose || 900;
+    this.maxLoose = opts.maxLoose || 900; this.hard = HARD[1];
     const w = (this.w = buildWorld());
     this.g = buildGraph(w);
     this.H0 = w.H.slice();
@@ -1287,7 +1288,7 @@ export class Sim {
   hurt(d, dx, dz, force) {
     const p = this.pl;
     if (p.inv > 0 || p.down || p.god) return;
-    d *= HARD; p.hp -= d; p.inv = 0.7; p.hit = this.time; // warmth only comes back after a while without a blow
+    d *= this.hard.hurt; p.hp -= d; p.inv = 0.7; p.hit = this.time; // warmth only comes back after a while without a blow
     const l = Math.hypot(dx, dz) + 0.01;
     if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2 && this.time - (p.shook ?? -9) > 4) { p.ride = b; p.shook = this.time; } else { p.shook = -9; this.ev.push({ e: 'dismount' }); } }
     if (!p.ride) { p.vx = (dx / l) * force; p.vz = (dz / l) * force; p.lift = 4 + force * 0.25; }
@@ -1308,7 +1309,7 @@ export class Sim {
     return f;
   }
 
-  // Three go for the mage at a time, the nearest ones; the others circle and spit.
+  // Only so many go for the mage at a time, the nearest ones; the others circle and spit.
   rankFoes() {
     const p = this.pl, l = this.foes.filter((f) => f.body && f.state !== 'climb').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
     l.forEach((f, k) => { f.rank = k; });
@@ -1323,7 +1324,7 @@ export class Sim {
       const mx = x - (s.vx / sp) * along, mz = z - (s.vz / sp) * along, my = y - (s.vy / sp) * along;
       if (Math.hypot(mx, my, mz) > 1.3 + s.r) continue;
       f.saw = s.id;
-      if (f.slip > this.time || this.r() < 0.5) continue;
+      if (f.slip > this.time || this.r() >= this.hard.dodge) continue;
       f.slip = this.time + 2.4;
       const h = Math.hypot(s.vx, s.vz) + 0.01, q = mx * -s.vz + mz * s.vx >= 0 ? 1 : -1;
       b.setLinvel({ x: (-s.vz / h) * q * 9, y: 3.6, z: (s.vx / h) * q * 9 }, true); f.state = 'leap'; f.t = 0.1; f.cd = Math.max(f.cd, 0.35);
@@ -1361,7 +1362,7 @@ export class Sim {
         if (e < rb.r + 0.95 && (f.state === 'leap' || rs < 5 || ahead < 0)) { this.climb(f, rb); continue; }
       }
       f.spit = (f.spit ?? 1.5 + this.r() * 3) - DT;
-      if (f.state === 'run' && low && near && f.spit <= 0 && d > (rb ? rb.r + 5 : 6) && d < 28 && (rb || f.rank > 1) && this.foes.reduce((n, o) => n + (o.state === 'aim'), 0) < 3) { f.state = 'aim'; f.t = 0; this.ev.push({ e: 'foeAim', p: [f.x, f.y, f.z] }); }
+      if (f.state === 'run' && low && near && f.spit <= 0 && d > (rb ? rb.r + 5 : 6) && d < 28 && (rb || f.rank > 1) && this.foes.reduce((n, o) => n + (o.state === 'aim'), 0) < this.hard.aim) { f.state = 'aim'; f.t = 0; this.ev.push({ e: 'foeAim', p: [f.x, f.y, f.z] }); }
       if (f.state === 'aim') {
         b.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true); f.yaw = Math.atan2(dx, dz); f.sp = 0;
         if (f.t < 0.75) continue;
@@ -1383,8 +1384,8 @@ export class Sim {
       } else if (near && low) {
         if (this.dodge(f, b)) continue;
         // The nearest come straight; the rest go round until a place is free.
-        const wait = f.rank > 2 && d < 13 && !rb, w = wait ? f.side * clamp(1.57 + (9 - d) * 0.22, 0.7, 2.3) : Math.sin(this.time * 2.3 + f.wob) * 0.45, c = Math.cos(w), s = Math.sin(w), ux = (dx / d) * c - (dz / d) * s, uz = (dx / d) * s + (dz / d) * c;
-        const sp = f.speed * (d > 25 ? 1.35 : 1);
+        const wait = f.rank >= this.hard.front && d < 13 && !rb, w = wait ? f.side * clamp(1.57 + (9 - d) * 0.22, 0.7, 2.3) : Math.sin(this.time * 2.3 + f.wob) * 0.45, c = Math.cos(w), s = Math.sin(w), ux = (dx / d) * c - (dz / d) * s, uz = (dx / d) * s + (dz / d) * c;
+        const sp = f.speed * this.hard.speed * (d > 25 ? 1.35 : 1);
         b.setLinvel({ x: lerp(v.x, ux * sp, 0.12), y: v.y, z: lerp(v.z, uz * sp, 0.12) }, true);
         if (Math.hypot(v.x, v.z) < 1 && f.t > 0.8) { b.setLinvel({ x: ux * 4, y: 6.5, z: uz * 4 }, true); f.t = 0; f.state = 'leap'; }
         if (rb && d < rb.r + 6.5 && d > rb.r + 1 && f.cd <= 0) { // at the ball, to where it is going to be
@@ -1559,6 +1560,7 @@ export class Sim {
       case 'revive': p.hp = 100; p.down = false; p.inv = 2; if (c.x !== undefined) { p.x = c.x; p.z = c.z; p.y = floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; } break;
       case 'put': p.x = c.x; p.z = c.z; p.y = c.y ?? floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; p.ride = null; break;
       case 'load': this.load(c); break;
+      case 'hard': this.hard = HARD[c.n] || HARD[1]; break;
       case 'max': this.maxLoose = c.n; break;
       case 'reset': this.reset(); break;
       case 'plate': { // a boss plate or a cinderling part drops as a body of its own
@@ -1757,8 +1759,7 @@ export class Sim {
   }
 }
 
-// How much more everything hurts than the numbers next to it say.
-const HARD = 1.35;
+
 export const FOE_STATES = ['run', 'leap', 'frozen', 'dizzy', 'dead', 'stuck', 'aim', 'climb'];
 const ID = { x: 0, y: 0, z: 0, w: 1 }, ID4 = [0, 0, 0, 1];
 const cellKey = (x, y, z) => (Math.floor(x / 4) + 512) * 1048576 + (Math.floor(y / 4) + 512) * 1024 + Math.floor(z / 4) + 512;

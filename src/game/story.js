@@ -5,6 +5,7 @@ import { setMood } from '../render/sky.js';
 import { heightAt, LAKE, overLake, SITES } from '../world/height.js';
 import { LATE_AT, NODES } from './spells.js';
 import { MOST } from './foes.js';
+import { HARD } from './hard.js';
 import * as winter from './save.js';
 import { carveCrater } from '../world/height.js';
 
@@ -22,6 +23,10 @@ export class Story {
     this.spots = null;
     addEventListener('pagehide', () => this.keep()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep(); });
   }
+
+  // How hard it is may change at any time, also in the middle of a fight.
+  get hard() { return HARD[this.g.ui?.set.hard ?? 1] || HARD[1]; }
+  tell() { this.g.physics?.send({ t: 'hard', n: HARD.indexOf(this.hard) }); }
 
   later(t, f) { this.wait.push({ t, f }); }
 
@@ -45,7 +50,7 @@ export class Story {
     const air = g.fx.flakes.list.reduce((n, f) => n + f.pay, 0) + (this.owed || 0), p = g.pl;
     this.kept = winter.write({
       world: winter.world(g), out: g.hearths.filter((h) => h.counted).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
-      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, at: [p.x, p.z], yaw: g.camera.yaw,
+      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw,
     });
   }
   // The winter that was left, if there is one.
@@ -71,6 +76,7 @@ export class Story {
     this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.camp = null; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
     g.stats = { thrown: 0, broken: 0, rides: 0, biggest: 0 };
     s.forget(); s.reset(); s.half = 1;
+    this.tell(); this.easiest = left ? Math.min(left.hard ?? 1, HARD.indexOf(this.hard)) : HARD.indexOf(this.hard);
     g.physics.send({ t: 'god', on: mode === 'free' });
     if (mode === 'free') { s.half = 0.5; for (const k of FREE) s.learn(k); s.pick = 0; }
     this.place(-6, 82, 0.05);
@@ -128,14 +134,14 @@ export class Story {
   // Cinderlings out of a fire that still burns, or out of the ruins.
   pour(h, n) {
     const g = this.g, room = MOST - (g.foes?.count || 0);
-    for (let i = 0; i < Math.min(n, room, 6 + this.out * 3 - (g.foes?.count || 0)); i++) this.later(i * 0.22, () => {
+    for (let i = 0; i < Math.round(Math.min(n * this.hard.pack, room, (6 + this.out * 3) * this.hard.pack - (g.foes?.count || 0))); i++) this.later(i * 0.22, () => {
       const p = g.pl, dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) + 0.1, a = Math.atan2(dx, dz) + (Math.random() - 0.5) * (d > 45 ? 0.9 : 1.3), far = d > 45 ? d - 24 - Math.random() * 6 : Math.min(7.5, d * 0.5);
       // Never right on top of the mage.
       const x = h.x + Math.sin(a) * far, z = h.z + Math.cos(a) * far; if (Math.hypot(p.x - x, p.z - z) < 5) return;
       g.physics.send({ t: 'foe', x, z, y: heightAt(g.world.H, x, z) + 0.7, vx: Math.sin(a) * 4, vy: 7.5, vz: Math.cos(a) * 4 });
     });
   }
-  foeDown(e) { if (this.mode === 'title') return; if (this.mode !== 'free' && !this.g.boss?.on) this.g.physics.send({ t: 'heal', n: 2 }); this.g.fx.flakes.drop(e.p, 7, 6); }
+  foeDown(e) { if (this.mode === 'title') return; if (this.mode !== 'free' && !this.g.boss?.on) this.g.physics.send({ t: 'heal', n: this.hard.kill }); this.g.fx.flakes.drop(e.p, 7, 6); }
 
   // ------------------------------------------------------------------------------------------- the stove
 
@@ -182,7 +188,7 @@ export class Story {
     for (let i = 0; i < 40; i++) this.later(Math.random() * 1.4, () => { const a = Math.random() * 6.283, r = 2 + Math.random() * 7; g.parts.burst(p[0] + Math.cos(a) * r, p[1] + Math.random() * 5, p[2] + Math.sin(a) * r, 1 + Math.random(), { n: 5, lumps: 4, glints: 12 }); });
     this.later(1.5, () => g.ui.say('Winter stays', 6, ''));
     this.later(2.2, () => { g.sound.play('victory', { v: 0.95, clear: true }); g.cheer = true; });
-    if (this.mode !== 'free') { const s = Math.round(this.time), k = this.mode === 'boss' ? 'boss' : 'long'; if (!this.best[k] || s < this.best[k]) { this.best[k] = s; save(this.best); this.record = true; } else this.record = false; }
+    if (this.mode !== 'free') { const s = Math.round(this.time), k = (this.mode === 'boss' ? 'boss' : 'long') + ['0', '', '2'][this.easiest]; if (!this.best[k] || s < this.best[k]) { this.best[k] = s; save(this.best); this.record = true; } else this.record = false; }
     this.later(3.4, () => { const q = g.pl, s = this.stage(q, g.mage.yaw + 0.5); g.near = 20; g.mage.face = s.a - 0.5; g.camera.free = { p: s.p, look: [q.x, q.y + 2.15, q.z], fov: 54, speed: 1.6 }; });
     this.later(7.5, () => g.ui.open('end'));
     this.later(12, () => g.sound.score({ title: 1 }));
@@ -224,7 +230,7 @@ export class Story {
     const g = this.g; if (this.mode === 'title') return;
     this.falls++; g.spells.drop();
     // A fall costs something: half of what was gathered towards the next snowflake, and he gets his breath back.
-    if (this.mode === 'long' || this.mode === 'boss') { this.flakes = Math.floor(this.flakes / 2); g.ui.flake(); g.boss?.mend(); }
+    if (this.mode === 'long' || this.mode === 'boss') { this.flakes = Math.floor(this.flakes * this.hard.fall); g.ui.flake(); g.boss?.mend(this.hard.back); }
     this.later(1.1, () => g.ui.fade(1, 0.6));
     this.later(1.9, () => {
       const p = g.pl; let x = p.x, z = p.z;
@@ -256,7 +262,7 @@ export class Story {
     // Now and then a few cinderlings come out of what still burns.
     if (this.mode === 'long' && this.out < 5 && !g.pl.down) {
       this.brood -= dt * (g.stopped ? 0 : 1);
-      if (this.brood <= 0 && (g.foes?.count || 0) < 4 + this.out) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 4 + this.out * 2); this.brood = 25 - this.out * 2.5 + Math.random() * 6; }
+      if (this.brood <= 0 && (g.foes?.count || 0) < (4 + this.out) * this.hard.pack) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 4 + this.out * 2); this.brood = (25 - this.out * 2.5 + Math.random() * 6) * this.hard.gap; }
     }
     if (this.waitTree && g.ui.view === 'play') { this.waitTree = false; this.later(1.2, () => this.wake()); }
     this.light(dt);

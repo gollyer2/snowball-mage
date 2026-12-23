@@ -2,6 +2,7 @@
 import './style.css';
 import { clamp, clamp01 } from '../core/util.js';
 import { LIFE } from '../game/boss.js';
+import { HARD } from '../game/hard.js';
 import { LATE_AT, NODES } from '../game/spells.js';
 import { priceOf } from '../game/story.js';
 import { icon, edged, mouse } from './icons.js';
@@ -23,7 +24,7 @@ const slot = (id, key) => { const n = NODES[id]; return `<div class="slot" data-
 export class Ui {
   constructor(root, game) {
     this.g = game; this.root = root; this.view = 'load'; this.said = 0; this.hintT = 0; this.seen = {}; this.sentAt = {}; this.last = {};
-    this.set = Object.assign({ quality: 'high', all: 0.9, music: 0.55, sens: 1, shake: 1, flash: 1, invert: false }, read());
+    this.set = Object.assign({ quality: 'high', all: 0.9, music: 0.55, sens: 1, shake: 1, flash: 1, invert: false, hard: 1 }, read());
     this.build();
   }
 
@@ -48,9 +49,10 @@ export class Ui {
     this.e = { ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tk'), marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: q('.meter .pts') };
     this.e.hpBar.style.setProperty('--b', 'var(--red)'); this.e.bossBar.style.setProperty('--b', 'var(--ember)');
     this.pages = {};
+    const pickHard = HARD.map((h, i) => `<button data-do="h-${i}">${h.name}</button>`).join('');
     const page = (n, cls, html) => { const p = el('div', `page ${cls}`, html); r.append(p); this.pages[n] = p; return p; };
     page('load', 'load', `<div class="col">${LOGO}<div class="track"><svg viewBox="0 0 520 80"><path d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#2c3b78" stroke-width="7" stroke-linecap="round"/><path class="tr" d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#f4f6ff" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200"/><g class="bl"><circle r="13" fill="#f4f6ff" stroke="#131b3c" stroke-width="3"/><path d="M-6-4l4-3M4 5l4-3M-3 7l3 1" stroke="#8fa4dc" stroke-width="2.6" stroke-linecap="round"/></g></svg></div></div>`);
-    page('title', 'shade', `<div class="col">${LOGO}<p class="sub">You only ever learned one spell. You learned it very, very well.</p><div class="menu">
+    page('title', 'shade', `<div class="col">${LOGO}<p class="sub">You only ever learned one spell. You learned it very, very well.</p><div class="how"><div class="pick3">${pickHard}</div><small></small></div><div class="menu">
       <button data-do="cont" style="display:none">Go on<small></small></button>
       <button data-do="long">The Long Winter<small>Put out five fires, grow your snowflake, face the stove. About ten minutes.</small></button>
       <button data-do="free">Free Snow<small>Every spell unlocked and a whole valley to knock over.</small></button>
@@ -69,6 +71,7 @@ export class Ui {
       <span><kbd>R</kbd></span><span>Put the valley back, in Free Snow.</span>
       <span><kbd>Esc</kbd> <kbd>M</kbd></span><span>Pause. Sound on and off.</span></div><div class="menu"><button data-do="back">Back</button></div></div>`);
     page('settings', 'shade', `<div class="col"><h2>Settings</h2><div class="set">
+      <span>How hard</span><span class="pick3">${pickHard}</span>
       <span>Picture</span><span class="pick3">${['low', 'medium', 'high'].map((k) => `<button data-do="q-${k}">${{ low: 'Fast', medium: 'Fine', high: 'Best' }[k]}</button>`).join('')}</span>
       <label for="s-all">Sound</label><input id="s-all" data-set="all" type="range" min="0" max="1" step=".05">
       <label for="s-music">Music</label><input id="s-music" data-set="music" type="range" min="0" max="1" step=".05">
@@ -163,12 +166,12 @@ export class Ui {
     this.cur.classList.toggle('on', v === 'tree' && g.input.locked);
     if (v === 'tree') { this.showTree(); this.cx = innerWidth * 0.36; this.cy = innerHeight * 0.5; this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; this.seen.tab = true; }
     if (v === 'end') this.ending();
-    if (v === 'title') { const b = g.story.best; this.pages.title.querySelector('.note').textContent = [b.long && `Best winter ${clock(b.long)}`, b.boss && `Best Cinderbelly ${clock(b.boss)}`].filter(Boolean).join('   '); }
-    if (v === 'title') this.left();
+    if (v === 'title') { this.left(); this.mark(); }
     if (v === 'settings' || v === 'help') this.from = was === 'settings' || was === 'help' ? this.from : was;
     if (v === 'settings') this.mark();
     const first = [...(this.pages[v]?.querySelectorAll('.menu button') || [])].find((b) => b.style.display !== 'none'); if (first && this.byKey) this.choose(first, true);
   }
+  note() { const b = this.g.story.best, k = ['0', '', '2'][this.set.hard], n = HARD[this.set.hard].name; return [b['long' + k] && `Best winter as ${n} ${clock(b['long' + k])}`, b['boss' + k] && `Best Cinderbelly as ${n} ${clock(b['boss' + k])}`].filter(Boolean).join('   '); }
   // A winter that was left waits at the top of the title.
   left() {
     const w = (this.winter = this.g.story.saved()), P = this.pages.title, a = P.querySelector('[data-do="cont"]'), b = P.querySelector('[data-do="long"] small');
@@ -183,6 +186,7 @@ export class Ui {
 
   press(what) {
     const g = this.g; g.sound.wake();
+    if (what.startsWith('h-')) { this.set.hard = +what.slice(2); g.sound.play('ui_ok', { v: 0.4, clear: true }); this.mark(); write(this.set); g.story.tell(); if (g.story.mode !== 'title') g.story.easiest = Math.min(g.story.easiest, this.set.hard); return; }
     if (what.startsWith('q-') || what.startsWith('i-')) { const q = what[0] === 'q'; if (q) this.set.quality = what.slice(2); else this.set.invert = what === 'i-1'; g.sound.play('ui_ok', { v: 0.4, clear: true }); this.mark(); write(this.set); this.apply(q); return; }
     g.sound.play(what === 'back' || what === 'title' ? 'ui_back' : 'ui_ok', { v: 0.5, clear: true });
     if (what === 'cont') { if (this.winter) this.start('long', this.winter); return; }
@@ -233,7 +237,7 @@ export class Ui {
   // ---------------------------------------------------------------------------------------------- settings
 
   fill(i) { i.style.setProperty('--f', `${((i.value - i.min) / (i.max - i.min)) * 100}%`); }
-  mark() { for (const b of this.pages.settings.querySelectorAll('.pick3 button')) b.classList.toggle('on', b.dataset.do === 'q-' + this.set.quality || b.dataset.do === 'i-' + +this.set.invert); }
+  mark() { this.pages.title.querySelector('.how small').textContent = HARD[this.set.hard].text; this.pages.title.querySelector('.note').textContent = this.note(); for (const b of this.root.querySelectorAll('.pick3 button')) b.classList.toggle('on', b.dataset.do === `h-${this.set.hard}` || b.dataset.do === 'q-' + this.set.quality || b.dataset.do === 'i-' + +this.set.invert); }
   apply(quality) { const g = this.g, s = this.set; g.sound.vol.all = s.all; g.sound.vol.music = s.music; g.input.sens = s.sens; g.input.invert = s.invert; if (g.camera) g.camera.shake = s.shake; g.flashK = s.flash; if (quality) g.quality(s.quality); }
 
   // ------------------------------------------------------------------------------------------ the snowflake
