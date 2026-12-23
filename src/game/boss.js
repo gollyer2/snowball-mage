@@ -300,7 +300,7 @@ export class Boss {
     const g = this.g, p = g.pl, H = g.world.H;
     for (const w of this.rings) {
       const was = w.r; w.r += w.v * dt; const d = Math.hypot(p.x - w.x, p.z - w.z);
-      if (!w.hit && d > was - 0.4 && d < w.r + 0.6) { w.hit = true; const up = p.y - heightAt(H, p.x, p.z); if (up < 0.55 && p.dash <= 0) g.physics.send({ t: 'hurt', d: w.dmg, dx: p.x - w.x, dz: p.z - w.z, force: 11 }); }
+      if (!w.hit && d > was - 0.4 && d < w.r + 0.6) { w.hit = true; const up = p.y - heightAt(H, p.x, p.z); if (p.ride && up < 11) g.physics.send({ t: 'melt', d: 0.5 }); else if (up < 0.55 && p.dash <= 0) g.physics.send({ t: 'hurt', d: w.dmg, dx: p.x - w.x, dz: p.z - w.z, force: 11 }); }
       const n = Math.min(34, 6 + w.r * 1.1), fade = 1 - w.r / w.far;
       if (dt > 0) for (let i = 0; i < n * 0.5; i++) {
         const a = Math.random() * TAU, x = w.x + Math.cos(a) * w.r, z = w.z + Math.sin(a) * w.r, y = heightAt(H, x, z);

@@ -143,6 +143,15 @@ export class Ui {
   // Something this browser cannot do.
   broken(e) { const gl = !document.createElement('canvas').getContext('webgl2'); this.pages.load.querySelector('.track').outerHTML = `<p class="sub">${gl ? 'This browser has no WebGL 2, which the snow is made of. A current Firefox, Chrome, Edge or Safari has it.' : 'Something went wrong while loading. Reloading the page usually helps.'}</p>`; void e; }
 
+  // The graphics card has dropped the picture. late: it is not coming back by itself.
+  lost(on, late) {
+    let p = this.gone;
+    if (!on) { p?.remove(); this.gone = null; if (this.view === 'play') this.open('pause'); return; }
+    if (!p) { p = this.gone = el('div', 'page load on'); this.root.append(p); }
+    p.innerHTML = late ? '<div class="col"><p class="sub">The graphics card is out of room. Closing other heavy programs helps.</p><div class="menu"><button class="at">Load the page again</button></div></div>' : '<div class="col"><p class="sub">The graphics card dropped the picture. Painting it again.</p></div>';
+    const b = p.querySelector('button'); if (b) b.onclick = () => location.reload();
+  }
+
   open(v) {
     const g = this.g, was = this.view; this.view = v; this.choose(null);
     for (const k in this.pages) this.pages[k].classList.toggle('on', k === v);
@@ -310,6 +319,9 @@ export class Ui {
       q.i.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%)`; const w = `${Math.round(d / 5) * 5} m`; if (w !== q.w) q.s.textContent = q.w = w;
     }
   }
+
+  // The first few times something hot gets onto the ball.
+  climbed() { if (this.view !== 'play' || (this.climbs = (this.climbs || 0) + 1) > 3 || this.climbs === 2) return; this.nudge('Something hot is climbing your ball. Swerve hard to shake it off.'); }
 
   // One thing at a time, each until it has been done.
   teach(dt) {

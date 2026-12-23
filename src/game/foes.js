@@ -7,7 +7,7 @@ import { P, S } from '../render/particles.js';
 import { heightAt } from '../world/height.js';
 
 export const MOST = 14;
-const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', 'Die', 'Dizzy'];
+const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', 'Die', 'Dizzy', 'Idle', 'Run'];
 
 export class Foes {
   constructor(game, gltf) {
@@ -42,7 +42,7 @@ export class Foes {
       }
       let j = -1; for (let q = 0; q < B.length; q += N) if (B[q] === id) { j = q; break; }
       const far = j < 0 || Math.hypot(A[i + 1] - B[j + 1], A[i + 3] - B[j + 3]) > 3, k = far ? 1 : t, o = far ? A : B, s0 = far ? i : j;
-      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, dead = st === 4;
+      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, dead = st === 4, aim = st === 6, climbs = st === 7;
       if (!dead) this.count++;
       f.x = x; f.y = y; f.z = z; f.born += dt;
       f.yaw += angleDelta(f.yaw, A[i + 4]) * (1 - Math.exp(-12 * dt));
@@ -56,11 +56,12 @@ export class Foes {
       // Leans into turns, tumbles when thrown about, sinks away once dead.
       const R = f.a.root, gy = heightAt(H, x, z);
       R.position.set(x, stuck ? y - 0.4 : dead ? y - smooth(0.62, 0.9, age) * 0.7 : Math.max(y, gy - 0.05), z);
-      R.rotation.set(st === 1 ? -0.25 + age * 0.9 : 0, f.yaw, st === 3 ? Math.sin(age * 14) * 0.22 : stuck ? Math.sin(age * 9) * 0.5 : 0);
+      R.rotation.set(st === 1 ? -0.25 + age * 0.9 : aim ? -0.32 * smooth(0, 0.6, age) : climbs ? -0.3 : 0, f.yaw, st === 3 ? Math.sin(age * 14) * 0.22 : stuck ? Math.sin(age * 9) * 0.5 : 0);
       const pop = f.born < 0.3 ? 0.4 + 0.6 * smooth(0, 0.3, f.born) : 1; R.scale.setScalar(dead ? pop * (1 - smooth(0.7, 0.9, age) * 0.6) : pop);
       const L = f.a.u.uLook.value; f.cold = damp(f.cold, st === 2 ? 1 : 0, st === 2 ? 14 : 4, dt); L.x = f.cold;
       if (st === 3 && f.last !== 3) f.hot = 1;
-      f.last = st; f.hot = damp(f.hot, 0, 7, dt); L.z = f.hot; L.y = dead ? -clamp01(age * 1.6) : 0;
+      // Takes a breath and glows before it spits.
+      f.last = st; f.hot = aim ? clamp01(age * 1.5) : damp(f.hot, 0, 7, dt); L.z = f.hot; L.y = dead ? -clamp01(age * 1.6) : 0;
       // Not drawn when nowhere near the picture.
       let out = false; for (let q = 0; q < 5; q++) if (pl[q * 4] * x + pl[q * 4 + 1] * (y + 0.5) + pl[q * 4 + 2] * z + pl[q * 4 + 3] < -1.4) out = true;
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
@@ -72,7 +73,7 @@ export class Foes {
       if (f.hop <= 0 && !dead && d < 70) {
         f.hop = 0.09 + Math.random() * 0.1;
         if (st !== 2) { g.parts.dot(S.spark, x, y + 0.95, z, (Math.random() - 0.5) * 1.2, 1.6 + Math.random(), (Math.random() - 0.5) * 1.2, 0.7, 0.028, 0.01, [9, 3.4, 0.8], { pull: -0.4, drag: 1.2, swirl: 1.5 }); if (Math.random() < 0.35) g.parts.puff(P.dark, x, y + 1, z, 0, 0.9, 0, 0.9, 0.07, 0.34, { a: 0.35, c: [0.2, 0.19, 0.22], pull: -0.5, drag: 1.2 }); }
-        if (st === 0 && y - gy < 0.2) g.snow.press(0, x + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 0.4, 0.13, 0.05, 0.015, f.yaw);
+        if (st === 0 && y - gy < 0.2) g.snow.print(x + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 0.4, 0.13, 0.08, 0.025, f.yaw);
       }
       if (st === 0 && sp > 1 && Math.random() < dt * 2.2) g.sound.play('cinder_hop', { p: [x, y, z], v: 0.28, rate: 1.25, spread: 0.15 });
     }

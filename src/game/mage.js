@@ -171,7 +171,7 @@ export class Mage {
       else if (f.up && h < 0.03) {
         f.up = false;
         const ice = overLake(this.v.x, this.v.z) && gy < LAKE.level, on = pl.y - Math.max(gy, -1.55) > 0.45, k = clamp01(v / 9);
-        if (!ice && !on) { g.snow.press(0, this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.2, 0.062, 0.02, this.yaw); if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
+        if (!ice && !on) { g.snow.print(this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.22, 0.12, 0.04, this.yaw); if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
         g.sound.play(ice ? 'step_ice' : on ? 'step_wood' : 'step_snow', { v: 0.13 + k * 0.17, spread: 0.08, clear: true });
       }
     } else for (const f of this.feet) f.up = true;

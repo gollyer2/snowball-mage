@@ -6,13 +6,17 @@ import { heightAt, SUN, wallAt } from '../world/height.js';
 import { HEAD, LIGHT, mat, SNOW, U } from './glsl.js';
 import { pass, Quad } from './post.js';
 
+// The targets are kept: when the graphics card drops everything, the same pictures are painted into them again.
+const kept = {};
+const keep = (k, make) => kept[k] || (kept[k] = make());
+
 const HASH = /* glsl */ `
 vec3 h3(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
 `;
 
 // Tileable 3D noise: r smooth, g billows, b fine billows, a the two together.
 export function bakeVolume(r, n = 96) {
-  const t = new THREE.WebGL3DRenderTarget(n, n, n, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false });
+  const t = keep('volume', () => new THREE.WebGL3DRenderTarget(n, n, n, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false }));
   const x = t.texture;
   x.wrapS = x.wrapT = x.wrapR = THREE.RepeatWrapping; x.minFilter = x.magFilter = THREE.LinearFilter; x.generateMipmaps = false;
   const q = new Quad(), u = { uZ: { value: 0 } };
@@ -38,7 +42,7 @@ vec2 pano(vec3 rd){ float el=asin(clamp(rd.y,-1.,1.)); return vec2(atan(rd.x,-rd
 
 // Clouds as light, shade, cover and distance, so that every mood of the sky can colour them.
 export async function bakeClouds(r, vol, W = 4096, H = 1024, tick = () => {}) {
-  const t = new THREE.WebGLRenderTarget(W, H, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false });
+  const t = keep('clouds', () => new THREE.WebGLRenderTarget(W, H, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false, generateMipmaps: false }));
   t.texture.wrapS = THREE.RepeatWrapping; t.texture.minFilter = t.texture.magFilter = THREE.LinearFilter;
   const m = pass(/* glsl */ `${HASH} varying vec2 vUv; uniform highp sampler3D uV; uniform vec3 uS;
     const float B=1.05,T=4.2; // kilometres
@@ -101,7 +105,7 @@ export function bakeMountains(r, H) {
   for (let i = 0; i < n; i++) { const a = (i / n) * TAU - Math.PI, x = Math.sin(a) * 189, z = -Math.cos(a) * 189; rim[i * 2] = heightAt(H, x, z); rim[i * 2 + 1] = wallAt(x, z); }
   const tr = new THREE.DataTexture(rim, n, 1, THREE.RGFormat, THREE.FloatType);
   tr.wrapS = THREE.RepeatWrapping; tr.minFilter = tr.magFilter = THREE.NearestFilter; tr.needsUpdate = true;
-  const hT = new THREE.WebGLRenderTarget(MAPN, MAPN, { type: THREE.FloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const hT = keep('peaks', () => new THREE.WebGLRenderTarget(MAPN, MAPN, { type: THREE.FloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
   const q = new Quad();
   const mh = pass(/* glsl */ `varying vec2 vUv; uniform highp sampler2D uR;
     float ha(vec2 p){ p=fract(p*vec2(.1031,.1130)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*1.7+p.y); }
@@ -123,7 +127,7 @@ export function bakeMountains(r, H) {
     }`, { uR: { value: tr } });
   q.draw(r, mh, hT);
   // How much sun and sky each spot sees.
-  const lT = new THREE.WebGLRenderTarget(MAPN, MAPN, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false });
+  const lT = keep('peakLight', () => new THREE.WebGLRenderTarget(MAPN, MAPN, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, depthBuffer: false }));
   const ml = pass(/* glsl */ `varying vec2 vUv; uniform highp sampler2D uH; uniform vec3 uS; const float M=${(SPAN / MAPN).toFixed(5)};
     float at(vec2 px){ vec2 b=floor(px-.5),f=px-.5-b; ivec2 i=ivec2(b); ivec2 mx=ivec2(${MAPN - 1}); float a=texelFetch(uH,clamp(i,ivec2(0),mx),0).r,c=texelFetch(uH,clamp(i+ivec2(1,0),ivec2(0),mx),0).r,d=texelFetch(uH,clamp(i+ivec2(0,1),ivec2(0),mx),0).r,e=texelFetch(uH,clamp(i+ivec2(1,1),ivec2(0),mx),0).r; return mix(mix(a,c,f.x),mix(d,e,f.x),f.y); }
     void main(){ vec2 px=gl_FragCoord.xy; float h=at(px); vec2 s=normalize(uS.xz); float tn=uS.y/length(uS.xz); float sh=1.,d=1.5;
@@ -133,7 +137,7 @@ export function bakeMountains(r, H) {
   q.draw(r, ml, lT);
   // The heights the mesh itself uses, one per corner, each the mean of the ground around it as wide
   // as the mesh is coarse there: a crest finer than the mesh would break into teeth.
-  const vT = new THREE.WebGLRenderTarget(MA + 1, MR + 1, { type: THREE.FloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+  const vT = keep('peakMesh', () => new THREE.WebGLRenderTarget(MA + 1, MR + 1, { type: THREE.FloatType, format: THREE.RedFormat, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }));
   const mv = pass(/* glsl */ `varying vec2 vUv; ${FAR_H}
     void main(){ ivec2 c=ivec2(gl_FragCoord.xy); float a=float(c.x)/${MA}.*6.2831853, k=${(Math.log(R1 / R0) / MR).toFixed(7)}, r=${R0}.*exp(k*float(c.y))+(c.y==0?3.:0.); vec2 o=vec2(sin(a),-cos(a)), t=vec2(cos(a),sin(a));
       float w=smoothstep(190.,250.,r), dr=r*k*1.15*w, da=r*6.2831853/${MA}.*1.6*w, s=0., n=0.;

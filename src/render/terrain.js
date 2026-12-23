@@ -25,6 +25,9 @@ export const SNOW_LIFT = 0.1;
 
 // ------------------------------------------------------------------------------------------ snow map
 
+const FINE = 48, FN = 2048, BOOTS = 900;           // the small map around the mage: metres, points, prints in it
+const PAST = 9000, ring = () => ({ d: new Float32Array(PAST * 8), n: 0 });
+
 export class SnowMap {
   constructor(renderer, size = 4096) {
     this.r = renderer;
@@ -34,7 +37,12 @@ export class SnowMap {
     this.B = new THREE.WebGLRenderTarget(size / 2, size / 2, { ...o, type: THREE.UnsignedByteType, format: THREE.RGBAFormat });
     U.uSnowA.value = this.A.texture; U.uSnowB.value = this.B.texture;
     U.uSnowPx.value.set(1 / size, 2 / size, 1 / MAP);
+    // Boots are too small for the big map. They get a fine one that goes along with the mage.
+    this.F = new THREE.WebGLRenderTarget(FN, FN, { ...o, type: THREE.HalfFloatType, format: THREE.RGFormat });
+    U.uSnowF.value = this.F.texture; U.uSnowFo.value.set(0, 0, 1 / FINE, 0);
+    this.boots = []; this.fresh = []; this.fineAt = [1e9, 1e9]; this.uO = { value: new THREE.Vector4(0, 0, 1 / FINE, 0) };
     this.max = 900;
+    this.past = [ring(), ring()]; // the last stamps of both kinds, to paint them again if the card forgets
     this.qa = []; this.qb = []; this.wipe = [];
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
@@ -43,11 +51,12 @@ export class SnowMap {
     this.a1 = new THREE.InstancedBufferAttribute(new Float32Array(this.max * 4), 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('a0', this.a0); g.setAttribute('a1', this.a1);
     this.geo = g;
-    const vs = /* glsl */ `attribute vec4 a0, a1; varying vec2 vU; varying vec4 vK; varying float vR;
-      void main(){ vU=position.xy; vK=a1; vR=a0.z; float c=cos(a0.w), s=sin(a0.w); vec2 p=position.xy*a0.z*1.3; vU*=1.3; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); gl_Position=vec4((a0.xy+p)/${MAP}.*2.,0.,1.); }`;
+    const uO = { value: new THREE.Vector4(0, 0, 1 / MAP, 0) };
+    const vs = /* glsl */ `uniform vec4 uO; attribute vec4 a0, a1; varying vec2 vU; varying vec4 vK; varying float vR;
+      void main(){ vU=position.xy; vK=a1; vR=a0.z; float c=cos(a0.w), s=sin(a0.w); vec2 p=position.xy*a0.z*1.3; vU*=1.3; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); gl_Position=vec4((a0.xy-uO.xy+p)*uO.z*2.,0.,1.); }`;
     const max = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
     // a0: x, z, radius, turn. a1: kind, depth, ridge, seed.
-    this.mA = mat({ vs, ...max, fs: /* glsl */ `${HEAD}
+    const press = /* glsl */ `${HEAD}
       varying vec2 vU; varying vec4 vK; varying float vR;
       void main(){
         float d=length(vU), dep=0., rim=0.; vec2 w=vU*vR*3.;
@@ -62,9 +71,10 @@ export class SnowMap {
           vec2 q=abs(vU); float s=max(q.x,q.y); dep=smoothstep(1.,.85,s); rim=smoothstep(.95,1.05,s)*smoothstep(1.28,1.08,s)*.7;
         }
         float edge=smoothstep(1.3,1.12,max(abs(vU.x),abs(vU.y))); gl_FragColor=vec4(dep*vK.y,max(rim,0.)*vK.z,0.,0.)*edge;
-      }` });
+      }`;
+    this.mA = mat({ vs, ...max, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, uniforms: { uO: this.uO }, fs: press });
     // Marks: r bare, g frost, b soot, a wet. a1.x picks the channel, a1.y the strength.
-    this.mB = mat({ vs, ...max, fs: /* glsl */ `${HEAD}
+    this.mB = mat({ vs, ...max, uniforms: { uO }, fs: /* glsl */ `${HEAD}
       varying vec2 vU; varying vec4 vK; varying float vR;
       void main(){
         vec2 w=vU*vR; float d=length(vU), a=atan(vU.y,vU.x);
@@ -74,7 +84,7 @@ export class SnowMap {
       }` });
     // Fresh snow: takes prints and marks away again.
     const min = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
-    this.mW = mat({ vs, ...min, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=smoothstep(.8,1.05,d)*2.; gl_FragColor=vec4(s); }` });
+    this.mW = mat({ vs, ...min, uniforms: { uO }, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=smoothstep(.8,1.05,d)*2.; gl_FragColor=vec4(s); }` });
     this.scene = new THREE.Scene();
     this.mesh = new THREE.Mesh(g, this.mA);
     this.mesh.frustumCulled = false;
@@ -87,16 +97,43 @@ export class SnowMap {
     const c = new THREE.Color(), a = this.r.getClearAlpha();
     this.r.getClearColor(c);
     this.r.setClearColor(0, 0);
-    for (const t of [this.A, this.B]) { this.r.setRenderTarget(t); this.r.clear(true, false, false); }
+    for (const t of [this.A, this.B, this.F]) { this.r.setRenderTarget(t); this.r.clear(true, false, false); }
     this.r.setClearColor(c, a);
     this.r.setRenderTarget(null);
     this.qa.length = this.qb.length = this.wipe.length = 0;
+    for (const p of this.past) p.n = 0;
+    this.boots.length = this.fresh.length = 0;
   }
+
+  // The graphics card has lost the map: everything it remembers goes in again.
+  again() {
+    const l = this.past.map((p) => { const out = [], n = Math.min(p.n, PAST); for (let k = p.n - n; k < p.n; k++) { const o = (k % PAST) * 8; if (p.d[o + 2] > 0) out.push(Array.from(p.d.subarray(o, o + 8))); } return out; });
+    const boots = this.boots.concat(this.fresh); this.clear(); this.boots = boots; this.fineAt[0] = 1e9; this.qa.push(...l[0]); this.qb.push(...l[1]);
+    while (this.qa.length || this.qb.length) this.flush();
+  }
+  note(q, k) { const p = this.past[k], n = Math.min(q.length, this.max); for (let i = 0; i < n; i++) p.d.set(q[i], (p.n++ % PAST) * 8); }
+
+  // One boot, one paw: sharp close by, and a shallow dent in the big map that shows the trail from afar.
+  print(x, z, radius, depth, ridge, turn) {
+    if (this.fresh.length < 200) this.fresh.push([x, z, radius, turn, 0, depth, ridge, 0]);
+    this.press(0, x, z, radius * 1.15, depth * 0.45, 0, turn);
+  }
+  // Follows the mage. When it moves on, the prints around the new place go in once more.
+  follow(x, z) {
+    if (Math.hypot(x - this.fineAt[0], z - this.fineAt[1]) > 6) {
+      this.boots.push(...this.fresh.splice(0)); if (this.boots.length > 5000) this.boots.splice(0, this.boots.length - 5000);
+      this.fineAt[0] = x; this.fineAt[1] = z; this.uO.value.x = U.uSnowFo.value.x = x; this.uO.value.y = U.uSnowFo.value.y = z;
+      const r = this.r, c = r.getClearColor(new THREE.Color()).clone(), a = r.getClearAlpha(); r.setClearColor(0, 0); r.setRenderTarget(this.F); r.clear(true, false, false); r.setClearColor(c, a); r.setRenderTarget(null);
+      const l = this.boots.filter((b) => Math.abs(b[0] - x) < FINE / 2 && Math.abs(b[1] - z) < FINE / 2).slice(-BOOTS);
+      this.stamp(l);
+    } else if (this.fresh.length) { const l = this.fresh.splice(0); this.boots.push(...l); this.stamp(l); }
+  }
+  stamp(l) { if (!l.length) return; const auto = this.r.autoClear; this.r.autoClear = false; this.draw(l, this.mF, this.F); this.r.autoClear = auto; this.r.setRenderTarget(null); }
 
   press(kind, x, z, radius, depth, ridge = 0, turn = 0) { if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth, ridge, (x * 7.13 + z * 3.7) % 1]); }
   // solid: how much of the radius is fully covered, the rest fades out
   mark(ch, x, z, radius, k = 1, solid = 0.55) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, ch, k, clamp(solid, 0, 0.95), (x * 1.13 + z * 0.7) % 1]); }
-  refill(x, z, radius) { this.wipe.push([x, z, radius, 0, 0, 0, 0, 0]); }
+  refill(x, z, radius) { this.boots = this.boots.filter((b) => Math.hypot(b[0] - x, b[1] - z) > radius * 0.9); this.fineAt[0] = 1e9; this.wipe.push([x, z, radius, 0, 0, 0, 0, 0]); }
 
   draw(q, m, target) {
     if (!q.length) return;
@@ -110,11 +147,13 @@ export class SnowMap {
   }
 
   // One stamp of each kind, off the edge of the map: the first real footprint should not have to wait for its program.
-  warm() { this.press(0, 999, 999, 0.1, 0); this.mark(0, 999, 999, 0.1, 0); this.refill(999, 999, 0.1); this.flush(); }
+  warm() { this.print(999, 999, 0.1, 0, 0, 0); this.follow(1e4, 1e4); this.fresh.push([999, 999, 0.1, 0, 0, 0, 0, 0]); this.stamp(this.fresh.splice(0)); this.boots.length = 0; this.press(0, 999, 999, 0.1, 0); this.mark(0, 999, 999, 0.1, 0); this.refill(999, 999, 0.1); this.flush(); }
 
   flush() {
     const auto = this.r.autoClear;
     this.r.autoClear = false;
+    this.note(this.qa, 0); this.note(this.qb, 1);
+    for (const w of this.wipe) for (const p of this.past) for (let o = 0; o < p.d.length; o += 8) if (Math.hypot(p.d[o] - w[0], p.d[o + 1] - w[1]) < w[2] * 0.9) p.d[o + 2] = 0;
     if (this.wipe.length) { const w = this.wipe.slice(); this.draw(this.wipe, this.mW, this.A); this.wipe = w; this.draw(this.wipe, this.mW, this.B); this.wipe = []; }
     this.draw(this.qa, this.mA, this.A);
     this.draw(this.qb, this.mB, this.B);
@@ -165,6 +204,8 @@ export class Terrain {
       }`;
     const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GROUND}
       uniform highp sampler2DArray uTileN, uTileC; uniform sampler2D uPaint; varying vec3 vP; varying vec2 vG;
+      uniform sampler2D uSnowF; uniform vec4 uSnowFo;
+      float fin(vec2 uv){ vec2 a=texture2D(uSnowF,uv).rg; return a.g-a.r; }
       float hgt(vec2 uv){ vec2 a=texture2D(uSnowA,uv).rg; return max(-a.r,-.13)+a.g; }
       vec2 tn(vec2 uv,float l){ return texture(uTileN,vec3(uv,l)).rg*2.-1.; }
       void main(){
@@ -173,6 +214,10 @@ export class Terrain {
         float px=max(uSnowPx.x,D*.00035), md=2.*px/uSnowPx.z;
         float hl=hgt(uv-vec2(px,0.)), hr=hgt(uv+vec2(px,0.)), hd=hgt(uv-vec2(0.,px)), hu=hgt(uv+vec2(0.,px)), hc=hgt(uv);
         vec2 gs=vec2(hr-hl,hu-hd)/md;
+        // Boot prints from the fine map, with the shade the low sun leaves in them.
+        float fd=0., fs=1.; vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5; float fw=smoothstep(.49,.40,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(26.,17.,D);
+        if(fw>0.){ float e=max(1./2048.,D*.00055*uSnowFo.z), t=2.*e/uSnowFo.z; fd=fin(fu); gs+=vec2(fin(fu+vec2(e,0.))-fin(fu-vec2(e,0.)),fin(fu+vec2(0.,e))-fin(fu-vec2(0.,e)))/t*fw*.8;
+          vec2 sd=normalize(uSun.xz); float tn=uSun.y/length(uSun.xz); for(int i=1;i<4;i++){ float m=.045*float(i); fs=min(fs,1.-smoothstep(.0,.03,fin(fu+sd*m*uSnowFo.z)-fd-m*tn)); } fs=mix(1.,fs,fw); fd=max(-fd,0.)*fw; }
         float bare=max(melted(xz),mk.r);
         // the edge of the melt is a soft step down
         float n1=nz(xz*.35), n2=nz(xz*1.7+3.);
@@ -184,8 +229,8 @@ export class Terrain {
         vec2 rip=wd*(r2-r1)*.85*(1.-pt.r);
         vec2 dt=tn(xz*.36,${lay('snow')})*.20*smoothstep(60.,8.,D)+tn(xz*.083+.3,${lay('snow')})*.26;
         vec3 Ns=normalize(vec3(-(vG+gs*1.15-rip)-dt*(1.-sat(abs(hc)*2.))+0.,1.).xzy);
-        float sh=sunAt(vP,normalize(vec3(-vG.x,1.,-vG.y)));
-        float ao=pt.b*(1.-sat(-hc*3.2)*.45);
+        float sh=sunAt(vP,normalize(vec3(-vG.x,1.,-vG.y)))*fs;
+        float ao=pt.b*(1.-sat(-hc*3.2)*.45)*(1.-sat(fd*7.)*.42);
         // snow
         vec3 alb=mix(vec3(.80,.85,.94),vec3(.90,.92,.97),n1*.5+.5); alb*=1.-pt.r*.16; alb=mix(alb,alb*vec3(.80,.74,.70),pt.r*(.35+.4*n2)*.7);
         alb=mix(alb,vec3(.58,.80,.93),mk.g*.75); alb*=mix(vec3(1.),vec3(.12,.11,.13),sat(mk.b*1.05)*.93); alb=mix(alb,alb*vec3(.62,.70,.82),mk.a*.6);

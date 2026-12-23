@@ -417,6 +417,7 @@ export class Sim {
     if (o.hurt) {
       const p = this.pl, d = Math.hypot(p.x - x, p.y + 0.8 - y, p.z - z);
       if (d < R) this.hurt(o.hurt * (1 - (d / R) * 0.6), p.x - x, p.z - z, o.force || 9);
+      for (const b of this.balls) { const q = Math.hypot(b.x - x, b.y - y, b.z - z) - b.r; if (q < R) this.melt(b, 0.5 * (1 - Math.max(0, q) / R), [x, y, z]); }
     }
     if (this.boss && o.boss !== 0) this.bossBlast(x, y, z, R, power, o.kind || 0);
     if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24);
@@ -594,6 +595,12 @@ export class Sim {
   // A small ball meets something. Returns true when that is the end of it.
   strike(s, tag, sp, n) {
     const d = [s.vx / sp, s.vy / sp, s.vz / sp], p = [s.x, s.y, s.z], pow = s.dmg * (0.7 + s.r * 2.2);
+    if (s.coal) { // spat by a cinderling: melts snow and stings, but breaks nothing
+      if (tag === T_PLAYER) this.hurt(7, s.vx, s.vz, 5);
+      const b = tag >= T_BALL && tag < T_FOE ? this.balls.find((q) => q.id === tag - T_BALL) : null;
+      if (b) this.melt(b, 0.26, p); else this.ev.push({ e: 'melt', p, r: 0.4 });
+      return true;
+    }
     if (tag === T_PLAYER) { this.hurt(s.hurt || 12, s.vx, s.vz, 7); this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: -3 }); if (s.kind === KIND.ember) this.explode(s, 2.2, 1.2); return true; }
     if (tag >= T_BOSS && tag < T_PLAYER) this.ev.push({ e: 'bossHit', part: tag - T_BOSS, p, d: pow * 7, k: s.kind, r: s.r });
     if (tag >= T_FOE && tag < T_GROUND) {
@@ -888,7 +895,7 @@ export class Sim {
         if ((b.bossT || 0) < this.time) { b.bossT = this.time + 0.5; this.ev.push({ e: 'bossHit', part: t - T_BOSS, p: [b.x + dx * b.r, b.y, b.z + dz * b.r], d: clamp(b.r * sp * 1.9 * b.dmg, 6, 130), k: b.kind, r: b.r }); b.touched = true; if (b.kind === 0) { this.burst(b, sp); return; } }
         continue;
       }
-      if (t >= T_FOE && t < T_GROUND) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead') { if (b.r > 0.7) this.stickFoe(f, b); else this.hurtFoe(f, 60 * b.r, dx, dz); } continue; }
+      if (t >= T_FOE && t < T_GROUND) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead' && f.state !== 'climb') { if (this.pl.ride === b && f.state === 'leap') this.climb(f, b); else if (b.r > 0.7) this.stickFoe(f, b); else this.hurtFoe(f, 60 * b.r, dx, dz); } continue; }
       if (t >= T_BALL) continue;
       const i = t, st = this.st[i];
       if (st === ST.HELD || st === ST.CHUNK || st === ST.ICE) {
@@ -928,6 +935,19 @@ export class Sim {
     this.st[i] = ST.STUCK; this.owner[i] = b; this.sent[i] = 1;
     b.stuck.push(i);
     this.ev.push({ e: 'stick', p: [b.x + (dx / l) * d, b.y + (dy / l) * d, b.z + (dz / l) * d], m: this.w.mat[i] });
+  }
+
+  // Heat takes snow off a ball, and the last of it falls apart.
+  melt(b, dr, p) {
+    if (b.dead || b.kind === KIND.moon) return;
+    if (b.kind === KIND.ice) dr *= 0.5;
+    const r = b.r - dr;
+    if (r < 0.62) { this.burst(b, 1.5); return; }
+    const k = r / b.r, t = b.body.translation(this.q3), low = t.y - b.r < floorAt(this.H, t.x, t.z) + 0.15;
+    b.r = r; b.col.setRadius(r);
+    if (low) b.body.setTranslation({ x: t.x, y: t.y - dr, z: t.z }, true);
+    for (const i of b.stuck) for (let j = 0; j < 3; j++) this.loc[i * 7 + j] *= k;
+    if (p) this.ev.push({ e: 'melt', p, r: clamp(dr * 4, 0.3, 1.6) });
   }
 
   detonate(b) {
@@ -1098,10 +1118,12 @@ export class Sim {
     let k0 = this.histN - 1;
     while (k0 > first && this.time - at(k0).t < sec) k0--;
     const target = at(k0).t;
-    for (const b of this.balls.slice()) { for (const i of b.stuck) this.owner[i] = null; const s = b.stuck; b.stuck = []; this.burst(b, 0); for (const i of s) this.st[i] = ST.GHOST; }
     const live = new Set();
+    for (const b of this.balls.slice()) { for (const i of b.stuck) this.owner[i] = null; const s = b.stuck; b.stuck = []; this.burst(b, 0); for (const i of s) { this.st[i] = ST.GHOST; live.add(i); } }
     for (const i of this.loose.slice()) { this.leave(i); this.st[i] = ST.GHOST; live.add(i); }
     for (const c of this.chunks) if (!c.dead) { const ids = c.ids; c.ids = []; this.killChunk(c); for (const i of ids) { this.owner[i] = null; this.col[i] = null; this.st[i] = ST.GHOST; live.add(i); } }
+    // What was already sinking into the snow has no body any more: it comes along too.
+    for (const s of this.sinking) { this.st[s.i] = ST.GHOST; live.add(s.i); }
     this.chunks = []; this.sinking = []; this.chain = []; this.spread = [];
     for (const [i] of this.fires) { this.heat[i] = 0; this.lookDirty[i] = 1; }
     this.fires.clear();
@@ -1250,7 +1272,7 @@ export class Sim {
     if (p.inv > 0 || p.down || p.god) return;
     p.hp -= d; p.inv = 0.75;
     const l = Math.hypot(dx, dz) + 0.01;
-    if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2) { p.ride = b; } }
+    if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2 && this.time - (p.shook ?? -9) > 4) { p.ride = b; p.shook = this.time; } else { p.shook = -9; this.ev.push({ e: 'dismount' }); } }
     if (!p.ride) { p.vx = (dx / l) * force; p.vz = (dz / l) * force; p.lift = 4 + force * 0.25; }
     this.ev.push({ e: 'hurt', d, hp: p.hp, p: [p.x, p.y, p.z] });
     if (p.hp <= 0) { p.hp = 0; p.down = true; p.ride = null; this.ev.push({ e: 'down' }); }
@@ -1262,7 +1284,7 @@ export class Sim {
     const { R } = this, y = o.y ?? floorAt(this.H, x, z) + 0.55;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y, z).setLinvel(o.vx || 0, o.vy || 0, o.vz || 0).lockRotations().setLinearDamping(0.2));
     const col = this.world.createCollider(R.ColliderDesc.ball(0.44).setDensity(2).setFriction(0.2).setCollisionGroups(grp(B.foe, ALL & ~B.small & ~B.player)), body);
-    const f = { id: this.nextId++, body, col, x, y, z, hp: 34, state: o.vy ? 'leap' : 'run', t: 0, yaw: 0, speed: 4.6 + this.r() * 1.8, cd: 1, wob: this.r() * TAU, tilt: 0 };
+    const f = { id: this.nextId++, on: null, body, col, x, y, z, hp: 34, state: o.vy ? 'leap' : 'run', t: 0, yaw: 0, speed: 4.6 + this.r() * 1.8, cd: 1, wob: this.r() * TAU, tilt: 0 };
     this.tags.set(col.handle, T_FOE + f.id);
     this.foes.push(f);
     this.ev.push({ e: 'foe', p: [x, y, z] });
@@ -1278,17 +1300,37 @@ export class Sim {
       if (f.state === 'stuck') {
         const b = f.on;
         if (b.dead || f.t > 5) { this.killFoe(f); continue; }
+        this.melt(b, 0.05 * DT); if (b.dead) continue; // still hot in there
         const q = b.body.rotation(this.q4), a = quatRot([q.x, q.y, q.z, q.w], f.lx, f.ly, f.lz), l = Math.hypot(f.lx, f.ly, f.lz) || 1, s = (b.r + 0.12) / l;
         f.x = b.x + a[0] * s; f.y = b.y + a[1] * s; f.z = b.z + a[2] * s; f.yaw += 0.1;
         continue;
       }
+      if (f.state === 'climb') { this.stepClimb(f); continue; }
       const b = f.body, t = b.translation(this.q3), v = b.linvel(this.v3);
       f.x = t.x; f.y = t.y - 0.44; f.z = t.z;
       if (f.y < -25) { this.killFoe(f); continue; }
       const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) + 0.01, near = d < 60 && !p.down;
       if (f.state === 'frozen') { b.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true); if (f.t > f.until) { f.state = 'run'; f.t = 0; } continue; }
       if (f.state === 'dizzy') { if (f.t > 0.9) { f.state = 'run'; f.t = 0; } continue; }
-      const low = f.y < floorAt(this.H, f.x, f.z) + 0.25 || Math.abs(v.y) < 0.2;
+      const low = f.y < floorAt(this.H, f.x, f.z) + 0.25 || Math.abs(v.y) < 0.2, rb = p.ride && !p.ride.dead ? p.ride : null;
+      if (rb) {
+        // In the air they hold on to the ball; on foot they reach it from behind, or while it is slow.
+        const ex = f.x - rb.x, ey = f.y + 0.44 - rb.y, ez = f.z - rb.z, e = Math.hypot(ex, ey, ez), rs = Math.hypot(rb.vx, rb.vz), ahead = (ex * rb.vx + ez * rb.vz) / (e * (rs + 0.01));
+        if (e < rb.r + 0.95 && (f.state === 'leap' || rs < 5 || ahead < 0)) { this.climb(f, rb); continue; }
+        f.spit = (f.spit ?? 1 + this.r() * 2) - DT;
+        if (f.state === 'run' && low && f.spit <= 0 && e > rb.r + 5 && e < 27 && this.foes.reduce((n, o) => n + (o.state === 'aim'), 0) < 2) { f.state = 'aim'; f.t = 0; this.ev.push({ e: 'foeAim', p: [f.x, f.y, f.z] }); }
+      }
+      if (f.state === 'aim') {
+        b.setLinvel({ x: v.x * 0.8, y: v.y, z: v.z * 0.8 }, true); f.yaw = Math.atan2(dx, dz); f.sp = 0;
+        if (f.t < 0.75) continue;
+        f.state = 'run'; f.t = 0; f.spit = 3.2 + this.r() * 2.4;
+        if (rb) {
+          const T = clamp(d / 19, 0.45, 1.3), G = 9, ax = rb.x + rb.vx * T * 0.85, az = rb.z + rb.vz * T * 0.85, x = f.x + (dx / d) * 0.7, z = f.z + (dz / d) * 0.7, y = f.y + 0.7;
+          this.shot({ kind: KIND.ember, r: 0.24, coal: 1, own: 2, life: 3, g: G, x, y, z, vx: (ax - x) / T, vy: (rb.y + rb.r * 0.4 - y) / T + G * T * 0.5, vz: (az - z) / T });
+          this.ev.push({ e: 'foeSpit', p: [x, y, z] });
+        }
+        continue;
+      }
       if (f.state === 'leap') {
         if (f.t > 0.35 && low) { f.state = 'run'; f.t = 0; f.cd = 0.9 + this.r(); }
       } else if (near && low) {
@@ -1296,7 +1338,10 @@ export class Sim {
         const sp = f.speed * (d > 25 ? 1.35 : 1);
         b.setLinvel({ x: lerp(v.x, ux * sp, 0.12), y: v.y, z: lerp(v.z, uz * sp, 0.12) }, true);
         if (Math.hypot(v.x, v.z) < 1 && f.t > 0.8) { b.setLinvel({ x: ux * 4, y: 6.5, z: uz * 4 }, true); f.t = 0; f.state = 'leap'; }
-        if (d < 5.2 && f.cd <= 0) { f.state = 'leap'; f.t = 0; f.cd = 1.6; b.setLinvel({ x: (dx / d) * 8, y: 5.6, z: (dz / d) * 8 }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] }); }
+        if (rb && d < rb.r + 6.5 && d > rb.r + 1 && f.cd <= 0) { // at the ball, to where it is going to be
+          const T = 0.62, ax = rb.x + rb.vx * T - f.x, az = rb.z + rb.vz * T - f.z, k = Math.min(1, 15 / (Math.hypot(ax, az) / T + 0.01));
+          f.state = 'leap'; f.t = 0; f.cd = 1.8; b.setLinvel({ x: (ax / T) * k, y: clamp((rb.y + rb.r * 0.5 - f.y) / T + 6.5 * T, 5, 11), z: (az / T) * k }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] });
+        } else if (d < 5.2 && f.cd <= 0) { f.state = 'leap'; f.t = 0; f.cd = 1.6; b.setLinvel({ x: (dx / d) * 8, y: 5.6, z: (dz / d) * 8 }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] }); }
       } else if (!near) b.setLinvel({ x: v.x * 0.92, y: v.y, z: v.z * 0.92 }, true);
       for (const o of this.foes) if (o !== f && o.state !== 'stuck') { const ex = f.x - o.x, ez = f.z - o.z, e = Math.hypot(ex, ez); if (e < 1.1 && e > 0.01) b.applyImpulse({ x: (ex / e) * 0.06, y: 0, z: (ez / e) * 0.06 }, true); }
       if (d < 0.95 && Math.abs(p.y - f.y) < 1.5) { this.hurt(9, dx, dz, 7); if (f.state === 'leap' || p.dash > 0) { f.state = 'dizzy'; f.t = 0; b.setLinvel({ x: (-dx / d) * 5, y: 4, z: (-dz / d) * 5 }, true); } }
@@ -1307,6 +1352,7 @@ export class Sim {
 
   hurtFoe(f, d, dx, dz, cold) {
     if (f.state === 'dead') return;
+    if (f.state === 'climb') this.letLoose(f);
     if (f.state === 'stuck') { if (d > 8) this.killFoe(f); return; } // rolled up in a ball: no body of its own to push about
     if (f.state === 'frozen' && d > 8) { this.ev.push({ e: 'shatter', p: [f.x, f.y + 0.4, f.z], q: ID4, h: [0.4, 0.4, 0.4], m: MAT.iron, v: 5, i: -1 }); this.killFoe(f, true); return; }
     f.hp -= d;
@@ -1317,7 +1363,44 @@ export class Sim {
     this.ev.push({ e: 'foeHit', p: [f.x, f.y + 0.5, f.z] });
   }
 
-  freezeFoe(f, sec) { if (f.state === 'dead' || f.state === 'stuck') return; f.state = 'frozen'; f.t = 0; f.until = sec; }
+  // Up the side of the ball the mage is riding. It melts under those feet; at the top they bite.
+  climb(f, b) {
+    if (f.state === 'climb' || f.state === 'dead' || !f.body) return;
+    const x = f.x - b.x, y = f.y + 0.44 - b.y, z = f.z - b.z, l = Math.hypot(x, y, z) + 1e-3;
+    f.state = 'climb'; f.t = 0; f.on = b; f.up = Math.acos(clamp(y / l, -1, 1)); f.az = Math.atan2(x, z); f.grip = 1; f.bite = 0.45; f.puff = 0;
+    f.col.setSensor(true); f.body.setGravityScale(0, true);
+    this.ev.push({ e: 'foeClimb', p: [f.x, f.y, f.z] });
+  }
+
+  letLoose(f, out = 5) {
+    if (f.state !== 'climb') return;
+    f.col.setSensor(false); f.body.setGravityScale(1, true);
+    const b = f.on, s = Math.sin(f.az), c = Math.cos(f.az);
+    f.body.setLinvel({ x: b.vx * 0.4 + s * out, y: 4, z: b.vz * 0.4 + c * out }, true);
+    f.state = 'dizzy'; f.t = 0; f.cd = 1.6; f.on = null;
+  }
+
+  stepClimb(f) {
+    const b = f.on, p = this.pl;
+    if (b.dead || p.ride !== b) { this.letLoose(f, 3); return; }
+    // A hard swerve shakes them off.
+    const a = Math.hypot(b.vx - (f.bx ?? b.vx), b.vz - (f.bz ?? b.vz)) / DT; f.bx = b.vx; f.bz = b.vz;
+    f.grip -= (a > 11 ? 1.5 : -0.12) * DT; f.grip = Math.min(1, f.grip);
+    if (f.grip <= 0) { this.letLoose(f, 7); this.ev.push({ e: 'foeHit', p: [f.x, f.y, f.z] }); return; }
+    const top = Math.min(0.9, 0.95 / b.r);
+    f.up = Math.max(top, f.up - (1.5 / b.r) * DT);
+    // Round to where the others are not.
+    for (const o of this.foes) if (o !== f && o.state === 'climb' && o.on === b) { const q = Math.atan2(Math.sin(f.az - o.az), Math.cos(f.az - o.az)); if (Math.abs(q) < 0.9) f.az += (q >= 0 ? 1 : -1) * 0.9 * DT; }
+    const l = b.r + 0.36, s = Math.sin(f.up) * l, x = b.x + Math.sin(f.az) * s, y = b.y + Math.cos(f.up) * l, z = b.z + Math.cos(f.az) * s;
+    f.x = x; f.y = y - 0.44; f.z = z; f.yaw = f.az + Math.PI; f.sp = 3;
+    f.body.setTranslation({ x, y, z }, true); f.body.setLinvel({ x: b.vx, y: 0, z: b.vz }, true);
+    f.puff -= DT; const puff = f.puff <= 0; if (puff) f.puff = 0.22;
+    this.melt(b, 0.14 * DT, puff ? [x, y - 0.3, z] : null);
+    if (b.dead) return;
+    if (f.up <= top + 0.02) { f.bite -= DT; if (f.bite <= 0) { f.bite = 1.25; this.ev.push({ e: 'foeLeap', p: [x, y, z] }); this.hurt(9, p.x - x, p.z - z, 8); } }
+  }
+
+  freezeFoe(f, sec) { if (f.state === 'climb') this.letLoose(f, 2); if (f.state === 'dead' || f.state === 'stuck') return; f.state = 'frozen'; f.t = 0; f.until = sec; }
 
   stickFoe(f, b) {
     if (f.state === 'dead' || f.state === 'stuck') return;
@@ -1376,6 +1459,18 @@ export class Sim {
       }
       const p = this.pl, dx = p.x - x, dy = p.y + 0.8 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz);
       if (d < r + 0.55 && sp > 5) this.hurt(16, dx, dz, 13);
+      // Iron at that speed goes into a ball and takes a third of it along.
+      if (sp > 7) for (const b of this.balls) {
+        if (b.dead || (b.smash || 0) > this.time) continue;
+        const ex = b.x - x, ey = b.y - y, ez = b.z - z, e = Math.hypot(ex, ey, ez) + 0.01;
+        if (e > r + b.r + 0.1) continue;
+        b.smash = this.time + 0.9;
+        const at = [x + (ex / e) * r, y + (ey / e) * r, z + (ez / e) * r], hw = Math.hypot(ex, ez) + 0.1;
+        b.body.setLinvel({ x: (ex / hw) * 11, y: 4, z: (ez / hw) * 11 }, true);
+        this.ev.push({ e: 'plow', p: at, r: b.r, v: 14, n: 6 });
+        if (this.pl.ride === b) this.hurt(12, ex, ez, 11);
+        if (b.r < 1.25) this.burst(b, 9); else this.melt(b, b.r * 0.34, at);
+      }
     }
     q.old = q.p;
   }
@@ -1408,6 +1503,7 @@ export class Sim {
       case 'up': Object.assign(p.up, c.up); break;
       case 'god': p.god = c.on; break;
       case 'hurt': this.hurt(c.d, c.dx, c.dz, c.force); break;
+      case 'melt': if (p.ride) this.melt(p.ride, c.d, [p.ride.x, p.ride.y - p.ride.r * 0.8, p.ride.z]); break; // a ring of fire runs under the ball
       case 'heal': p.hp = Math.min(100, p.hp + c.n); break;
       case 'revive': p.hp = 100; p.down = false; p.inv = 2; if (c.x !== undefined) { p.x = c.x; p.z = c.z; p.y = floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; } break;
       case 'put': p.x = c.x; p.z = c.z; p.y = c.y ?? floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; p.ride = null; break;
@@ -1609,6 +1705,6 @@ export class Sim {
   }
 }
 
-export const FOE_STATES = ['run', 'leap', 'frozen', 'dizzy', 'dead', 'stuck'];
+export const FOE_STATES = ['run', 'leap', 'frozen', 'dizzy', 'dead', 'stuck', 'aim', 'climb'];
 const ID = { x: 0, y: 0, z: 0, w: 1 }, ID4 = [0, 0, 0, 1];
 const cellKey = (x, y, z) => (Math.floor(x / 4) + 512) * 1048576 + (Math.floor(y / 4) + 512) * 1024 + Math.floor(z / 4) + 512;

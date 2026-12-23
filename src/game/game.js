@@ -53,7 +53,7 @@ export class Game {
     step(0.3); performance.mark('files');
     let trees = new Map();
     try { trees = await loadGeometries('models/trees.glb'); } catch { console.warn('no trees yet'); }
-    U.uTileN.value = tiles.N; U.uTileC.value = tiles.C;
+    this.tiles = tiles; U.uTileN.value = tiles.N; U.uTileC.value = tiles.C;
     if (tiles.missing.length) console.warn('tiles missing:', tiles.missing.join(' '));
     const w = (this.world = buildWorld());
     this.snow = new SnowMap(e.r, q.snow);
@@ -85,7 +85,7 @@ export class Game {
     await ready;
     performance.mark('physics');
     this.physics.onState = (m) => this.state(m);
-    this.bind();
+    this.bind(); this.guard();
     this.ui?.apply();
     this.last = performance.now(); this.frame(this.last); e.warm();
     step(1); performance.mark('warm');
@@ -115,6 +115,35 @@ export class Game {
     };
     on.keyup = (k) => { if (k === 'KeyQ') s.rightUp(); };
     on.unlock = () => this.ui?.unlocked();
+  }
+
+  // ------------------------------------------------------------------------------- losing the picture
+
+  // A busy graphics card can throw away everything a page has drawn. The world itself lives on in the
+  // simulation, so the game waits, paints it all again and goes on from the same moment.
+  guard() {
+    const c = this.canvas;
+    c.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault(); this.dark = true; this.losses = (this.losses || 0) + 1; this.input.release(); this.ui?.lost(true);
+      clearTimeout(this.darkT); this.darkT = setTimeout(() => { if (this.dark) this.ui?.lost(true, true); }, 7000);
+    });
+    // three.js listens first and has its own house in order by now.
+    c.addEventListener('webglcontextrestored', () => { this.repaint().catch((e) => { console.error(e); this.ui?.lost(true, true); }); });
+  }
+
+  async repaint() {
+    const e = this.engine, r = e.r, tick = () => new Promise((ok) => setTimeout(ok, 0));
+    // Twice means there is too little room for this quality.
+    if (this.losses > 1 && e.level !== 'low') { e.level = e.level === 'high' ? 'medium' : 'low'; if (this.ui) this.ui.set.quality = e.level; }
+    r.autoClear = true; e.setQuality(e.level);
+    this.physics.send({ t: 'max', n: e.q.loose }); this.parts.quality = this.parts.dens = e.q.soft;
+    await this.tiles.again();
+    bakeVolume(r); await bakeClouds(r, this.vol, 4096, 1024, tick); bakeMountains(r, this.H0 || this.world.H);
+    this.terrain.touched(); this.snow.again();
+    await e.prepare(); e.warm();
+    if (r.getContext().isContextLost()) return;
+    clearTimeout(this.darkT); this.dark = false; this.last = performance.now(); e.avg = 0; e.slow = 0;
+    this.ui?.lost(false);
   }
 
   // Another picture quality, while everything goes on.
@@ -158,6 +187,7 @@ export class Game {
   // ------------------------------------------------------------------------------------------ one frame
 
   frame(t) {
+    if (this.dark) { this.last = t; this.sound.update(0.016, this.engine.cam); return; }
     const ms = t - this.last; this.last = t;
     const dt = (this.dt = clamp(ms / 1000, 0, 0.05));
     this.time += dt;
@@ -221,7 +251,7 @@ export class Game {
     this.terrain.follow(cp.x, cp.z);
     e.aimShadows(cp.x, pl.y, cp.z, this.near || 52);
     this.blocks.cull(cp, e.planes, e.c0.box, e.c1.box, e.q.lod);
-    this.snow.flush();
+    this.snow.follow(cp.x, cp.z); this.snow.flush();
     e.render(this.parts.soft.live || this.fx.booms.length > 0);
     const less = e.pace(ms, document.hidden);
     if (less) { this.quality(less); e.auto = 0.8; if (this.ui) this.ui.set.quality = less; }

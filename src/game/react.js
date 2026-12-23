@@ -331,6 +331,14 @@ export class React {
 
   foe(e) { const [x, y, z] = e.p; this.fx.boom([x, y + 0.3, z], 1.2, 0, 0.7); this.p.sparks(x, y, z, 14, [10, 4, 1], { speed: 6 }); this.s.play('cinder_hop', { p: e.p, v: 0.7 }); this.snow.mark(2, x, z, 1.2, 0.8); }
   foeLeap(e) { this.s.play('cinder_hop', { p: e.p, v: 0.7, rate: 1.15 }); }
+  foeClimb(e) { this.s.play('cinder_hop', { p: e.p, v: 0.9, rate: 0.8 }); this.g.ui?.climbed(); }
+  foeAim(e) { this.s.play('cinder_hop', { p: e.p, v: 0.55, rate: 0.62 }); }
+  foeSpit(e) { this.s.play('boss_spit', { p: e.p, v: 0.4, rate: 1.7 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 8, [10, 4, 1], { speed: 5 }); }
+  melt(e) {
+    const [x, y, z] = e.p;
+    for (let i = 0; i < 1 + e.r * 2; i++) this.p.puff(P.steam, x, y, z, (Math.random() - 0.5) * 1.6, 1.2 + Math.random() * 1.6, (Math.random() - 0.5) * 1.6, 0.8 + Math.random() * 0.6, 0.15, 0.4 + e.r * 0.55, { a: 0.3, pull: -0.9 });
+    if (e.r > 0.35) this.p.sparks(x, y, z, 6, [9, 4, 1.2], { speed: 4 }); this.s.play('steam', { p: e.p, v: 0.2 + e.r * 0.2, gap: 0.16 });
+  }
   foeHit(e) { this.s.play('metal', { p: e.p, v: 0.7, rate: 1.3 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 9, [9, 4, 1.2], { speed: 7 }); }
   foeStuck(e) { this.s.play('cinder_die', { p: e.p, v: 0.7, rate: 1.2 }); this.steam({ p: e.p, r: 0.6 }); }
   foeDead(e) {

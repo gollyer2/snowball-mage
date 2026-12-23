@@ -15,7 +15,7 @@ export function noiseTexture(n = 256) {
 
 // The painted tiles as two texture arrays. A tile that is missing is replaced by a plain one, so
 // the game always starts.
-export async function tileArrays(renderer, size, onStep) {
+async function readTiles(size, onStep) {
   const n = TILES.length, N = new Uint8Array(size * size * 4 * n), C = new Uint8Array(size * size * 4 * n);
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   const g = cv.getContext('2d', { willReadFrequently: true });
@@ -30,15 +30,24 @@ export async function tileArrays(renderer, size, onStep) {
       if (!j) for (let i = 1; i < size * size * 4; i += 4) N[o + i] = 255 - N[o + i];
     } else for (let i = 0; i < size * size; i++) { out[o + i * 4] = 128; out[o + i * 4 + 1] = 128; out[o + i * 4 + 2] = j ? 200 : 255; out[o + i * 4 + 3] = 255; }
   }
-  const mk = (d) => {
-    const t = new THREE.DataArrayTexture(d, size, size, n);
+  return { N, C, missing: TILES.filter((_, k) => !imgs[k * 2]) };
+}
+
+export async function tileArrays(renderer, size, onStep) {
+  const d = await readTiles(size, onStep), n = TILES.length;
+  const mk = (data) => {
+    const t = new THREE.DataArrayTexture(data, size, size, n);
     t.format = THREE.RGBAFormat;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
     t.generateMipmaps = true;
     t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    // Over a hundred megabytes that nobody needs once the card has them.
+    t.onUpdate = () => { t.image.data = null; };
     t.needsUpdate = true;
     return t;
   };
-  return { N: mk(N), C: mk(C), missing: TILES.filter((_, k) => !imgs[k * 2]) };
+  const N = mk(d.N), C = mk(d.C);
+  const again = async () => { const e = await readTiles(size); N.image.data = e.N; C.image.data = e.C; N.needsUpdate = C.needsUpdate = true; };
+  return { N, C, missing: d.missing, again };
 }

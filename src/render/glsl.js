@@ -20,7 +20,7 @@ export const U = {
   uLC: { value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()) },
   uLN: { value: 0 },
   uNoise: { value: null }, uTileN: { value: null }, uTileC: { value: null },
-  uSnowA: { value: null }, uSnowB: { value: null }, uSnowPx: { value: new THREE.Vector3(1 / 4096, 1 / 2048, 1 / 288) },
+  uSnowA: { value: null }, uSnowB: { value: null }, uSnowPx: { value: new THREE.Vector3(1 / 4096, 1 / 2048, 1 / 288) }, uSnowF: { value: null }, uSnowFo: { value: new THREE.Vector4(0, 0, 1 / 48, 0) },
   uHearth: { value: Array.from({ length: 5 }, () => new THREE.Vector4(0, 0, 1, 0)) },
   uWind: { value: new THREE.Vector3(0.8, 0, 0.35) },
   uRes: { value: new THREE.Vector2(1, 1) },
