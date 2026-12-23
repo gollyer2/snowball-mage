@@ -101,7 +101,7 @@ export function dev(g) {
     async go(sec, f) { const t0 = g.time; let n = 0; g.script = () => { n++; }; const it = 0.5; while (g.time - t0 < sec) { await g.film('x_go', it, 99999, null, null, 60, [320, 180]); if (f && f()) break; } g.script = null; return n; },
     // Plays by itself with the player's own controls: play('long', 900) or play('boss', 300). T.log tells what happened.
     log: [],
-    async play(mode, sec, want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'wind', 'comet', 'moon', 'heart', 'scarf', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo']) {
+    async play(mode, sec, want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo']) {
       while (!g.running) await wait(60);
       g.input.free = true; await g.ui.start(mode); if (mode === 'boss') g.ui.open('play');
       const log = (this.log = []), say = (t) => log.push(`${g.story.time.toFixed(0)}s ${t}`), D = (a, x, z) => Math.hypot(a.x - x, a.z - z);
@@ -111,6 +111,7 @@ export function dev(g) {
         const t = g.time, p = g.pl;
         if (g.ui.view === 'tree' && !st.points) g.ui.open('play');
         if (st.points > 0) { const id = want.find((k) => s.can(k)); if (id && st.learn(id)) { say(`learned ${id}, ${st.points} left`); s.pick = Math.max(0, s.slots.indexOf(id)); } }
+        if (g.mem.points > 0) { const id = ['wind', 'heart', 'coat', 'catch', 'third', 'wall', 'hush', 'curve', 'scarf', 'hop', 'decoy', 'hook', 'dive', 'trick', 'guard'].find((k) => g.mem.pay(k)); if (id && g.mem.learn(id)) say(`remembered ${id}, ${g.mem.points} left`); }
         if (st.falls > falls) { falls = st.falls; say(`fell (${falls})`); }
         for (const h of g.hearths) if (h.counted && !seen.has(h)) { seen.add(h); rubble = h; after = t + 7; say(`${h.s.name} is cold, pieces broken ${g.stats.broken}`); }
         low = Math.min(low, p.hp);

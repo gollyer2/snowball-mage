@@ -101,12 +101,18 @@ export class Mage {
     for (const m of this.a.meshes) m.visible = show; for (const c of this.a.shadows) c.visible = this.a.on && k < 0.5;
   }
 
+  // Out of sight, inside something.
+  // Snow on the robe, 0…1.
+  warm(k, r) { for (const n of ['Mage_Body', 'Mage_Cloak', 'Mage_Scarf']) this.a.parts.get(n)?.material.uniforms.uWarm?.value.set(k, r); }
+  coat(k) { if (k === this.coated) return; this.coated = k; for (const n of ['Mage_Body', 'Mage_Cloak', 'Mage_Scarf']) { const u = this.a.parts.get(n)?.material.uniforms.uCoat; if (u) u.value = n === 'Mage_Scarf' ? k * 0.55 : k; } }
+  hide(v) { if (v === !!this.hid) return; this.hid = v; for (const m of this.a.meshes) m.visible = !v; for (const c of this.a.shadows) c.visible = this.a.on && !v; }
+
   tipAt() { this.v.setFromMatrixPosition(this.tip.matrixWorld); return [this.v.x, this.v.y, this.v.z]; }
 
   update(dt, lamps) {
-    const g = this.g, { pl, spells: s } = g, a = this.a, cam = g.camera, view = cam.yaw + Math.PI, still = g.paused;
+    const g = this.g, { pl, spells: s } = g, a = this.a, cam = g.camera, view = cam.yaw + Math.PI, live = g.portrait.on, still = g.paused && !live; // the picture on the mage's own page goes on moving
     if (still) dt = 0;
-    const v = g.speed, moving = v > 0.4 && !pl.ride, air = !pl.ground && pl.air > 0.09 && !pl.ride;
+    const v = live ? 0 : g.speed, W0 = g.powers?.pose, own_ = W0?.on ? W0 : null, moving = v > 0.4 && !pl.ride, air = !pl.ground && pl.air > 0.09 && !pl.ride;
     this.jumpT += dt; this.aimT = Math.max(0, this.aimT - dt); this.holdT = Math.max(0, this.holdT - dt);
     const own = s.carry.on, charging = !own && (s.charge > 0 || this.holdT > 0 || (s.holding && s.held > 0.2)), wound = own && own.step > 0;
     if (charging || own) this.aimT = 0.6;
@@ -114,7 +120,7 @@ export class Mage {
     // --- which way the hips and the chest look
     const aim = this.aimT > 0 || g.menu === 'face';
     let want = this.yaw, dir = 1;
-    if (moving) {
+    if (live) want = this.face; else if (moving) {
       const way = Math.atan2(pl.vx, pl.vz), d = angleDelta(view, way);
       if (aim && Math.abs(d) > (this.back < 0 ? 1.55 : 1.9)) { dir = -1; want = way + Math.PI; } else want = way;
     } else if (aim || pl.ride) want = pl.ride && v > 2 && !aim ? Math.atan2(pl.vx, pl.vz) : view; else if (this.face != null) want = this.face; else if (Math.abs(angleDelta(this.yaw, view)) > 1.25) want = view;
@@ -122,7 +128,7 @@ export class Mage {
     const wasYaw = this.yaw;
     this.yaw += angleDelta(this.yaw, want) * (1 - Math.exp(-dt * (moving ? 13 : 9)));
     const rate = dt > 0 ? clamp(angleDelta(wasYaw, this.yaw) / dt, -8, 8) : 0;
-    const tw = aim ? clamp(angleDelta(this.yaw, view), -1.35, 1.35) : clamp(angleDelta(this.yaw, view), -0.7, 0.7) * (moving ? 0.25 : 0.45);
+    const tw = live ? 0 : aim ? clamp(angleDelta(this.yaw, view), -1.35, 1.35) : clamp(angleDelta(this.yaw, view), -0.7, 0.7) * (moving ? 0.25 : 0.45);
     this.twist = damp(this.twist, tw, 14, dt); this.pitch = damp(this.pitch, aim ? clamp(cam.pitch, -0.8, 0.8) : 0, 12, dt);
     const skate = pl.skate && !pl.ride && !pl.down;
     this.leanZ = damp(this.leanZ, skate ? clamp(pl.carve * 0.115 * clamp01(v / 9), -0.62, 0.62) : moving ? clamp(-rate * 0.05 * clamp01(v / 6), -0.22, 0.22) : 0, skate ? 11 : 8, dt);
@@ -132,6 +138,7 @@ export class Mage {
     // --- the slow layer: standing, running, falling
     const T = {};
     if (pl.down) T.Down = 1;
+    else if (own_) T[own_.clip] = 1;
     else if (this.up > 0) T.GetUp = 1;
     else if (g.cheer) T.Cheer = 1;
     else if (pl.ride) T.Ride = 1;
@@ -148,10 +155,11 @@ export class Mage {
     // --- time in each: feet keep step with the ground
     let stride = 0, sw = 0;
     for (const [n, sp] of GAIT) if (sp && this.play[n]) { const p = this.play[n]; stride += p.w * p.len * sp; sw += p.w; }
-    if (sw > 0.01) this.phase = (this.phase + (dt * Math.max(v, 0.7) * dir) / (stride / sw) + 1) % 1;
+    if (sw > 0.01) this.phase = (this.phase + (dt * (own_ ? Math.max(own_.v, 3) : Math.max(v, 0.7) * dir)) / (stride / sw) + 1) % 1;
     for (const n in this.play) {
       const p = this.play[n];
-      if (n === 'Walk' || n === 'Run' || n === 'Sprint') p.t = this.phase * p.len;
+      if (own_?.t != null && n === own_.clip) p.t = own_.t * p.len;
+      else if (n === 'Walk' || n === 'Run' || n === 'Sprint') p.t = this.phase * p.len;
       else if (n === 'Ride') p.t = (p.t + dt * clamp(v / 9, 0.35, 2.2)) % p.len;
       else if (n === 'Skate') { const was = p.t / p.len; p.t = (p.t + dt * (g.move.mx || g.move.mz ? clamp(v / 12, 0.6, 1.25) : 0.35)) % p.len; const now = p.t / p.len; if (T.Skate) { if (was < 0.2 && now >= 0.2) g.moves?.stride(1); if (was < 0.7 && now >= 0.7) g.moves?.stride(-1); } }
       else if (LOOPS[n]) p.t = (p.t + dt) % p.len;
@@ -163,7 +171,7 @@ export class Mage {
     this.shot = step(this.shot); if (this.last) { this.last.fade = (this.last.fade ?? 1) - dt * 14; this.last = this.last.fade > 0 ? step(this.last) : null; if (this.last) this.last.e *= this.last.fade; }
     this.hold = damp(this.hold, charging && !this.shot && !pl.down ? 1 : 0, charging ? 13 : 9, dt); const free = own && !pl.down && this.shot?.name !== 'Hurl';
     this.bear = damp(this.bear || 0, free ? 1 : 0, free ? 9 : 12, dt); this.wound = damp(this.wound || 0, wound && free ? 0.55 + own.step * 0.09 : 0, wound ? 21 : 12, dt);
-    const calm = skate ? 0 : 1 - smooth(0.6, 3, v), may = (q) => (pl.down ? 0 : pl.ride ? q?.ride || 0 : air ? q?.air || 0 : 1);
+    const calm = skate ? 0 : 1 - smooth(0.6, 3, v), may = (q) => (pl.down || own_ ? 0 : pl.ride ? q?.ride || 0 : air ? q?.air || 0 : 1);
     const layer = [[this.shot?.name, this.shot?.e || 0, this.shot?.legs || 0, may(this.shot)], [this.last?.name, this.last?.e || 0, this.last?.legs || 0, may(this.last)], ['Wind', this.wound, 0.25, may()], ['Carry', this.bear, 0, may()], ['Charge', this.hold, 0, may()]];
     const W = {}; for (const n in this.play) W[n] = [0, 0];
     let ru = 1, rl = 1;
@@ -187,9 +195,10 @@ export class Mage {
     for (const i of [0, 1]) { E[i + 2] += ((i ? lz : lx) - E[i]) * 120 * d1 - E[i + 2] * 12.5 * d1; E[i] = clamp(E[i] + E[i + 2] * d1, -0.6, 0.6); }
     const el = Math.hypot(E[0], E[1]); if (el > 0.003 && !pl.down) R.quaternion.premultiply(TMP.setFromAxisAngle(this.v.set(E[1] / el, 0, -E[0] / el), el));
     if (this.gone) { const q = this.gone; q.t += dt; if (q.back < 0 && q.t > 0.5) q.back = q.t; const k = Math.min(smooth(0, 0.075, q.t), q.back < 0 ? 1 : 1 - smooth(0.0, 0.15, q.t - q.back)); if (q.back >= 0 && q.t - q.back > 0.15) { this.gone = null; this.veil(0); } else this.veil(k, q.d); }
+    if (W0?.k > 0.002 && !pl.down) { R.position.lerp(this.v.set(pl.x, pl.y, pl.z).add(W0.o), W0.k); R.quaternion.slerp(W0.q, W0.k); } // a skill has the body
     R.updateMatrixWorld(true);
     const bend = (n, k, p) => { const b = this.b(n); if (!b) return; b.parent.getWorldQuaternion(this.q).invert(); const ry = this.twist * k * (1 - clamp01(Math.abs(this.spin))) * (this.over ? 0 : 1), x = Math.cos(view), z = -Math.sin(view); this.q2.setFromAxisAngle(this.v.set(0, 1, 0), ry); if (p) this.q2.premultiply(TMP.setFromAxisAngle(this.v.set(x, 0, z), this.pitch * p)); b.quaternion.premultiply(TMP.copy(this.q).multiply(this.q2).multiply(this.q.invert())); b.updateMatrixWorld(true); };
-    if (!pl.down && !this.over) { bend('Spine', 0.36, 0.25); bend('Chest', 0.4, 0.4); bend('Head', 0.24, 0.12); }
+    if (!pl.down && !this.over && !(W0?.k > 0.5)) { bend('Spine', 0.36, 0.25); bend('Chest', 0.4, 0.4); bend('Head', 0.24, 0.12); }
 
     // --- cloth
     if (this.cloth) {
@@ -201,7 +210,7 @@ export class Mage {
       if (g.stopped) this.wind.set(0, 0, 0);
       const ground = pl.ground && !pl.ride ? (x, z) => Math.min(base, heightAt(H, x, z)) : () => pl.y - 3;
       if (this.scarf) { const h = at('Head'); this.scarf.brim = this.scarf.grip > 0.05 ? [h.x, h.y + 0.42, h.z, 0.6, 0.18] : null; }
-      this.cloth.update(dt, this.wind, caps, ground, { scarf: pl.glide ? 26 : 0 }, g.time);
+      this.cloth.update(dt, this.wind, caps, ground, { scarf: pl.glide ? 26 : g.powers?.lift || 0 }, g.time);
     }
     a.settle();
     const cd = cam.free || g.fly ? 9 : cam.dist; a.u.uLook.value.w = damp(a.u.uLook.value.w, smooth(0.75, 1.5, cd), 12, dt || 0.016);
@@ -225,7 +234,7 @@ export class Mage {
 
     // --- breath and staff light
     this.breath += dt * (0.32 + clamp01(v / 9) * 0.5);
-    if (this.breath > 1 && !still && !g.stopped) { this.breath = 0; const h = this.b('Head'); if (h && v < 5.5 && !air) { this.v.setFromMatrixPosition(h.matrixWorld); const y = this.yaw + this.twist, x = this.v.x + Math.sin(y) * 0.3, z = this.v.z + Math.cos(y) * 0.3; for (let i = 0; i < 3; i++) g.parts.puff(P.mist, x, this.v.y + 0.12, z, Math.sin(y) * (0.6 + i * 0.2) + pl.vx * 0.7, 0.16, Math.cos(y) * (0.6 + i * 0.2) + pl.vz * 0.7, 1.1 + i * 0.2, 0.05, 0.32, { a: 0.2, drag: 1.6, pull: -0.2 }); } }
+    if (this.breath > 1 && !g.paused && !g.stopped) { this.breath = 0; const h = this.b('Head'); if (h && v < 5.5 && !air) { this.v.setFromMatrixPosition(h.matrixWorld); const y = this.yaw + this.twist, x = this.v.x + Math.sin(y) * 0.3, z = this.v.z + Math.cos(y) * 0.3; for (let i = 0; i < 3; i++) g.parts.puff(P.mist, x, this.v.y + 0.12, z, Math.sin(y) * (0.6 + i * 0.2) + pl.vx * 0.7, 0.16, Math.cos(y) * (0.6 + i * 0.2) + pl.vz * 0.7, 1.1 + i * 0.2, 0.05, 0.32, { a: 0.2, drag: 1.6, pull: -0.2 }); } }
     const plain = own ? !own.id : s.holding === 'left' || (s.release > 0 && !s.kind) || g.time - s.plainT < 0.7, id = own ? own.id : s.holding === 'right' ? s.casting : plain ? null : s.spell, node = id && NODES[id], tint = node && s.cd[id] <= 0 ? (node.kind !== undefined ? TINT[node.kind] : ARMS[node.arm]) || TINT[0] : TINT[0];
     for (let i = 0; i < 3; i++) this.tint[i] = damp(this.tint[i], tint[i], 5, dt);
     this.glow = damp(this.glow, 0.45 + (this.shot && /Throw|Slam/.test(this.shot.name) ? 1.6 * (1 - this.shot.t * 2.4) : 0) + (charging ? 0.5 : own ? 0.35 + own.step * 0.22 : 0), 14, dt);
@@ -233,7 +242,6 @@ export class Mage {
     a.u.uLook.value.y = 0;
     const [x, y, z] = this.tipAt();
     if (a.on) lamps.push([x, y, z, 5.5, this.tint[0] * this.glow, this.tint[1] * this.glow, this.tint[2] * this.glow]);
-    void lerp;
   }
 }
 const TMP = new THREE.Quaternion();

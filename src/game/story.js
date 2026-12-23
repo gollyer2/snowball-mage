@@ -1,12 +1,14 @@
 // What the game is about: five fires to put out, a snowflake to grow, a stove to beat. Also the title
 // view, Free Snow and going straight to the boss.
-import { angleDelta, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
+import { angleDelta, clamp01, damp, smooth, TAU } from '../core/util.js';
 import { setMood } from '../render/sky.js';
 import { heightAt, LAKE, overLake, SITES } from '../world/height.js';
+import { SKILLS } from './memories.js';
 import { LATE_AT, NODES } from './spells.js';
 import { MOST } from './foes.js';
 import { HARD } from './hard.js';
 import * as winter from './save.js';
+import { Practice } from './practice.js';
 import { carveCrater } from '../world/height.js';
 
 const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'];
@@ -18,7 +20,7 @@ export class Story {
   constructor(game) {
     this.g = game; this.mode = 'title'; this.wait = []; this.t = 0;
     this.flakes = 0; this.points = 0; this.earned = 0; this.out = 0; this.mood = 0; this.night = 0; this.moodNow = -1;
-    this.goal = ''; this.time = 0; this.falls = 0; this.over = false; this.best = load();
+    this.practice = new Practice(this); this.goal = ''; this.time = 0; this.falls = 0; this.over = false; this.best = load();
     game.fx.flakes.onGet = (n) => this.gain(n);
     this.spots = null;
     addEventListener('pagehide', () => this.keep()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep(); });
@@ -34,8 +36,8 @@ export class Story {
 
   async title() {
     const g = this.g;
-    this.keep(); this.mode = 'title'; this.wait.length = 0; this.waitTree = false; g.playing = false; g.paused = false; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false; this.out = 0; this.mood = this.night = 0;
-    await this.fresh(); g.spells.forget();
+    this.keep(); this.practice.forget(); this.mode = 'title'; this.wait.length = 0; this.waitTree = false; g.playing = false; g.paused = false; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false; this.out = 0; this.mood = this.night = 0;
+    await this.fresh(); g.spells.forget(); g.mem.forget(); g.mem.tell();
     g.physics.send({ t: 'god', on: true }); this.place(-6, 82, 0.1);
     this.t = 0; g.fly = true; g.sound.score({ title: 1 });
   }
@@ -45,24 +47,28 @@ export class Story {
   // Kept every few seconds, after every fire, and when the page is left.
   keep() {
     const g = this.g, s = g.spells;
-    if (this.mode !== 'long' || this.over || g.reversed || g.stopped || !g.blocks || !g.cur) return;
+    if (this.mode === 'long') this.text = null; if (this.mode !== 'long' || this.over || g.reversed || g.stopped || !g.blocks || !g.cur) return;
     this.keptAt = this.t;
     const air = g.fx.flakes.list.reduce((n, f) => n + f.pay, 0) + (this.owed || 0), p = g.pl;
-    this.kept = winter.write({
+    this.text = winter.text({
       world: winter.world(g), out: g.hearths.filter((h) => h.counted).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
-      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw,
+      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw, mage: g.mem.save(),
     });
+    this.kept = winter.write(this.text);
   }
   // The winter that was left, if there is one.
   saved() { return winter.read(this.g.world.firstExtra); }
+  read(t) { return winter.read(this.g.world.firstExtra, t); }
 
   resume(w) {
     const g = this.g, s = g.spells;
     for (const [x, z, r, d] of w.world.pits) { carveCrater(g.world.H, x, z, r, d, 1); g.snow.press(2, x, z, r * 1.05, 0.13, 0.16); }
     g.pits = w.world.pits.slice(); g.terrain.touched(); g.physics.send({ t: 'load', ...w.world, out: w.out });
     for (const h of g.hearths) if (w.out.includes(h.s.name)) { h.out = h.counted = true; h.v.z = 0; }
+    // Three of the mage's skills once grew on the snowflake. They stay, and their points come back.
+    const old = w.know.filter((k) => !NODES[k] && SKILLS[k]); g.mem.load(w.mage, old);
     for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k))); s.pick = 0;
-    Object.assign(this, { out: w.out.length, flakes: 0, points: w.points, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
+    Object.assign(this, { out: w.out.length, flakes: 0, points: w.points + old.length, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
     this.place(w.at[0], w.at[1], w.yaw); this.gain(w.flakes);
     // Where rubble lies is known once the valley has been put together.
     g.ui.fade(1, 0); this.later(0.5, () => { const [x, z] = this.clear(w.at[0], w.at[1]); this.place(x, z, w.yaw); }); this.later(0.8, () => g.ui.fade(0, 0.9));
@@ -75,7 +81,7 @@ export class Story {
     if (!first) await this.fresh();
     this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.camp = null; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
     g.stats = { thrown: 0, broken: 0, rides: 0, biggest: 0 };
-    s.forget(); s.reset(); s.half = 1;
+    s.forget(); s.reset(); s.half = 1; g.mem.forget(); if (mode === 'free') g.mem.all(); else { if (mode === 'boss') g.mem.points = 6; g.mem.tell(); }
     this.tell(); this.easiest = left ? Math.min(left.hard ?? 1, HARD.indexOf(this.hard)) : HARD.indexOf(this.hard);
     g.physics.send({ t: 'god', on: mode === 'free' });
     if (mode === 'free') { s.half = 0.5; for (const k of FREE) s.learn(k); s.pick = 0; }
@@ -85,10 +91,10 @@ export class Story {
     const cam = g.camera; cam.yaw = 0.05; cam.pitch = -0.1; cam.last = { p: c.position.toArray(), look: [c.position.x + d[0] * 9, c.position.y + d[1] * 9, c.position.z + d[2] * 9], fov: c.fov }; cam.mix = first ? 1 : 0; cam.free = null; cam.trauma = 0;
     g.fly = false; g.playing = true; g.paused = false; this.owed = 0; if (left) { cam.last = null; cam.mix = 0; }
     this.goal = mode === 'long' ? 'Knock each house down onto the stove burning inside it' : '';
-    if (left) this.later(1.8, () => g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out ? `${COUNT[5 - this.out]} left` : 'Five fires left'));
-    else if (mode === 'long') this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
-    if (mode === 'free') this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press R to put it back'));
-    if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } this.later(0.5, () => { g.ui.open('tree'); this.waitTree = true; }); }
+    if (left && !left.quiet) this.later(1.8, () => g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out ? `${COUNT[5 - this.out]} left` : 'Five fires left'));
+    if (mode === 'long' && !left) this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
+    if (mode === 'free') this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press Backspace to put it back'));
+    if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } const ask = this.ask; this.ask = null; this.later(0.5, () => { this.waitTree = true; ask ? ask() : g.ui.open('tree'); }); }
     if (left) this.resume(left);
     g.ui.begin(mode);
   }
@@ -111,7 +117,6 @@ export class Story {
     const g = this.g;
     for (const e of m.ev) {
       if (e.e === 'hearthOut') this.cold(e.s);
-      else if (e.e === 'ride') g.stats.rides++;
     }
   }
 
@@ -120,7 +125,7 @@ export class Story {
     const g = this.g, name = g.world.structs[s]?.name ?? s, h = g.hearths.find((q) => q.s === g.world.structs[s] || q.s.name === name);
     if (!FIRES.includes(name) || !h || h.counted) return;
     h.counted = true; this.out++; this.camp = [h.x, h.z, g.pl.x, g.pl.z];
-    const left = 5 - this.out, both = this.time - this.lastCold < 7; this.lastCold = this.time;
+    const left = 5 - this.out, both = this.time - this.lastCold < 7; this.lastCold = this.time; this.later(2.6, () => g.deeds.fire(this.out, both));
     this.later(both ? 1.6 : 0.7, () => g.ui.say(both ? 'Two with one snowball' : COLD[name], 4.5, left ? `${COUNT[left]} left` : 'That was the last one'));
     g.sound.dip(0.35); g.ui.fires();
     // A fire put out is worth one whole snowflake.
@@ -183,7 +188,7 @@ export class Story {
   }
 
   won() {
-    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
+    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); this.later(5, () => g.mem.deed('boss')); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
     const p = [g.boss.x, g.boss.y + 3, g.boss.z]; g.react.nova({ x: p[0], y: p[1] - 3, z: p[2] }); g.flash(0.85); g.camera.add(0.9); g.sound.play('collapse', { v: 1, clear: true, rate: 0.7 });
     for (let i = 0; i < 40; i++) this.later(Math.random() * 1.4, () => { const a = Math.random() * 6.283, r = 2 + Math.random() * 7; g.parts.burst(p[0] + Math.cos(a) * r, p[1] + Math.random() * 5, p[2] + Math.sin(a) * r, 1 + Math.random(), { n: 5, lumps: 4, glints: 12 }); });
     this.later(1.5, () => g.ui.say('Winter stays', 6, ''));
@@ -210,7 +215,7 @@ export class Story {
     return best;
   }
 
-  stay() { const g = this.g; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 5, 'Every spell is yours now. Press R to put the valley back'); g.boss.stop(); }
+  stay() { const g = this.g; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.mem.all(); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 5, 'Every spell is yours now. Press Backspace to put the valley back'); g.boss.stop(); }
 
   // ----------------------------------------------------------------------------------------- the mage falls
 
@@ -265,6 +270,7 @@ export class Story {
       if (this.brood <= 0 && (g.foes?.count || 0) < (4 + this.out) * this.hard.pack) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 4 + this.out * 2); this.brood = (25 - this.out * 2.5 + Math.random() * 6) * this.hard.gap; }
     }
     if (this.waitTree && g.ui.view === 'play') { this.waitTree = false; this.later(1.2, () => this.wake()); }
+    if (this.mode === 'try') this.practice.update(dt);
     this.light(dt);
     const near = (g.foes?.count || 0) > 0 || g.stats.broken > (this.heard || 0) + 14; if (near) this.busy = 9; this.heard = damp(this.heard || 0, g.stats.broken, 1.2, dt); this.busy = Math.max(0, (this.busy || 0) - dt);
     if (!this.over && !(g.boss?.on) && !(this.mode === 'long' && this.out >= 5) && !(this.mode === 'boss')) g.sound.score({ valley: 1, action: clamp01(this.busy / 4) });
@@ -284,11 +290,11 @@ export class Story {
     const g = this.g, p = g.pl, t = this.t, a = Math.sin(t * 0.09) * 0.07, H = g.world.H;
     const x = p.x - 1.8 + a * 7, z = p.z + 4.6 + Math.sin(t * 0.07) * 0.2, y = Math.max(heightAt(H, x, z) + 1.0, p.y + 2.4) + Math.sin(t * 0.11) * 0.07;
     g.eye(x, y, z, p.x - 2.4 + a * 20, p.y - 0.1 + Math.sin(t * 0.13) * 0.1, p.z - 18, 50);
-    g.camera.snap(p); g.camera.y = p.y; void lerp;
+    g.camera.snap(p); g.camera.y = p.y;
   }
 }
 // The order in which everything is laid out when nothing has to be earned.
-const FREE = ['hands', 'cinder', 'hail', 'flurry', 'shock', 'hole', 'breath', 'glacier', 'keg', 'avalanche', 'frostfire', 'comet', 'heavy', 'moon', 'zero', 'rewind', 'wind', 'scarf', 'heart'];
+const FREE = ['hands', 'cinder', 'hail', 'flurry', 'shock', 'hole', 'breath', 'glacier', 'keg', 'avalanche', 'frostfire', 'comet', 'heavy', 'moon', 'zero', 'rewind'];
 
 const load = () => { try { return JSON.parse(localStorage.getItem('snowball-mage.best')) || {}; } catch { return {}; } };
 const save = (b) => { try { localStorage.setItem('snowball-mage.best', JSON.stringify(b)); } catch { /* private window */ } };

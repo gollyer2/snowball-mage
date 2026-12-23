@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { quatRot } from '../core/util.js';
 import { MAT, SHAPE } from '../world/build.js';
 import { breakOf } from '../world/layout.js';
-import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
+import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
 

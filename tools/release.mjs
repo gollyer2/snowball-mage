@@ -8,7 +8,7 @@ import { extname, join, resolve } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const [src = 'release/snowball-mage.zip', W = '1280', H = '720'] = process.argv.slice(2), out = 'shots/release';
-const TYPES = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.txt': 'text/plain' };
+const TYPES = { '.html': 'text/html', '.webm': 'video/webm', '.js': 'application/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 rmSync(out, { recursive: true, force: true }); mkdirSync(out, { recursive: true });
 let dir = src;
 if (src.endsWith('.zip')) { dir = join(out, 'unpacked'); mkdirSync(dir); execFileSync('python', ['-c', 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', src, dir]); }
@@ -54,7 +54,7 @@ await page.keyboard.press('ArrowDown'); await wait(200); expect('marker after th
 await f.hover('button[data-do="help"]:visible'); await wait(300); expect('marker after the mouse', await marker(), 'How to play');
 await f.click('button[data-do="settings"]:visible'); await wait(700); await pic('settings'); await f.click('button[data-do="back"]:visible'); await wait(400);
 await f.click('button[data-do="resume"]:visible'); await wait(1600); expect('held again', String((await state()).held), 'true');
-await page.keyboard.press('KeyR'); await wait(2500); await pic('reset');
+await page.keyboard.press('Backspace'); await wait(2500); await pic('reset');
 // Back to the title, then the two other ways to play.
 await page.keyboard.press('KeyP'); await wait(600); await f.click('button[data-do="title"]:visible'); await wait(2600); await pic('title');
 await f.click('button[data-do="long"]:visible'); await wait(3500); say('The Long Winter:', JSON.stringify(await state())); await pic('long');

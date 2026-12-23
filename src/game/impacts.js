@@ -88,6 +88,20 @@ export class Impacts {
 
   // A big plain one bursts: its pieces, a crown of lumps, a wave that runs away from it.
   // One that has been hurled comes down: a crown of snow stands up round it, a wave runs out over the ground, and it rolls on through both.
+  // A heavy one: the ground cracks open under it, the shock runs out through the snow in rings, and everything loose hops.
+  quake(e) {
+    const { p, b, g } = this, [x, , z] = e.p, r = e.r, hard = clamp01(e.v / 20), G = [x, this.floor(x, z), z], R = (4 + r * 4.4) * (0.6 + 0.4 * hard);
+    b.glow(G, { R: R * 0.66, kind: GLOW.cracks, T: 1.5, c: VIOLET, k: 1.7, grow: 0.14 }); this.g.snow.press(8, x, z, R * 0.6, 0.14, 0.16, rnd() * TAU);
+    for (let i = 0; i < 3; i++) this.surge(G, { from: r * 0.9, R: R * (0.75 + i * 0.4), h: (0.34 + r * 0.13) * (1 - i * 0.27), T: 0.5 + i * 0.26, kind: WAVE.snow, wait: i * 0.09 });
+    // The snow jumps where the shock passes: nearer ones higher.
+    const n = Math.round((9 + r * 4) * this.few()), at = [...e.p], RINGS = 7;
+    for (let k = 0; k < RINGS; k++) this.later(0.03 + k * 0.055, () => {
+      const f = (k + 0.5) / RINGS, d = r + (R * 1.35 - r) * f, m = Math.round(n * (0.6 + f)), v = (4.6 - 2.6 * f) * (0.7 + 0.3 * hard);
+      for (let i = 0; i < m; i++) { const a = ((i + rnd()) / m) * TAU, q = d + r2(R * 0.16), X = at[0] + Math.cos(a) * q, Z = at[2] + Math.sin(a) * q; if (!this.dry(X, Z)) continue; const s = (0.05 + rnd() * rnd() * 0.17) * (1.2 - 0.4 * f); p.bit(p.lump, C.snow, X, this.floor(X, Z) + 0.05, Z, Math.cos(a) * 0.9 + r2(0.6), v * (0.6 + rnd() * 0.6), Math.sin(a) * 0.9 + r2(0.6), s, 1.6 + rnd() * 1.4, WHITE, 5); }
+    });
+    g.trees(G, R * 2.4); this.cam.boom(e.p, 0.22 + r * 0.12); this.fx.wave([x, G[1] + 0.4, z], R * 0.9, 0.7 + hard * 0.4, 0.4);
+    this.s.play('stomp', { p: e.p, v: 0.95, rate: 0.6, ref: 42, wet: 0.4 }); this.s.play('hit_big', { p: e.p, v: 0.8, rate: 0.56, ref: 42, wet: 0.4, gap: 0.1 });
+  }
   strike(e) {
     const { s } = this, [x, y, z] = e.p, r = e.r, h = clamp01((e.v - 11) / 16), l = Math.hypot(...e.d) + 1e-3, d = [e.d[0] / l, 0, e.d[1] / l];
     this.spout([x, y + 0.1, z], (16 + r * 18) * (0.45 + h), 4.5 + r * 1.8 + h * 5.5, 0.08 + r * 0.05, { r: r * 0.95, d: mul(d, 0.45) });

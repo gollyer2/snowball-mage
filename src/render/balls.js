@@ -107,7 +107,7 @@ void main(){
     c=mix(c,fros,sat(fern*.85+smoothstep(.55,.8,a.r)*.25)); c+=vec3(.30,.75,1.2)*(seam*1.6+fern*hot*1.4+hot*.35); if(wall>.5) c=shard(V,G,l,sh,s,0.,r)+vec3(.12,.45,.80)*(1.2-dep)*(.25+raw); }
   else { // packed snow
     c=snowy(l,V,G,gw,b,D,sh,r,nls,nv,1.-seam*.42);
-    if(wall>.5){ vec3 q=l*r*2.2+s*7.; float h=relief(q); N=rough(q,h,G,.75); c=snowLit(mix(vec3(.76,.85,.97),vec3(.88,.92,.98),dep),N,V,vP,mix(.58,.96,dep)*mix(.62,1.,smoothstep(.45,.95,h)),sh,.3)*held(N,sh)+vec3(.05,.10,.20)*(1.-dep); }
+    if(wall>.5){ vec3 q=l*r*2.2+s*7.; float h=relief(q); N=rough(q,h,G,mix(.30,.62,smoothstep(3.,14.,D/max(r,.2)))); vec3 al=mix(vec3(.80,.88,.98),vec3(.90,.93,.985),dep); c=snowLit(al,N,V,vP,mix(.72,.98,dep)*mix(.80,1.,smoothstep(.40,.90,h)),sh,.3)*held(N,sh)+vec3(.05,.10,.20)*(1.-dep)+al*(uSunCol*vec3(.80,1.,1.35)*.10+uBounce*.22)*sat(.75-dot(N,uSun)); }
     if(k==0&&hot>0.) c+=vec3(.50,.26,1.)*hot*(seam*4.5*(1.-wall)+wall*(1.15-dep)*3.6); // too heavy: something shines through
     if(k==11){ // a clock cut into the snow, and light in the cuts
       vec3 u=normalize(l); float g1=0.; for(int i=0;i<3;i++){ float an=uTime*(i==1?-.55:.40)+float(i)*2.1+s*6., o=i==0?0.:.18; vec3 ax=normalize(i==0?vec3(sin(an),2.4,cos(an)):i==1?vec3(1.8,sin(an)*.8,cos(an)*1.1):vec3(cos(an)*1.2,sin(an)*.6,1.9)); float q=dot(u,ax); g1=max(g1,smoothstep(.030,.012,abs(q-o))); vec3 x=normalize(cross(ax,vec3(.3,.2,.9))), y=cross(ax,x); float t=atan(dot(u,y),dot(u,x))*(i==0?12.:24.)/(2.*PI); g1=max(g1,smoothstep(.13,.07,abs(fract(t+.5)-.5))*smoothstep(.09,.07,abs(q-o))*.8); }

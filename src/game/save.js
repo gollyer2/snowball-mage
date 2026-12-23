@@ -19,13 +19,14 @@ export function world(g) {
   return { N, at: pack(Uint16Array.from(at)), gone: pack(Uint16Array.from(gone)), black: pack(Uint16Array.from(black)), pits: g.pits };
 }
 
-export function write(s) { try { localStorage.setItem(KEY, JSON.stringify({ form: FORM, ...s })); return true; } catch { return false; /* private window, or full */ } }
+export const text = (s) => JSON.stringify({ form: FORM, ...s });
+export function write(t) { try { localStorage.setItem(KEY, t); return true; } catch { return false; /* private window, or full */ } }
 export function clear() { try { localStorage.removeItem(KEY); } catch { /* private window */ } }
 
 // N: how many pieces the valley has; a winter from another valley is no use.
-export function read(N) {
+export function read(N, t) {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY)); if (!s || s.form !== FORM || s.world.N !== N) return null;
+    const s = JSON.parse(t ?? localStorage.getItem(KEY)); if (!s || s.form !== FORM || s.world.N !== N) return null;
     const w = s.world, ok = (a) => a.every((i) => i < N), at = open(w.at, Uint16Array), gone = open(w.gone, Uint16Array), black = open(w.black, Uint16Array);
     if (at.length % 8 || !ok(gone) || !ok(black)) return null;
     for (let k = 0; k < at.length; k += 8) if (at[k] >= N) return null;

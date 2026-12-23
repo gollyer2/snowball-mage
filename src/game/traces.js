@@ -1,7 +1,7 @@
 // What magic leaves behind. Every snowball marks the place it hits: a splash pressed into the ground, a
 // clump on a wall, a furrow where a big one has rolled; and every kind of magic has a mark of its own.
 import { clamp, clamp01, lerp, TAU } from '../core/util.js';
-import { C, P, S, WHITE } from '../render/particles.js';
+import { C, P, S } from '../render/particles.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
 import { K } from './spells.js';
 
@@ -169,4 +169,3 @@ export class Traces {
     }
   }
 }
-void S; void WHITE;

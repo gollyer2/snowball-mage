@@ -12,7 +12,7 @@ export class Input {
     this.dead = 0; this.spin = 0; this.spinT = 0; this.notch = 0;
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
-      if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash', 'AltLeft'].includes(e.code) && this.active) e.preventDefault();
+      if (['Tab', 'Space', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash', 'AltLeft'].includes(e.code) && this.active) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.fire('key', e.code, e);
@@ -29,6 +29,7 @@ export class Input {
     addEventListener('mouseup', (e) => {
       if (e.button === 0 && this.left) { this.left = false; this.fire('leftup'); }
       if (e.button === 2 && this.right) { this.right = false; this.fire('rightup'); }
+      if (e.button === 1) this.fire('middleup');
     });
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => {
@@ -55,7 +56,7 @@ export class Input {
   }
 
   fire(name, ...a) { this.on[name]?.(...a); }
-  release() { this.keys.clear(); if (this.left) { this.left = false; this.fire('leftup'); } this.right = false; this.dx = this.dy = 0; }
+  release() { this.keys.clear(); if (this.left) { this.left = false; this.fire('leftup'); } this.right = false; this.fire('middleup'); this.dx = this.dy = 0; }
 
   lock() {
     try {

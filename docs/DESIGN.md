@@ -40,7 +40,7 @@ anything that reads as unfinished; mentions of AI inside the game.
 4. Five hearths out -> the ground splits and **Old Cinderbelly**, a walking iron stove the size
    of a church, climbs out. Beat him and winter stays.
 
-**Free Snow**: the whole tree open, no hearths needed, R puts the valley back.
+**Free Snow**: both trees open, no hearths needed, Backspace puts the valley back.
 **Cinderbelly**: straight to the boss with a chosen build.
 
 ## The one spell
@@ -89,9 +89,47 @@ merges.
 | Ice + Fire | **Fire and Ice Snowball** (needs both tier 1) / **Frostfire Snowball** (needs both tier 2) |
 | Gravity (opens at 6 points spent) | **Black Hole Snowball** / Heavy Snowballs / **Moon Snowball** |
 | Time (opens at 6 points spent) | **Time Stop Snowball** / **Rewind Snowball** / Echo Snowballs |
-| Mage | Second Wind (more dashes) / Long Scarf (glide) / Snow Heart (life back) |
 
 Spells in bold sit on number keys in the order they are learned.
+
+Heavy Snowballs keep most of their speed when they hit a wall and open a wider hole, so they go
+through a house where a plain one stops. They leave everyone near the landing dizzy.
+
+## The Mage (a tree of its own)
+
+What the mage can do has nothing to do with the snowball, so it has its own page, its own points and
+its own picture: the mage stands there life-size, and every skill learned knits the next piece of a
+scarf that starts at that part of the body. Two needles do it while you watch.
+
+It is paid with **Memories**: 24 deeds, each done once. Ring the abbey bell with a snowball, throw a
+caught shot back, land three tricks in one jump. The card says what to do and shows what is done.
+Flakes never buy a skill, and Memories never buy a spell.
+
+| Arm | 1 / 2 / 3 (one, one and two Memories) |
+|---|---|
+| Feet | Second Wind (two Snow Steps in a row) / Wall Run / Perfect Dodge |
+| Scarf | Long Scarf (gliding) / Hook Scarf (swing, pull) / Dive Bomb |
+| Hands | Catch (and throw it back) / Third Hand (a second snowball flies along) / Curveball |
+| Robe | Snow Heart (warmth comes back) / Coat of Snow / Decoy Snowman |
+| Rider | Ball Jump / Tricks / Ball Shield |
+
+The boss alone starts with six Memories; Free Snow has everything, and a click takes a skill off again
+to try the valley without it.
+
+## The card, and trying things out
+
+Every spell and every skill has a card with the same five parts, always in the same order: a small moving
+picture, one plain sentence, its strength against walls and enemies as five little snowballs, what it is
+good for, and one thing it goes well with. Then how it is used. No numbers and no words of our own that
+need explaining first.
+
+- The pictures are filmed in the game itself (`tools/clips.mjs`, scenes in `tools/clips/scenes.js`), so
+  they never promise more than the game does. When an effect changes, film it again.
+- The strength is measured, not guessed: `tools/strength.mjs` throws each one at the same four buildings
+  and into the same crowd of fourteen. The texts and the results live in `src/ui/facts.js`.
+- **T** tries the thing on the card before it is paid for. The winter is put aside, a whole valley stands
+  there with a few enemies, spells come back three times as fast, and the thing is learned together with
+  its partner. Tab goes back: same place, same health, same broken walls (`src/game/practice.js`).
 
 ## Look
 
@@ -122,8 +160,8 @@ src/render/            engine, sky, terrain, snow map, blocks, particles, effect
 src/physics/worker.js  Rapier world, structures, balls, wells, rewind
 src/physics/client.js  main-thread side: buffers, events
 src/world/             height field, building kits, layout
-src/game/              player, camera, spells, tree, cinderlings, boss, hearths
-src/ui/                HUD, Snowflake, menus
+src/game/              player, camera, spells, skills and Memories, practice, cinderlings, boss, hearths
+src/ui/                HUD, Snowflake, the Mage's page, cards, menus
 src/audio/             mixer, music
 blender/               scripts that build every model (run through the Blender MCP)
 ```

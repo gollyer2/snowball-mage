@@ -1,11 +1,11 @@
 // Old Cinderbelly. The page moves him and tells the simulation where his iron is; the simulation says
 // what hit him and what he broke.
 import * as THREE from 'three';
-import { angleDelta, clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
+import { angleDelta, clamp, clamp01, damp, lerp, TAU } from '../core/util.js';
 import { Actor } from '../render/actor.js';
 import { U } from '../render/glsl.js';
-import { C, P, S } from '../render/particles.js';
-import { MAT, SHAPE } from '../world/build.js';
+import { P, S } from '../render/particles.js';
+import { SHAPE } from '../world/build.js';
 import { heightAt, PLAY_RADIUS } from '../world/height.js';
 import { K } from './spells.js';
 
@@ -64,8 +64,11 @@ export class Boss {
 
   // ----------------------------------------------------------------------------------------- what he does
 
+  // Whom he goes for. A snowman in the right hat will do.
+  prey() { const p = this.g.pl; if (!(p.decoy > 0) || p.down) return p; const q = (this.lured = this.lured || { vx: 0, vz: 0, down: 0 }); q.x = p.dx; q.y = p.dy; q.z = p.dz; return q; }
+
   think() {
-    const g = this.g, p = g.pl, dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz), off = angleDelta(this.yaw, Math.atan2(dx, dz)), hard = this.stage, front = Math.abs(off) < 0.6;
+    const g = this.g, p = this.prey(), dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz), off = angleDelta(this.yaw, Math.atan2(dx, dz)), hard = this.stage, front = Math.abs(off) < 0.6;
     if (p.down) { this.do('Idle', { sec: 1 }); return; }
     if (this.rest > 0 || !front) { this.do('Walk', { sec: clamp(this.rest, 0.5, 1.6), turn: 1 }); this.rest = 0; return; }
     const can = [];
@@ -96,10 +99,10 @@ export class Boss {
   spit() {
     const n = 1 + this.stage, H = this.g.world.H;
     const one = (k) => () => {
-      const pl = this.g.pl, from = this.at('Belly', 0, 1.9, 4.6);
+      const pl = this.prey(), from = this.at('Belly', 0, 1.9, 4.6);
       for (let i = 0; i < n; i++) {
         const T = 1.12, lead = i ? 0.4 : 0.92, a = Math.random() * TAU, q = k === 1 ? 0 : 2.4, tx = pl.x + pl.vx * lead * T + Math.cos(a) * (q + i * 4), tz = pl.z + pl.vz * lead * T + Math.sin(a) * (q + i * 4), ty = heightAt(H, tx, tz) + 0.4, G = 11;
-        this.g.physics.send({ t: 'shot', kind: K.ember, r: 0.75, x: from[0], y: from[1], z: from[2], vx: (tx - from[0]) / T, vy: (ty - from[1]) / T + G * T * 0.5, vz: (tz - from[2]) / T, g: G, dmg: 1, own: 2, life: 4 });
+        this.g.physics.send({ t: 'shot', kind: K.ember, r: 0.75, x: from[0], y: from[1], z: from[2], vx: (tx - from[0]) / T, vy: (ty - from[1]) / T + G * T * 0.5, vz: (tz - from[2]) / T, g: G, dmg: 1, own: 2, life: 4, from: -1 });
         this.marks.push({ x: tx, y: ty - 0.4, z: tz, r: 3.4, t: 0, T });
       }
       this.g.sound.play('boss_spit', { p: from, v: 0.9, ref: 60 }); this.puff(from, 14);
@@ -255,10 +258,10 @@ export class Boss {
     const g = this.g, o = this.o; this.t += t * this.pace;
     while (this.hits.length && this.t >= this.hits[0][0]) this.hits.shift()[1]();
     // Turning and walking.
-    const want = Math.atan2(g.pl.x - this.x, g.pl.z - this.z), off = angleDelta(this.yaw, want), turn = (o.turn || 0) * (this.act === 'Walk' || this.t < 0.9 ? 1 : 0);
+    const prey = this.prey(), want = Math.atan2(prey.x - this.x, prey.z - this.z), off = angleDelta(this.yaw, want), turn = (o.turn || 0) * (this.act === 'Walk' || this.t < 0.9 ? 1 : 0);
     this.yaw += clamp(off, -1, 1) * clamp01(turn * 2 * t * (o.rush ? 0.8 : 1));
     let v = 0;
-    if (this.act === 'Walk') { const d = Math.hypot(g.pl.x - this.x, g.pl.z - this.z); v = (o.rush ? 12.5 : 4.6 * (1.15 + this.stage * 0.18)) * (o.rush ? 1 : clamp01((d - 7) / 3) * clamp01(1.4 - Math.abs(off))); this.step(v, t); }
+    if (this.act === 'Walk') { const d = Math.hypot(prey.x - this.x, prey.z - this.z); v = (o.rush ? 12.5 : 4.6 * (1.15 + this.stage * 0.18)) * (o.rush ? 1 : clamp01((d - 7) / 3) * clamp01(1.4 - Math.abs(off))); this.step(v, t); }
     this.v0 = damp(this.v0 || 0, v, 3.2, t);
     this.x += Math.sin(this.yaw) * this.v0 * t; this.z += Math.cos(this.yaw) * this.v0 * t;
     const r = Math.hypot(this.x, this.z), M = PLAY_RADIUS - 8; if (r > M) { this.x *= M / r; this.z *= M / r; }
@@ -325,4 +328,3 @@ export class Boss {
 }
 const TMP = new THREE.Vector3();
 const names = (r) => { const l = []; r.traverse((n) => l.push(n)); return l; };
-void MAT; void C;

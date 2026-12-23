@@ -23,13 +23,17 @@ import { MAT } from '../world/build.js';
 import { buildWorld } from '../world/layout.js';
 import { Boss } from './boss.js';
 import { Camera } from './camera.js';
+import { Deeds } from './deeds.js';
 import { Foes } from './foes.js';
 import { Flight } from './flight.js';
 import { Impacts } from './impacts.js';
 import { Input } from './input.js';
 import { Leaps } from './leaps.js';
 import { Mage } from './mage.js';
+import { Memories } from './memories.js';
 import { Moves } from './moves.js';
+import { Portrait } from './portrait.js';
+import { Powers } from './powers.js';
 import { React } from './react.js';
 import { Sight } from './sight.js';
 import { Spells } from './spells.js';
@@ -41,7 +45,7 @@ export class Game {
     this.canvas = canvas; this.root = ui;
     this.input = new Input(canvas);
     this.time = 0; this.dt = 0;
-    this.pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 1, ride: 0, glide: 0, dash: 0, hp: 100, ice: 0, down: 0, dashes: 1, air: 0, id: 0, skate: 0, step: 0, carve: 0 };
+    this.pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 1, ride: 0, glide: 0, dash: 0, hp: 100, ice: 0, down: 0, dashes: 1, air: 0, id: 0, skate: 0, step: 0, carve: 0, wall: 0, wallA: 0, hook: 0, hx: 0, hy: 0, hz: 0, dive: 0, coat: 0, decoyT: 0, guard: 0, trick: 0, trickT: 0, decoy: 0, dx: 0, dy: 0, dz: 0 };
     this.move = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0, carry: 0 };
     this.clock = 0; this.running = false; this.speed = 0;
     this.hold = 0; this.slowT = 0; this.slowTo = 1; this.white = 0; this.hurtK = 0; this.warmth = 0;
@@ -90,7 +94,7 @@ export class Game {
     this.traces = new Traces(this);
     this.react = new React(this); this.impacts = new Impacts(this); this.flight = new Flight(this);
     const [mage, cinder, boss] = await figures;
-    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.leaps = new Leaps(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
+    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
     this.story = new Story(this);
     this.sound.load();
     step(0.8); performance.mark('built');
@@ -116,18 +120,23 @@ export class Game {
     on.left = () => this.playing && s.left(); on.leftup = () => s.leftUp();
     on.right = () => this.playing && s.right(); on.rightup = () => s.rightUp();
     on.wheel = (d) => this.playing && s.turn(d);
+    on.middle = () => this.playing && this.powers.grab(); on.middleup = () => this.powers.let();
     on.key = (k, e) => {
       this.sound.wake();
       if (this.ui?.key(k, e)) return;
       if (!this.playing) return;
+      const w = this.powers, t = TAPS[k]; if (t && w.tap(t)) return; // on a ball in the air the keys that steer turn the mage
       if (k === 'Space') this.move.jump = 1;
+      else if (k === 'KeyR') w.grab();
+      else if (k === 'KeyC') w.dive();
+      else if (k === 'KeyX') w.leave();
       else if (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyF') this.move.dash = 1; // F too: five quick taps on Shift bring up a Windows dialog
       else if (k === 'KeyE') { if (!s.mount()) this.move.ride = 1; }
       else if (k === 'KeyQ') s.right();
       else if (k === 'KeyM') { this.sound.muted = !this.sound.muted; }
       else { const n = SLOTS.indexOf(k); if (n >= 0) s.choose(n); }
     };
-    on.keyup = (k) => { if (k === 'KeyQ') s.rightUp(); };
+    on.keyup = (k) => { if (k === 'KeyQ') s.rightUp(); else if (k === 'KeyR') this.powers.let(); };
     on.unlock = () => this.ui?.unlocked();
   }
 
@@ -191,7 +200,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh();
+    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -227,6 +236,7 @@ export class Game {
       const k = far ? 1 : a;
       pl.x = lerp(p[0], q[0], k); pl.y = lerp(p[1], q[1], k); pl.z = lerp(p[2], q[2], k); pl.vx = q[3]; pl.vy = q[4]; pl.vz = q[5];
       pl.ground = q[6]; pl.ride = q[7] ? lerp(p[7] || q[7], q[7], k) : 0; pl.glide = q[8]; pl.dash = q[9]; pl.hp = q[10]; pl.ice = q[11]; pl.down = q[12]; pl.dashes = q[13]; pl.air = q[14]; pl.id = q[15]; pl.skate = q[16]; pl.step = q[17]; pl.carve = lerp(p[18], q[18], k);
+      pl.wall = q[19]; pl.wallA = q[20]; pl.hook = q[21]; const h = p[21] === q[21] ? k : 1; pl.hx = lerp(p[22], q[22], h); pl.hy = lerp(p[23], q[23], h); pl.hz = lerp(p[24], q[24], h); pl.dive = q[25]; pl.coat = q[26]; pl.decoyT = q[27]; pl.guard = q[28]; pl.trick = q[29]; pl.trickT = p[29] === q[29] && p[30] <= q[30] ? lerp(p[30], q[30], k) : q[30]; pl.decoy = q[31]; pl.dx = q[32]; pl.dy = q[33]; pl.dz = q[34];
       this.clock = lerp(this.prev.clock, this.cur.clock, a);
       this.speed = Math.hypot(pl.vx, pl.vz);
     }
@@ -234,15 +244,17 @@ export class Game {
     if (!this.paused) spells.update(dt);
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
+    this.portrait?.update(dt);
+    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, keep: pl.dive ? 42 : pl.hook && pl.hook !== 3 ? 22 : 0, pull: pl.hook === 2 || pl.hook === 4, lean: (this.mage?.roll || 0) + (this.powers?.tilt || 0) });
 
-    U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || camera.free || camera.mix > 0.02 ? 0 : 1);
+    U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || (!this.portrait?.on && (camera.free || camera.mix > 0.02)) ? 0 : 1);
 
     e.begin();
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
+    this.powers?.before(dt * rate, L);
     this.balls.update(a, cp);
-    this.mage?.update(dt * rate, L); this.moves?.update(dt * rate); this.leaps?.update(dt * rate);
+    this.portrait?.light(L); this.mage?.update(this.portrait?.on ? dt : dt * rate, L); this.moves?.update(dt * rate); this.powers?.update(dt * rate, L); this.leaps?.update(dt * rate); this.deeds?.update(dt * rate);
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L);
@@ -318,6 +330,7 @@ export class Game {
 }
 
 const EMBER = [1.5, 0.3, 0.03], VIOLET = [0.62, 0.42, 1.5];
+const TAPS = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 3, ArrowLeft: 3, KeyD: 4, ArrowRight: 4, ShiftLeft: 5, ShiftRight: 5 }; // tricks
 const SLOTS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft'];
 
 // The top of the brick chimney, if the house has one.

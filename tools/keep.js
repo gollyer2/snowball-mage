@@ -3,7 +3,7 @@ const g = sm, st = g.story, out = {}; localStorage.removeItem('snowball-mage.win
 g.physics.send({ t: 'god', on: true });
 const h = g.hearths.find((q) => q.s.name === 'cottage'); g.physics.send({ t: 'put', x: h.x + 14, z: h.z + 16 }); await T.go(0.3);
 for (let k = 0; k < 8 && !h.counted; k++) { g.physics.send({ t: 'blast', x: h.x, y: T.G(h.x, h.z) + 2, z: h.z, r: 11, power: 26, crater: 4 }); await T.go(0.7); }
-g.physics.send({ t: 'clearFoes' }); await T.go(4); while (st.points && ['hands', 'cinder', 'hail', 'shock', 'wind'].some((k) => st.learn(k)));
+g.physics.send({ t: 'clearFoes' }); await T.go(4); while (st.points && ['hands', 'cinder', 'hail', 'shock', 'glacier'].some((k) => st.learn(k)));
 g.camera.yaw = 0.7; g.camera.pitch = -0.1; await T.go(5);
 const N = g.world.firstExtra, look = () => ({ loose: g.cur.loose, state: [...g.blocks.state.subarray(0, N)], pos: Array.from(g.blocks.cur.subarray(0, N * 3)), H: Array.from(g.world.H), pl: [g.pl.x, g.pl.y, g.pl.z], story: [st.out, st.points, st.earned, st.flakes, st.falls, Math.round(st.time)], know: [...g.spells.know].join(), slots: g.spells.slots.join() });
 const a = look(); await snap('keep_a'); const t0 = performance.now(); st.keep(); out.ms = (performance.now() - t0).toFixed(1); out.kb = Math.round(localStorage.getItem('snowball-mage.winter').length / 1024);

@@ -1,6 +1,6 @@
 // Off the ground and back to it: jumps, the flower of ice under the second one, landings light and heavy, getting
 // onto a snowball and off it again, the surge out of a ball, and what a blow does to the mage.
-import { clamp01, lerp, smooth, TAU } from '../core/util.js';
+import { clamp01, smooth, TAU } from '../core/util.js';
 import { GLOW } from '../render/blast.js';
 import { Flowers } from '../render/flower.js';
 import { C, P, S, T } from '../render/particles.js';
@@ -158,7 +158,7 @@ export class Leaps {
     g.impacts.later(0.55, () => { // the body meets the snow
       const { pl } = g; if (!pl.down) return; const on = this.under(pl.x, pl.y, pl.z); this.cam.shove(0, -3.5, 0); s.play('land', { v: 0.7, rate: 0.8 });
       if (on === 'snow') { const a = m.yaw; this.wall(pl.x, pl.y, pl.z, 0.55, -0.5); this.kick(pl.x, pl.y, pl.z, 0, 0, 0.15); this.stir(pl.x, pl.y, pl.z, 1.3, 22); m.dusty(0.9); if (g.moves.snowy(pl.x, pl.y, pl.z)) g.snow.cut(4, pl.x, pl.z, 0.42, 0.15, 0.10, a, 0.55); } else if (on === 'ice') this.chip(pl.x, pl.y, pl.z, 0.5); else this.dust(pl.x, pl.y, pl.z, 0.8);
-    }); void e;
+    });
   }
   // On the feet again, and the snow is shaken off.
   rise() { const { g, m, s } = this; g.impacts.later(0.75, () => { if (g.pl.down) return; m.shake(1); this.stir(g.pl.x, g.pl.y + 0.9, g.pl.z, 0.9, 16, 0.7); s.play('step_snow', { v: 0.4, rate: 1.2 }); }); }
@@ -204,6 +204,5 @@ export class Leaps {
     }
     // Snow on the robe melts, or sifts off while running.
     if (m.powder > 0.02) { this.melt += dt * m.powder * (g.speed > 5 ? 26 : 7) * q; while (this.melt > 1) { this.melt--; const a = R() * TAU; p.dot(S.flake, pl.x + Math.cos(a) * 0.3, pl.y + 0.6 + R() * 0.9, pl.z + Math.sin(a) * 0.3, pl.vx * 0.5 + r2(0.6), -0.2 - R() * 0.4, pl.vz * 0.5 + r2(0.6), 0.8 + R() * 0.6, 0.028, 0.012, PALE, { drag: 1.5, pull: 1.2, swirl: 1.5 }); } }
-    void lerp;
   }
 }

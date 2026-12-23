@@ -46,11 +46,11 @@ export class Camera {
     const wide = this.far ? 1 : 0;
     const back = (f.ride ? 5.4 + big * 2.75 : 4.6 + grow * 2.75) * (1 + wide * 0.75), up = (f.ride ? 1.9 + big * 0.62 : 1.62 + grow * 0.46) + wide * 0.45, side = f.ride ? 0.2 : 0.74 + grow * 0.98 + wide * 0.3;
     const go = grow > 0 ? 6.5 : 4; // the whole ball stays in sight while it grows
-    this.want = damp(this.want, back + (f.down ? 1.6 : 0), go, dt); this.up = damp(this.up, up, go, dt); this.side = damp(this.side, side, 4, dt);
+    this.want = damp(this.want, back + (f.down ? 1.6 : 0) + (f.keep > 30 ? 1.3 : f.keep ? 0.8 : 0), go, dt); this.up = damp(this.up, up + (f.pull ? 0.42 : 0), go, dt); this.side = damp(this.side, side + (f.pull ? 1.05 : 0), f.pull ? 7 : 4, dt);
     // Level movement is followed at once; steps and landings are smoothed. A snow step runs ahead of the eye for a moment.
     this.tie = f.dash ? 15 : damp(this.tie ?? 40, 40, 7, dt);
     this.x = damp(this.x, f.x, this.tie, dt); this.z = damp(this.z, f.z, this.tie, dt);
-    this.y = Math.abs(f.y - this.y) > 6 ? f.y : damp(this.y, f.y, f.ride ? 9 : 14, dt);
+    this.y = Math.abs(f.y - this.y) > 6 ? f.y : damp(this.y, f.y, (this.keep = damp(this.keep ?? 14, f.keep || (f.ride ? 9 : 14), 9, dt)), dt);
     // When something great falls out of the sky ahead, the view lifts just far enough to show it and follows it down.
     let lifted = 0; const w = this.heaven, eye = this.cam.position; this.heaven = null;
     if (w) { const ex = w[0] - eye.x, ez = w[2] - eye.z, off = Math.abs(angleDelta(Math.atan2(-ex, -ez), this.yaw)); lifted = clamp(Math.atan2(w[1] - eye.y, Math.hypot(ex, ez)) - this.pitch - this.fov * 0.0056, 0, 0.32) * smooth(0.95, 0.55, off); }
@@ -95,7 +95,7 @@ export class Camera {
     c.quaternion.setFromEuler(this.e);
     c.fov = (this.fov + this.wide) * (1 - 0.24 * this.near);
     if (this.free || this.mix > 0.001) {
-      this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || 3, dt);
+      this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || this.quick || 3, dt); if (this.mix < 0.002 && !this.free) this.quick = 0;
       const v = this.free || this.last;
       if (v) {
         this.last = v;

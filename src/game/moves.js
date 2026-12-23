@@ -1,6 +1,6 @@
 // What the mage's own movements do to the world: the snow step, the skates, jumps and landings. The
 // simulation says that something has happened, this shows it.
-import { clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
+import { clamp01, damp, lerp, TAU } from '../core/util.js';
 import { C, P, S } from '../render/particles.js';
 import { Blades, Ghosts, Ribbon, Streaks } from '../render/step.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
@@ -83,11 +83,11 @@ export class Moves {
   // Away at the very last moment: the world holds its breath.
   perfect(e) {
     const { p, g } = this, [x, y, z] = e.p;
-    g.slow(0.16, 1.05 * (g.spells.up?.hush || 1)); this.hush = 1; this.s.play('perfect', { v: 0.9, clear: true }); this.s.dip(0.45);
+    const more = g.mem.has('hush'); g.slow(0.16, more ? 2.1 : 1.05); if (more) g.powers.sharp = 5; this.hush = 1; this.s.play('perfect', { v: 0.9, clear: true }); this.s.dip(0.45);
     this.fx.wave([x, y + 1, z], 11, 1.5, 0.75); this.fx.flash([x, y + 1.2, z], [5, 8, 11], 12, 0.5);
     for (let i = 0; i < 44; i++) { const a = (i / 44) * TAU, c = Math.cos(a), s = Math.sin(a); p.dot(i & 1 ? S.crystal : S.flake, x + c * 0.7, y + 0.9 + r2(0.9), z + s * 0.7, c * (6 + R() * 5), r2(3) + 1, s * (6 + R() * 5), 0.9 + R() * 0.7, i & 1 ? 0.13 : 0.07, 0.02, SHINE, { drag: 2.6, pull: 0.4, swirl: 2 }); }
     if (this.snowy(x, y, z)) g.snow.frost(x, z, 2.1, 1);
-    g.stats.perfect = (g.stats.perfect || 0) + 1; g.story?.trick?.('perfect'); this.cam.add(0.1);
+    g.stats.perfect = (g.stats.perfect || 0) + 1; this.cam.add(0.1);
   }
 
   // ------------------------------------------------------------------------------------------- on skates
@@ -144,7 +144,7 @@ export class Moves {
     });
     const ice = this.blades.k, want = pl.skate && !pl.down && !pl.ride ? 1 : 0;
     if (want && ice < 0.02 && dt > 0) { this.s.play('freeze', { v: 0.22, rate: 1.9, clear: true }); for (const f of M.feet) if (f.b) { const w = f.b.getWorldPosition(M.v); for (let i = 0; i < 8; i++) p.dot(S.crystal, w.x + r2(0.2), w.y, w.z + r2(0.3), pl.vx * 0.7 + r2(1.5), R() * 1.5, pl.vz * 0.7 + r2(1.5), 0.4, 0.05, 0.01, SHINE, { drag: 2, pull: 3 }); } }
-    this.blades.set(damp(ice, want, want ? 13 : 7, dt)); void lerp; void smooth;
+    this.blades.set(damp(ice, want, want ? 13 : 7, dt));
   }
 
   // A foot pushes off: called by the mage's stride. s: -1 left, 1 right
@@ -159,4 +159,3 @@ export class Moves {
 
   near(p) { const c = this.g.engine.cam.position; return Math.hypot(p[0] - c.x, p[1] - c.y, p[2] - c.z); }
 }
-void clamp;

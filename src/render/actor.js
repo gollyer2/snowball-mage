@@ -26,7 +26,7 @@ const GONE = /* glsl */ `uniform vec4 uGone;
   float gone(vec3 r){ if(uGone.x<=.001) return 0.; float q=nz(r.xy*7.+r.z*5.)*.34+nz(r.zy*19.+r.x*11.)*.20+nz(r.xz*43.+r.y*29.)*.08+.5; float e=uGone.x*1.2-.08-q; if(e>0.) discard; return smoothstep(-.24,0.,e); }`;
 
 const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
-  uniform sampler2D uMap, uNor, uOrm, uEmi; uniform vec4 uLook; uniform vec3 uTint, uBase, uEmC; uniform vec2 uRM; uniform float uSeed; uniform vec3 uKind;
+  uniform sampler2D uMap, uNor, uOrm, uEmi; uniform vec4 uLook; uniform vec3 uTint, uBase, uEmC; uniform vec2 uRM; uniform float uSeed, uCoat; uniform vec2 uWarm; uniform vec3 uKind;
   varying vec3 vP, vN, vR; varying vec2 vU;
   vec3 bent(vec3 N, vec3 P, vec2 uv, vec3 n){
     vec3 p1=dFdx(P), p2=dFdy(P); vec2 u1=dFdx(uv), u2=dFdy(uv); vec3 a=cross(p2,N), b=cross(N,p1); vec3 T=a*u1.x+b*u2.x, B=a*u1.y+b*u2.y;
@@ -50,11 +50,19 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     #endif
     if(uLook.x>.001){ float q=nz(vP.xz*5.+vP.y*3.)*.5+.5, f=smoothstep(1.-uLook.x*1.25,1.12-uLook.x*1.25,q*.6+N.y*.2+.2);
       vec3 ice=lit(vec3(.36,.68,.85),normalize(mix(N0,N,.5)),V,vP,.16,0.,ao,sh,.5,vec3(.3,.7,.9))+skyLight(reflect(-V,N0))*.35+vec3(.05,.25,.4)*.5; c=mix(c,ice,f*.92); }
+    // Warmth out of the chest, wave after wave, along the seams first.
+    if(uWarm.x>0.){ vec3 q=vR-vec3(0.,1.10,.12); float d=length(q*vec3(1.,.82,1.)), w=exp(-pow((d-uWarm.y)/.12,2.)), e=exp(-d*d*16.), s=1.-smoothstep(.35,.9,ao); c+=vec3(1.,.34,.06)*uWarm.x*(w*(.55+2.4*s)+e*1.1*exp(-uWarm.y*2.2)); }
     // Snow that has settled on the upper sides.
     if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12); if(uKind.z<.999) t*=smoothstep(1.02-uKind.z,1.30-uKind.z,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
+    // A coat of snow: thick on hat, shoulders and hem, in patches with a rounded edge everywhere else, and none in the face.
+    if(uCoat>0.){ float m=N0.y*.40+nz(vR.xy*4.3+vR.z*3.1)*.30+nz(vR.zy*11.-vR.x*9.)*.14+nz(vR.xz*31.+vR.y*23.)*.05+.20*smoothstep(1.02,1.30,vR.y)+.17*smoothstep(.55,.12,vR.y), th=mix(1.05,.235,uCoat);
+      m-=2.*smoothstep(.04,.12,vR.z)*smoothstep(1.27,1.33,vR.y)*smoothstep(1.66,1.60,vR.y)+.22*smoothstep(1.28,1.34,vR.y)*smoothstep(1.64,1.58,vR.y); float t=smoothstep(th,th+.045,m), h=smoothstep(th,th+.30,m)*.030+nz(vR.xy*37.+vR.z*29.)*.0022+nz(vR.zy*83.-vR.x*61.)*.0009;
+      if(t>.004){ vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dFdx(h)*r1+dFdy(h)*r2), Nc=normalize(abs(de)*N0-g*.8); if(dot(Nc,V)<0.02) Nc=normalize(Nc+V*.3); c=mix(c*mix(1.,.72,smoothstep(th-.10,th,m)),snowLit(vec3(.80,.86,.95),Nc,V,vP,mix(.66,1.,smoothstep(th,th+.22,m)),sh,.7),t); } }
     c+=vec3(1.4,1.15,.9)*uLook.z*(.4+1.4*pow(1.-nv,2.));
     if(ed>0.) c=mix(c,snowLit(vec3(.88,.93,1.),N0,V,vP,1.,max(sh,.4),.8)+vec3(.35,.62,.95)*pow(ed,3.)*1.3,sat(ed*1.5));
     gl_FragColor=vec4(fogged(c,vP),1.); }`;
+
+export const FIGURE = { VS, FS }; // for whoever wears something of the figure's
 
 // The fire behind the door and in the eyes.
 const FIRE = /* glsl */ `${HEAD}${LIGHT}
@@ -102,7 +110,7 @@ export class Actor {
     else if (/crystal/.test(name) || /_Crystal/.test(m.name)) { fs = CRYSTAL; own.uTint = { value: new THREE.Vector3(...(this.o.crystal || [0.35, 1.1, 1.7])) }; this.crystalTint = own.uTint; }
     else {
       const t = (x, d) => { if (x) { x.anisotropy = 8; return x; } return d; };
-      Object.assign(own, { uMap: { value: t(s.map, WHITE) }, uNor: { value: t(s.normalMap, FLAT) }, uOrm: { value: t(s.roughnessMap || s.metalnessMap, ORM) }, uEmi: { value: t(s.emissiveMap, WHITE) }, uKind: { value: new THREE.Vector3(this.o.bump ?? 1, this.o.emit ?? 1, this.o.snow ?? 0) } });
+      Object.assign(own, { uMap: { value: t(s.map, WHITE) }, uNor: { value: t(s.normalMap, FLAT) }, uOrm: { value: t(s.roughnessMap || s.metalnessMap, ORM) }, uEmi: { value: t(s.emissiveMap, WHITE) }, uKind: { value: new THREE.Vector3(this.o.bump ?? 1, this.o.emit ?? 1, this.o.snow ?? 0) }, uCoat: { value: 0 }, uWarm: { value: new THREE.Vector2(0, 0) } });
       Object.assign(own, { uBase: { value: new THREE.Vector3(s.color.r, s.color.g, s.color.b) }, uRM: { value: new THREE.Vector2(s.roughness, s.metalness) }, uEmC: { value: new THREE.Vector3(s.emissive.r, s.emissive.g, s.emissive.b).multiplyScalar(s.emissiveIntensity ?? 1) } });
       if (s.normalMap) defines.BUMP = 1;
       if (own.uEmC.value.lengthSq() > 0) defines.EMIT = 1;

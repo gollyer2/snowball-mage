@@ -23,14 +23,11 @@ export const NODES = {
   shock: { name: 'Fire and Ice Snowball', arm: 'mix', tier: 1, need: ['hail', 'cinder'], kind: K.shock, form: 'shock', cd: 5, text: 'Half frost, half ember. It freezes everything, holds its breath, and bursts.' },
   frostfire: { name: 'Frostfire Snowball', arm: 'mix', tier: 2, need: ['shock', 'glacier', 'keg'], kind: K.frostfire, form: 'frostfire', cd: 8, text: 'Its blue fire runs from stone to stone and turns each one to glass.' },
   hole: { name: 'Black Hole Snowball', arm: 'gravity', tier: 1, late: true, kind: K.hole, form: 'hole', cd: 11, text: 'A snowball so heavy that everything falls into it, and then out again.' },
-  heavy: { name: 'Heavy Snowballs', arm: 'gravity', tier: 2, need: ['hole'], late: true, text: 'Big snowballs weigh twice as much and shake the ground where they land.' },
+  heavy: { name: 'Heavy Snowballs', arm: 'gravity', tier: 2, need: ['hole'], late: true, text: 'Big snowballs weigh twice as much. The ground jumps where they land, and so does everyone on it.' },
   moon: { name: 'Moon Snowball', arm: 'gravity', tier: 3, need: ['heavy'], late: true, form: 'moon', cd: 22, text: 'Throw a snowball into the sky. The moon comes back down.' },
   breath: { name: 'Time Stop Snowball', arm: 'time', tier: 1, late: true, form: 'time', cd: 15, text: 'While it hangs over you, time stands still for all but you. What you throw waits in the air, then lands together.' },
   rewind: { name: 'Rewind Snowball', arm: 'time', tier: 2, need: ['breath'], late: true, form: 'rewind', cd: 13, text: 'It spins backwards and takes the last eight seconds with it. Walls stand up again, and you can knock them down twice.' },
   echo: { name: 'Echo Snowballs', arm: 'time', tier: 3, need: ['rewind'], late: true, text: 'Every snowball you throw is thrown again a second later.' },
-  wind: { name: 'Second Wind', arm: 'mage', tier: 1, text: 'Dash twice, and run a little faster.' },
-  scarf: { name: 'Long Scarf', arm: 'mage', tier: 2, need: ['wind'], text: 'Hold Space in the air to glide on your scarf.' },
-  heart: { name: 'Snow Heart', arm: 'mage', tier: 3, need: ['scarf'], text: 'Your warmth comes back by itself once nothing has hit you for a while.' },
 };
 for (const k in NODES) { NODES[k].id = k; NODES[k].need = NODES[k].need || []; NODES[k].spell = !!NODES[k].cd; }
 export const LATE_AT = 6; // points spent before gravity and time open
@@ -59,13 +56,8 @@ export class Spells {
     if (this.know.has(id)) return;
     this.know.add(id);
     if (NODES[id].spell) { this.slots.push(id); this.pick = this.slots.length - 1; this.cd[id] = 0; }
-    this.apply();
   }
-  forget() { this.know.clear(); this.slots.length = 0; this.pick = 0; this.apply(); }
-  apply() {
-    const k = this.know;
-    this.g.physics.send({ t: 'up', up: { dashes: k.has('wind') ? 2 : 1, speed: k.has('wind') ? 1.08 : 1, glide: k.has('scarf') ? 1 : 0, heal: k.has('heart') ? 4 : 0 } });
-  }
+  forget() { this.know.clear(); this.slots.length = 0; this.pick = 0; }
   get spell() { return this.slots[this.pick]; }
   choose(i) { if (i >= 0 && i < this.slots.length && i !== this.pick) { this.pick = i; this.g.sound.play('ui_move', { v: 0.35, clear: true }); this.g.ui?.pickChanged(); } }
   // The wheel. With a big snowball it winds up the throw (d −1: harder), with empty hands it chooses a spell.
@@ -102,6 +94,7 @@ export class Spells {
   left() { // pressed: the first one leaves at once
     if (this.g.pl.down || this.carry.toss()) return;
     if (this.carry.on || this.flying) return;
+    if (this.g.powers?.click()) { this.lastThrow = this.g.time; return; } // caught it, or thrown it back
     this.held = 1e-4; this.holding = 'left';
     this.quick(0);
   }
@@ -139,7 +132,7 @@ export class Spells {
     g.sound.play('throw', { v: 0.55, rate: kind ? 0.85 : 1, spread: 0.09 });
     if (kind === K.fire || kind === K.shock || kind === K.frostfire) g.sound.play('fire_whoosh', { v: 0.5 });
     if (id) this.spend(id);
-    this.later(0.03, () => this.loose(kind, r, this.hand(), this.aim().p, 1, a));
+    this.later(0.03, () => { const from = this.hand(), to = this.aim().p, w = this.g.powers; this.loose(kind, r, from, to, w ? w.edge(from) : 1, a); w?.follow(to); });
     g.camera.kick = Math.min(1, g.camera.kick + 0.25);
   }
 

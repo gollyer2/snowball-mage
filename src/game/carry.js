@@ -67,8 +67,8 @@ export class Carry {
 
   fly(o) {
     const { g, s } = this, { r, kind, id, step } = o, from = [...this.p], w = this.way(from, r, step).v, hands = s.know.has('hands'); this.on = null;
-    if (id) s.spend(id);
-    s.fire({ t: 'ball', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 1, hurled: step, heavy: s.know.has('heavy'), split: kind === K.fire && s.know.has('keg') ? 6 : 0, max: hands ? 6.5 : 5 });
+    if (id) s.spend(id); g.deeds?.thrown(from); g.powers?.follow(s.aim().p);
+    s.fire({ t: 'ball', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: g.powers?.edge(from) || 1, hurled: step, heavy: s.know.has('heavy'), split: kind === K.fire && s.know.has('keg') ? 6 : 0, max: hands ? 6.5 : 5 });
     // Going far: the eye follows it to where it comes down.
     const h = g.sight.path(from, w, r, kind === K.snow && r > 0.85), far = Math.hypot(h.q[0] - from[0], h.q[2] - from[2]); this.chase = step > 2 && far > 42 ? { from, w, t: 0, T: h.t, q: [...h.q], k: clamp01((far - 42) / 50) } : null;
     s.forge.gone(w); g.react.puffAt(from, kind, w, r); g.stats.hurled = (g.stats.hurled || 0) + 1; this.blow(from, w, r, step, kind);

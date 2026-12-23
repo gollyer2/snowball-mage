@@ -247,12 +247,12 @@ export class Skills {
   // ------------------------------------------------------------------------------------ a snowman, mistaken
 
   leave(yaw) {
-    const { s } = this, p = s.pl, { R } = s, v = Math.hypot(p.vx, p.vz), a = v > 2.5 ? [-p.vx / v, -p.vz / v] : [-Math.sin(yaw), -Math.cos(yaw)];
-    // behind the runner; in front of someone who stands; to the side where there is no room
+    const { s } = this, p = s.pl, { R } = s, v = Math.hypot(p.vx, p.vz), c = Math.cos(yaw), n = Math.sin(yaw), a = v > 2.5 ? [(-p.vx / v) * 0.45 - c * 0.89, (-p.vz / v) * 0.45 + n * 0.89] : [-n * 0.62 - c * 0.78, -c * 0.62 + n * 0.78]; { const l = Math.hypot(a[0], a[1]) || 1; a[0] /= l; a[1] /= l; }
+    // Always to the left, where the one who made it sees it: behind a runner, in front of someone who stands. Somewhere else where there is no room.
     const free = (x, z) => !s.world.castShape({ x: p.x, y: p.y + 0.9, z: p.z }, ID, { x, y: 0, z }, new R.Ball(0.45), 0, 1.5, true, undefined, grp(B.player, B.held | B.chunk | B.tree | B.ball));
     let d = a; for (const q of [a, [-a[1], a[0]], [a[1], -a[0]], [-a[0], -a[1]]]) if (free(q[0], q[1])) { d = q; break; }
     if (this.decoy) this.gone();
-    const x = p.x + d[0] * 1.45, z = p.z + d[1] * 1.45, y = Math.max(p.y, floorAt(s.H, x, z)) + 0.05;
+    const x = p.x + d[0] * 1.6, z = p.z + d[1] * 1.6, y = Math.max(p.y, floorAt(s.H, x, z)) + 0.05;
     const body = s.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x, y + 0.86, z).lockRotations().setLinearDamping(1.5));
     const col = s.world.createCollider(R.ColliderDesc.capsule(0.4, 0.46).setDensity(3).setFriction(1).setCollisionGroups(grp(B.player, ALL & ~B.player & ~B.small)), body);
     s.tags.set(col.handle, T_DECOY);
@@ -367,8 +367,15 @@ export class Skills {
   // The same for a big one, which has more of a mind of its own.
   lean(b, v) {
     const { s } = this; if (!s.pl.up.curve || !b.hurled || b.wave || b.air < 0.05) return;
-    const f = Math.hypot(v.x, v.z); if (f < 6) return; const to = this.almost(b.x, b.y, b.z, v.x, v.y, v.z, 3 + b.r); if (!to) return;
-    const dx = to[0] - b.x, dz = to[2] - b.z, x = v.x / f, z = v.z / f, side = dx * -z + dz * x, a = clamp(side * 5, -15, 15) * DT; v.x += -z * a; v.z += x * a; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
+    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9;
+    // How far beside its way somebody stands, how far above or below, and how soon it gets there. One even curve takes it to them.
+    const see = (X, Y, Z, r) => {
+      const dx = X - b.x, dz = Z - b.z, t = dx * x + dz * z, m = dz * x - dx * z, T = t / f, q = t + Math.abs(m) * 3; if (t < 1.2 || t > 36 || q > w || Math.abs(m) - r > Math.min(4 + b.r, 1 + t * 0.42)) return;
+      const h = Y + b.r * 0.35 - (b.y + v.y * T - 6.5 * T * T); if (Math.abs(h) > 3 + b.r + r) return; w = q; a = Math.abs(m) < r + b.r * 0.4 ? 0 : clamp((2.3 * m) / (T * T), -30, 30); up = Math.abs(h) < r + b.r * 0.4 ? 0 : clamp((2.3 * h) / (T * T), -30, 12);
+    };
+    for (const q of s.foes) if (q.body && q.state !== 'dead') see(q.x, q.y + 0.42, q.z, 0.2);
+    if (s.boss) { const p = s.boss.p; for (let k = 0; k < p.length; k += 4) see(p[k], p[k + 1], p[k + 2], p[k + 3] * 0.8); }
+    if (!a && !up) return; v.x += -z * a * DT; v.z += x * a * DT; v.y += up * DT; const k = f / (Math.hypot(v.x, v.z) || 1); v.x *= k; v.z *= k; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
 
   // What the picture has to know: 19 … 35 of the player's numbers.

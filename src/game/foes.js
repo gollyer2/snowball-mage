@@ -44,7 +44,7 @@ export class Foes {
       const far = j < 0 || Math.hypot(A[i + 1] - B[j + 1], A[i + 3] - B[j + 3]) > 3, k = far ? 1 : t, o = far ? A : B, s0 = far ? i : j;
       const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, dead = st === 4, aim = st === 6, climbs = st === 7;
       if (!dead) this.count++;
-      f.x = x; f.y = y; f.z = z; f.born += dt;
+      f.x = x; f.y = y; f.z = z; f.born += dt; f.dead = dead;
       f.yaw += angleDelta(f.yaw, A[i + 4]) * (1 - Math.exp(-12 * dt));
       // Which movement plays.
       let want = CLIP[st]; if (st === 0 && sp < 0.6) want = 'Idle';
