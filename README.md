@@ -1,0 +1,59 @@
+# Snowball Mage
+
+> You only ever learned one spell. You learned it very, very well.
+
+![The castle on the hill bursts apart in front of the mage](docs/snowball-mage.jpg)
+
+A browser game for **Winter GenJam 2026** (theme: *snowball*). You are a mage who can do exactly one
+thing: throw snowballs. Small ones, enormous ones, burning ones, frozen ones, ones that fall from the
+sky and one that swallows a barn. Every building in the valley is made of separate stones, beams and
+tiles, and comes down the way you hit it.
+
+Third person, mouse and keyboard, WebGL 2. Inspired by *Small Magic* by blendi; no code, model,
+sound or text of it is used.
+
+## Play it here
+
+```
+npm install
+npm run play       # builds the game and opens it in your browser
+npm run dev        # http://localhost:5187
+npm run build      # dist/, plain files for any web host
+npm run preview    # the finished build on http://localhost:5188
+npm run pack       # builds, then writes release/snowball-mage.zip for itch.io
+```
+
+## How it is put together
+
+| Folder | What is in it |
+|---|---|
+| `src/world` | The shape of the valley and the buildings, piece by piece |
+| `src/physics` | The simulation (Rapier) on its own thread: what holds what up, breaking, rolling, time |
+| `src/render` | Everything drawn: snow that keeps footprints, light, powder, ice, sky, the picture's finish |
+| `src/game` | The mage, the powers, the cinderlings, the boss, the story, the camera |
+| `src/ui`, `src/audio` | Menus, the ability tree, sound and music |
+| `blender` | The scripts that model, rig and animate every mesh in Blender |
+| `tools` | Checks: physics scenes without a browser, a test player that plays the whole game |
+| `docs` | Design and art direction |
+
+## How it is checked
+
+| Command | What it does |
+|---|---|
+| `tools/check-all.sh shots/scenes ride smash topple moon ...` | Plays physics scenes without a browser and measures every step |
+| `node tools/check-world.mjs` | Makes sure that every piece of every building is held up by something |
+| `node tools/bot.mjs long 900 real` | A test player plays the whole game with the player's own controls and notes every wait |
+| `node tools/fresh.mjs long` | Makes sure that nothing is left to compile once play has begun |
+| `node tools/pagework.mjs 74` | Lists what the browser still has to prepare for the interface during play |
+| `python tools/fast.py node tools/gpu.mjs 2560 1440 high` | Times every pass on the graphics card (`fast.py` keeps Windows from putting a test on the slow cores) |
+| `node tools/firefox.mjs FOLDER boss 70` | Plays the boss fight in the Firefox that is installed (`release 12`: the finished build, `look`: pictures with trees in the way) |
+| `node tools/release.mjs` | Unpacks the zip and plays it in a frame, as itch.io shows it, with real clicks and keys |
+
+They play a build with test hooks: `vite build --mode development --outDir .test`, with
+`NODE_ENV=development`. The last one plays the finished build itself.
+
+## Credits
+
+Drawing: [three.js](https://threejs.org) (MIT). Physics: [Rapier](https://rapier.rs) (Apache 2.0).
+Typefaces: Grenze and Grenze Gotisch by Omnibus-Type (SIL Open Font License).
+All licence texts are in `public/licenses.txt`.
