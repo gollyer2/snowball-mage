@@ -43,7 +43,7 @@ float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); retur
 vec3 h33(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
 vec3 h31(float p){ return h33(vec3(p,p*1.7+3.1,p*.31+7.7)); }
 // Smooth noise out of a small picture, about -1..1.
-vec4 nz4(vec2 p){ p=p*(1./256.)*4.; vec2 f=fract(p*64.-.5), i=floor(p*64.-.5); f=f*f*(3.-2.*f); return texture2D(uNoise,(i+f+.5)/64.*.25)*2.-1.; }
+vec4 nz4(vec2 p){ p=p*(1./256.)*4.; vec2 f=fract(p*64.-.5), i=floor(p*64.-.5); f=f*f*(3.-2.*f); return textureLod(uNoise,(i+f+.5)/64.*.25,0.)*2.-1.; }
 float nz(vec2 p){ return nz4(p).x; }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*nz(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 `;

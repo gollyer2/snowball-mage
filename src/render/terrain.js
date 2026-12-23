@@ -264,18 +264,18 @@ export class Terrain {
     const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GROUND}
       uniform highp sampler2DArray uTileN, uTileC; uniform sampler2D uPaint; varying vec3 vP; varying vec2 vG;
       uniform sampler2D uSnowF; uniform vec4 uSnowFo;
-      float fin(vec2 uv){ vec2 a=texture2D(uSnowF,uv).rg; return heaped(a)-a.r; }
-      float hgt(vec2 uv){ vec2 a=texture2D(uSnowA,uv).rg; return max(-a.r,-.13)+heaped(a); }
+      float fin(vec2 uv){ vec2 a=textureLod(uSnowF,uv,0.).rg; return heaped(a)-a.r; }
+      float hgt(vec2 uv){ vec2 a=textureLod(uSnowA,uv,0.).rg; return max(-a.r,-.13)+heaped(a); }
       vec2 tn(vec2 uv,float l){ return texture(uTileN,vec3(uv,l)).rg*2.-1.; }
       void main(){
         vec2 xz=vP.xz, uv=snowUv(xz); if(dot(xz,xz)>35910.) discard; vec3 V=normalize(uCam-vP); float D=distance(uCam,vP);
-        vec4 pt=texture2D(uPaint,xz/384.+.5); vec4 mk=texture2D(uSnowB,uv);
+        vec4 pt=texture2D(uPaint,xz/384.+.5); vec4 mk=textureLod(uSnowB,uv,0.);
         float px=max(uSnowPx.x,D*.00035), md=2.*px/uSnowPx.z;
         float hl=hgt(uv-vec2(px,0.)), hr=hgt(uv+vec2(px,0.)), hd=hgt(uv-vec2(0.,px)), hu=hgt(uv+vec2(0.,px)), hc=hgt(uv);
         vec2 gs=vec2(hr-hl,hu-hd)/md;
         // Boot prints from the fine map, with the shade the low sun leaves in them.
         float fd=0., fs=1., fb=0.; vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5; float fw=smoothstep(.49,.40,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(26.,17.,D);
-        if(fw>0.){ float e=max(1./2048.,D*.00055*uSnowFo.z), t=2.*e/uSnowFo.z; vec4 ff=texture2D(uSnowF,fu); fd=heaped(ff.rg)-ff.r; fb=ff.b*fw; gs+=vec2(fin(fu+vec2(e,0.))-fin(fu-vec2(e,0.)),fin(fu+vec2(0.,e))-fin(fu-vec2(0.,e)))/t*fw*.8;
+        if(fw>0.){ float e=max(1./2048.,D*.00055*uSnowFo.z), t=2.*e/uSnowFo.z; vec4 ff=textureLod(uSnowF,fu,0.); fd=heaped(ff.rg)-ff.r; fb=ff.b*fw; gs+=vec2(fin(fu+vec2(e,0.))-fin(fu-vec2(e,0.)),fin(fu+vec2(0.,e))-fin(fu-vec2(0.,e)))/t*fw*.8;
           vec2 sd=normalize(uSun.xz); float tn=uSun.y/length(uSun.xz); for(int i=1;i<4;i++){ float m=.045*float(i); fs=min(fs,1.-smoothstep(.0,.03,fin(fu+sd*m*uSnowFo.z)-fd-m*tn)); } fs=mix(1.,fs,fw); fd=max(-fd,0.)*fw; }
         // The low sun lays the shade of every heap and edge across the snow beside it.
         if(D<95.){ vec2 sd=normalize(uSun.xz); float tl=uSun.y/length(uSun.xz), s0=0.; for(int i=0;i<7;i++){ float m=.09+float(i)*(.085+.018*float(i)); s0=max(s0,(hgt(uv+sd*m*uSnowPx.z)-hc-m*tl)/(.030+m*.075)); } fs*=1.-smoothstep(-.10,1.,s0)*.92*smoothstep(95.,60.,D); }
@@ -467,9 +467,9 @@ export function makeIce(scene, terrain) {
       void main(){
         vec2 xz=vP.xz; vec3 V=normalize(uCam-vP); float D=distance(uCam,vP); vec2 uv=snowUv(xz);
         // what blades have cut into it: x the groove, y the crushed ice along it
-        vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5, sc=vec2(0.); float fw=smoothstep(.49,.42,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(34.,20.,D); if(fw>0.) sc=texture2D(uSnowF,fu).rg*fw;
+        vec2 fu=(xz-uSnowFo.xy)*uSnowFo.z+.5, sc=vec2(0.); float fw=smoothstep(.49,.42,max(abs(fu.x-.5),abs(fu.y-.5)))*smoothstep(34.,20.,D); if(fw>0.) sc=textureLod(uSnowF,fu,0.).rg*fw;
         float dep=max(vP.y-ground(xz).x,0.);
-        vec4 mk=texture2D(uSnowB,uv); vec2 pr=texture2D(uSnowA,uv).rg;
+        vec4 mk=textureLod(uSnowB,uv,0.); vec2 pr=textureLod(uSnowA,uv,0.).rg;
         // look into it: two layers of cracks at different depths slide over each other
         vec2 par=V.xz/max(V.y,.12);
         vec4 a=texture(uTileC,vec3(xz*.105,${l})), a2=texture(uTileC,vec3((xz-par*.22)*.062+.37,${l})), na=texture(uTileN,vec3(xz*.105,${l})), nb=texture(uTileN,vec3((xz-par*.22)*.062+.37,${l}));

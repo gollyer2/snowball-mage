@@ -42,7 +42,7 @@ export class Post {
         // near and far taps in turn, so that both sides of an edge survive
         float n=min(min(a,b),min(c,d)), f=max(max(a,b),max(c,d)); gl_FragColor=vec4(lin(((int(gl_FragCoord.x)+int(gl_FragCoord.y))&1)==0?n:f)); }`, u);
     this.mAO = pass(`varying vec2 vUv; uniform highp sampler2D uHalf; uniform vec2 uTan,uHalfPx;
-      vec3 vp(vec2 uv){ float z=texture2D(uHalf,uv).r; return vec3((uv*2.-1.)*uTan*z,z); }
+      vec3 vp(vec2 uv){ float z=textureLod(uHalf,uv,0.).r; return vec3((uv*2.-1.)*uTan*z,z); }
       void main(){ vec3 P=vp(vUv); if(P.z>150.){ gl_FragColor=vec4(1.); return; }
         vec2 px=uHalfPx*2.; /* neighbours of the same kind, near or far tap */ vec3 a=P-vp(vUv-vec2(px.x,0.)),b=vp(vUv+vec2(px.x,0.))-P,c=P-vp(vUv-vec2(0.,px.y)),d=vp(vUv+vec2(0.,px.y))-P;
         if(vUv.x<px.x) a=b; if(vUv.x>1.-px.x) b=a; if(vUv.y<px.y) c=d; if(vUv.y>1.-px.y) d=c;
@@ -53,9 +53,9 @@ export class Post {
           float z=texelFetch(uHalf,k,0).r; vec3 v=vec3(((vec2(k)+.5)*uHalfPx*2.-1.)*uTan*z,z)-P; float q=dot(v,v),h=dot(v,N)-bias*(1.+f*2.); occ+=max(h,0.)/(q+.03)*smoothstep(5.5,1.2,q)*R*.62; }
         float ao=clamp(1.-occ/14.*2.3,0.,1.); gl_FragColor=vec4(mix(ao,1.,smoothstep(90.,150.,P.z))); }`, u);
     this.mBlur = pass(`varying vec2 vUv; uniform highp sampler2D uHalf; uniform sampler2D uCol; uniform vec2 uHalfPx;
-      void main(){ float z=texture2D(uHalf,vUv).r,s=0.,w=0.; for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){ vec2 p=vUv+(vec2(x,y)+.5)*uHalfPx; float k=exp(-abs(texture2D(uHalf,p).r-z)*7./(.25+z*.03)); s+=texture2D(uCol,p).r*k; w+=k; } gl_FragColor=vec4(w>.01?s/w:texture2D(uCol,vUv).r); }`, u);
+      void main(){ float z=textureLod(uHalf,vUv,0.).r,s=0.,w=0.; for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){ vec2 p=vUv+(vec2(x,y)+.5)*uHalfPx; float k=exp(-abs(textureLod(uHalf,p,0.).r-z)*7./(.25+z*.03)); s+=texture2D(uCol,p).r*k; w+=k; } gl_FragColor=vec4(w>.01?s/w:texture2D(uCol,vUv).r); }`, u);
     this.mVol = pass(`${HEAD}${LIGHT} varying vec2 vUv; uniform highp sampler2D uHalf; uniform vec2 uTan; uniform mat4 uCamM;
-      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float L=min(texture2D(uHalf,vUv).r*k,120.);
+      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float L=min(textureLod(uHalf,vUv,0.).r*k,120.);
         float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float s=0.,pt=0.; const int N=26;
         for(int i=0;i<N;i++){ float f=(float(i)+j)/float(N); float t=f*f*L; vec3 P=uCam+rd*t; float d=.35+.65*exp(-max(P.y+2.,0.)*.055); d*=.75+.5*nz(P.xz*.06+vec2(uTime*.12,P.y*.09)); s+=sunQuick(P)*d*(t-pt); pt=t; }
         float c=max(dot(rd,uSun),0.); float ph=.10+.9*pow(c,6.)+.55*c*c; gl_FragColor=vec4(uFogSun*s*.0034*ph,1.); }`, u);
@@ -64,8 +64,8 @@ export class Post {
     this.mShade = pass(`varying vec2 vUv; uniform sampler2D uAO; uniform float uAOk; void main(){ float a=texture2D(uAO,vUv).r; a=mix(1.,a,uAOk); gl_FragColor=vec4(mix(vec3(.10,.11,.20),vec3(1.),a),1.); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, transparent: true });
     this.mLay = pass(`varying vec2 vUv; uniform sampler2D uSoft,uVol; uniform highp sampler2D uHalf,uDepth; uniform vec2 uHalfPx; uniform float uVolK; ${LIN}
       void main(){ float z=lin(texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r); vec2 p=vUv/uHalfPx-.5,b=floor(p),f=p-b; vec4 s=vec4(0.); float w=0.;
-        for(int y=0;y<2;y++) for(int x=0;x<2;x++){ vec2 o=vec2(x,y); vec2 uv=(b+o+.5)*uHalfPx; float k=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)+.02; k/=1e-3+abs(texture2D(uHalf,uv).r-z)/(.2+z*.02)+.05; s+=texture2D(uSoft,uv)*k; w+=k; }
-        s/=w; gl_FragColor=vec4(s.rgb+texture2D(uVol,vUv).rgb*uVolK*(1.-s.a*.6),s.a); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true });
+        for(int y=0;y<2;y++) for(int x=0;x<2;x++){ vec2 o=vec2(x,y); vec2 uv=(b+o+.5)*uHalfPx; float k=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)+.02; k/=1e-3+abs(textureLod(uHalf,uv,0.).r-z)/(.2+z*.02)+.05; s+=texture2D(uSoft,uv)*k; w+=k; }
+        s/=w; gl_FragColor=vec4(s.rgb+textureLod(uVol,vUv,0.).rgb*uVolK*(1.-s.a*.6),s.a); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true });
     this.mDown = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform vec4 uGrade; uniform float uFirst;
       vec3 g(vec2 o){ vec3 c=texture2D(uCol,vUv+o*uPx).rgb; if(uFirst>.5){ c=min(c*uGrade.x,vec3(40.)); float l=max(c.r,max(c.g,c.b)); if(!(c.r+c.g+c.b>=0.)){ c=vec3(0.); l=0.; } c*=smoothstep(1.02,2.7,l)*.8; c/=1.+l*.06; } return c; }
       void main(){ vec3 a=g(vec2(-2.,2.)),b=g(vec2(0.,2.)),c=g(vec2(2.,2.)),d=g(vec2(-2.,0.)),e=g(vec2(0.)),f=g(vec2(2.,0.)),h=g(vec2(-2.,-2.)),i=g(vec2(0.,-2.)),j=g(vec2(2.,-2.)),k=g(vec2(-1.,1.)),l=g(vec2(1.,1.)),m=g(vec2(-1.,-1.)),n=g(vec2(1.,-1.));

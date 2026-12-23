@@ -117,7 +117,7 @@ void main(){
     float T=way==${M.burst}?F:max(W-F,0.); vec3 H=s4.xyz; float sp=s4.w*(.45+.95*q3.x); vec3 v=normalize(N+H*(.55+.6*q3.y)+(q3-.5)*.8)*sp; v.y+=s4.w*.28; float into=dot(v,H); if(into<0.) v-=H*into*1.6; // nothing flies into what it has hit
     float hh=R*(1.-s2.w)*.26, fy=fl+hh, tl=0.; vec2 at; for(int i=0;i<2;i++){ tl=(v.y+sqrt(max(v.y*v.y+2.*g*max(S.y-fy,0.),0.)))/g; at=S.xz+v.xz*tl; fy=max(ground(at).x,${(LAKE.level).toFixed(2)})+hh; }
     float vb=min((g*tl-v.y)*.30,3.6), tb=2.*vb/g;
-    if(k==6||k==7||k==0||k==11) l+=(texture(uVolT,l*2.7+seed).rgb-.5)*.26*open*(k==6||k==7?1.:.6); // torn, not cut
+    if(k==6||k==7||k==0||k==11) l+=(textureLod(uVolT,l*2.7+seed,0.).rgb-.5)*.26*open*(k==6||k==7?1.:.6); // torn, not cut
     if(T<tl) P=S+v*T-vec3(0.,.5*g*T*T,0.); else { float q=min(T-tl,tb); P=vec3(at.x,fy,at.y)+vec3(v.x,0.,v.z)*.36*q+vec3(0.,vb*q-.5*g*q*q,0.); }
     tw=(3.+8.*q3.y)*min(T,tl+tb)*sign(q3.z-.5); E=turn(ax,tw,qrot(s1,l*R*mix(s2.w,1.+d,dep)-mid));
     if(way==${M.burst}){ float end=smoothstep(W-1.3*q3.z-.4,W-.02-1.*q3.z,T); P.y-=end*hh*2.6; sc=1.-end*.4; } else sc=smoothstep(0.,.16,F); open=max(open,smoothstep(0.,.06,T)); }
@@ -149,7 +149,7 @@ export class Shells {
     this.c = slots(c, 4, 10);
     const cm = (this.cm = new THREE.Mesh(c, mat({
       uniforms: u, vs: cv, side: THREE.DoubleSide, fs: /* glsl */ `${HEAD}${LIGHT}${SNOW} uniform highp sampler3D uVolT; varying vec3 vP,vN; varying vec4 vS;
-      void main(){ vec3 V=normalize(uCam-vP), N=normalize(cross(dFdx(vP),dFdy(vP))); if(dot(N,V)<0.) N=-N; float sh=sunAt(vP,N), nv=sat(dot(N,V)), y=vS.x; vec3 R=reflect(-V,N); vec4 n=texture(uVolT,vP*.9+vS.y*5.);
+      void main(){ vec3 V=normalize(uCam-vP), N=normalize(cross(dFdx(vP),dFdy(vP))); if(dot(N,V)<0.) N=-N; float sh=sunAt(vP,N), nv=sat(dot(N,V)), y=vS.x; vec3 R=reflect(-V,N); vec4 n=textureLod(uVolT,vP*.9+vS.y*5.,0.);
         vec3 c=lit(mix(vec3(.72,.85,.95),vec3(.26,.62,.84),smoothstep(.05,.65,y+(n.r-.5)*.4)),N,V,vP,.10,0.,1.,sh,.7,vec3(.4,.8,1.)); c+=skyLight(R)*(.14+.9*pow(1.-nv,3.))+uSunCol*pow(sat(dot(R,uSun)),90.)*sh*6.;
         c+=vec3(.16,.50,.74)*pow(sat(dot(normalize(-V+N*.4),uSun)),2.)*uSunCol*.9+vec3(.08,.36,.62)*(.35+.65*y); c+=vec3(.4,.9,1.4)*(vS.z*(.35+1.6*smoothstep(.7,1.,y))+vS.w*2.4); c+=smoothstep(.62,.8,n.b)*skyLight(N)*.5; // white cracks inside
         gl_FragColor=vec4(fogged(c,vP),1.); }`,

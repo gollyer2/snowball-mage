@@ -49,14 +49,14 @@ export async function bakeClouds(r, vol, W = 4096, H = 1024, tick = () => {}) {
     float gapAz(vec2 p){ return 0.; }
     float dens(vec3 P,bool fine){
       float h=(P.y-B)/(T-B); if(h<0.||h>1.) return 0.;
-      vec2 q=P.xz; float w=texture(uV,vec3(q/31.,.13)).r*.62+texture(uV,vec3(q/13.,.61)).r*.38; // where clouds stand
-      float tall=smoothstep(.40,.72,texture(uV,vec3(q/43.+.3,.37)).r);
+      vec2 q=P.xz; float w=textureLod(uV,vec3(q/31.,.13),0.).r*.62+textureLod(uV,vec3(q/13.,.61),0.).r*.38; // where clouds stand
+      float tall=smoothstep(.40,.72,textureLod(uV,vec3(q/43.+.3,.37),0.).r);
       float cov=smoothstep(.40,.74,w)*mix(.72,1.,tall);
       float top=mix(.20,.98,tall*tall)*(.65+.6*cov);
       float prof=smoothstep(0.,.055,h)*smoothstep(top,top*.35,h);
-      float b=texture(uV,P/vec3(6.2,5.2,6.2)).a*.75+texture(uV,P/2.7+.21).g*.42; 
+      float b=textureLod(uV,P/vec3(6.2,5.2,6.2),0.).a*.75+textureLod(uV,P/2.7+.21,0.).g*.42; 
       float d=b*prof-(1.-cov)*.86; if(d<=0.) return 0.;
-      if(fine){ float e=texture(uV,P/1.05).b*.62+texture(uV,P/.43).b*.38; d-=(1.-e)*.24*(1.-smoothstep(.0,.55,d)); }
+      if(fine){ float e=textureLod(uV,P/1.05,0.).b*.62+textureLod(uV,P/.43,0.).b*.38; d-=(1.-e)*.24*(1.-smoothstep(.0,.55,d)); }
       return max(d,0.);
     }
     float toSun(vec3 P,float j){ float o=0.,s=.045; vec3 p=P; for(int i=0;i<7;i++){ p+=uS*s*(i==0?j+.5:1.); o+=dens(p,i<3)*s; s*=1.62; } return o; }
