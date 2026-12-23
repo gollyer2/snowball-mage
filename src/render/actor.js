@@ -51,7 +51,7 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     if(uLook.x>.001){ float q=nz(vP.xz*5.+vP.y*3.)*.5+.5, f=smoothstep(1.-uLook.x*1.25,1.12-uLook.x*1.25,q*.6+N.y*.2+.2);
       vec3 ice=lit(vec3(.36,.68,.85),normalize(mix(N0,N,.5)),V,vP,.16,0.,ao,sh,.5,vec3(.3,.7,.9))+skyLight(reflect(-V,N0))*.35+vec3(.05,.25,.4)*.5; c=mix(c,ice,f*.92); }
     // Snow that has settled on the upper sides.
-    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12)*uKind.z; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
+    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12); if(uKind.z<.999) t*=smoothstep(1.02-uKind.z,1.30-uKind.z,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
     c+=vec3(1.4,1.15,.9)*uLook.z*(.4+1.4*pow(1.-nv,2.));
     if(ed>0.) c=mix(c,snowLit(vec3(.88,.93,1.),N0,V,vP,1.,max(sh,.4),.8)+vec3(.35,.62,.95)*pow(ed,3.)*1.3,sat(ed*1.5));
     gl_FragColor=vec4(fogged(c,vP),1.); }`;

@@ -66,7 +66,7 @@ export class Ui {
       <span>${mouse('right')} or <kbd>Q</kbd></span><span>Pack the chosen spell the same way. Those from the sky fly up when you let go.</span>
       <span><kbd>1</kbd> to <kbd>9</kbd> or the wheel</span><span>Choose a spell, while your hands are empty.</span>
       <span><kbd>Space</kbd></span><span>Jump, and jump again in the air.</span>
-      <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it. The one over your head is put down first.</span>
+      <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it. The one over your head is put down first. <kbd>Shift</kbd> up there makes it surge forward.</span>
       <span><kbd>Tab</kbd></span><span>Open your snowflake and spend points on it.</span>
       <span><kbd>V</kbd></span><span>View from further back.</span>
       <span><kbd>R</kbd></span><span>Put the valley back, in Free Snow.</span>
@@ -347,7 +347,7 @@ export class Ui {
     const g = this.g, s = g.spells, S = this.seen, E = this.e, pl = g.pl;
     if (this.hintHold > 0) { this.hintHold -= dt; if (this.hintHold > 0) return; this.hintNow = null; E.hint.classList.remove('on'); this.hintT = 0.4; }
     if (g.speed > 2) S.walk = (S.walk || 0) + dt;
-    if (g.stats.thrown > 1) S.thrown = true; if (s.carry.on || g.stats.hurled) S.big = true; S.hurl = Math.max(S.hurl || 0, g.stats.hurled || 0); if (pl.ride) S.ride = true; if (g.stats.thrown && s.holding === 'right') S.cast = true;
+    if (g.stats.thrown > 1) S.thrown = true; if (s.carry.on || g.stats.hurled) S.big = true; S.hurl = Math.max(S.hurl || 0, g.stats.hurled || 0); if (pl.ride) S.ride = (S.ride || 0) + dt; if (g.stats.surged) S.surge = true; if (g.stats.thrown && s.holding === 'right') S.cast = true;
     if (s.slots.length > 1 && s.pick !== this.pick0) { if (this.pick0 !== undefined && this.view === 'play') S.wheel = (S.wheel || 0) + 1; this.pick0 = s.pick; }
     let near = false; for (const b of g.balls.map.values()) if (b.r > 0.6 && Math.hypot(b.x - pl.x, b.z - pl.z) < 9 + b.r) near = true;
     const lost = !g.input.locked && !g.input.free; this.lostT = lost ? (this.lostT || 0) + dt : 0;
@@ -361,6 +361,7 @@ export class Ui {
       [s.slots.length > 0 && !S.cast, () => `${mouse('right')} casts ${NODES[s.spell]?.name || 'your spell'}`],
       [near && !S.ride && S.big, () => '<kbd>E</kbd> climbs onto the snowball'],
       [s.carry.on && !s.carry.on.id && !S.ride && S.hurl > 1, () => '<kbd>E</kbd> puts it down and climbs on'],
+      [pl.ride && S.ride > 2.5 && !S.surge, () => '<kbd>Shift</kbd> makes the ball surge forward'],
       [s.slots.length > 1 && !S.wheel && !s.carry.on, () => `Turn ${mouse('wheel')} to choose another spell`],
     ];
     const k = L.findIndex(([on]) => on), key = k < 0 || (S.off && k > 0) ? null : k;
@@ -368,7 +369,7 @@ export class Ui {
     if (this.sayLate) { this.sayLate = false; this.say('Two more arms open', 4.5, 'Gravity and time are yours to grow'); }
   }
 }
-const ALL = { walk: 9, thrown: true, big: true, tab: true, cast: true, hurl: 9, ride: true, wheel: 9, off: true };
+const ALL = { walk: 9, thrown: true, big: true, tab: true, cast: true, hurl: 9, ride: 9, surge: true, wheel: 9, off: true };
 
 // A bar with hand-cut ends: dark bed, what was just lost, what is left.
 const SHAPE = 'M6 18L10 3 494 6 488 34 4 36z', BAR = `<svg viewBox="0 0 500 40" preserveAspectRatio="none"><path d="${SHAPE}" transform="translate(0 6)" fill="#0c1230" stroke="#0c1230" stroke-width="3" vector-effect="non-scaling-stroke" opacity=".34"/><path d="${SHAPE}" fill="#131a38" fill-opacity=".82" stroke="#0c1230" stroke-width="9" vector-effect="non-scaling-stroke" style="stroke-width:3px"/><path class="lost" d="${SHAPE}" fill="#fff" opacity=".85"/><path class="now" d="${SHAPE}" style="fill:var(--b)"/><path class="top1" d="M9 5L494 8 493 15 7 14z" fill="#fff" opacity=".3"/></svg>`;

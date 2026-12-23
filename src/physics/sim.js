@@ -1265,8 +1265,14 @@ export class Sim {
       if (b.dead) p.ride = null;
       else {
         p.x = b.x; p.z = b.z; p.y = b.y + b.r; p.vx = b.vx; p.vy = 0; p.vz = b.vz; p.ground = true; p.jumps = 0; p.dashes = p.up.dashes; p.air = 0;
-        if (i.jump || i.ride) { p.ride = null; p.vy = i.jump ? 9.6 : 6; p.ground = false; p.jumps = 1; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); b.born = this.time; }
-        i.jump = 0; i.ride = 0;
+        p.surge = Math.max(0, (p.surge || 0) - DT); if (p.surge > 0) p.dashes = 0;
+        if (i.jump || i.ride) { p.ride = null; p.vy = i.jump ? 9.6 : 6; p.ground = false; p.jumps = 1; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z], d: [p.vx, p.vz], off: b.r }); b.born = this.time; }
+        else if (i.dash && p.surge <= 0) { // a blast of snow out of the back of the ball
+          const l = Math.hypot(i.mx, i.mz), s = Math.hypot(b.vx, b.vz), d = l > 0.1 ? [i.mx / l, i.mz / l] : s > 2 ? [b.vx / s, b.vz / s] : [-Math.sin(i.yaw), -Math.cos(i.yaw)], v = b.body.linvel(this.v3), k = 9 + b.r * 0.8, q = Math.max(0, v.x * d[0] + v.z * d[1]);
+          b.body.setLinvel({ x: lerp(v.x, d[0] * q, 0.6) + d[0] * k, y: v.y, z: lerp(v.z, d[1] * q, 0.6) + d[1] * k }, true); p.surge = 1.6; p.dashes = 0; b.rush = this.time;
+          this.ev.push({ e: 'surge', p: [b.x, b.y, b.z], d, r: b.r, v: s });
+        }
+        i.jump = 0; i.ride = 0; i.dash = 0;
         p.body.setNextKinematicTranslation({ x: p.x, y: p.y + 0.86, z: p.z });
         return;
       }
@@ -1275,7 +1281,7 @@ export class Sim {
       i.ride = 0;
       let best = null, bd = 3.2;
       for (const b of this.balls) { if (b.dead || b.r < 0.6) continue; const d = Math.hypot(b.x - p.x, b.z - p.z) - b.r; if (d < bd && Math.abs(b.y - p.y) < b.r + 4) { bd = d; best = b; } }
-      if (best) { p.ride = best; best.still = 0; best.wave = false; this.ev.push({ e: 'ride', r: best.r }); return; }
+      if (best) { p.ride = best; best.still = 0; best.wave = false; this.ev.push({ e: 'ride', r: best.r, from: [p.x, p.y, p.z] }); return; }
     }
     p.ice = p.ground && heightAt(H, p.x, p.z) < LAKE.level + 0.02 && p.y < LAKE.level + 0.3;
     let mx = p.down ? 0 : i.mx, mz = p.down ? 0 : i.mz;
@@ -1317,8 +1323,8 @@ export class Sim {
     if (p.ground) { p.jumps = 0; p.air = 0; } else p.air += DT;
     let snap = p.ground;
     if (i.jump && !p.down) {
-      if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9 * (1 - 0.07 * i.carry); p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); }
-      else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z] }); if (l > 0.1) { const k = Math.max(top, 7, Math.hypot(p.vx, p.vz) * 0.92); p.vx = mx * k; p.vz = mz * k; } }
+      if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9 * (1 - 0.07 * i.carry); p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z], d: [p.vx, p.vz], skate: was0 }); }
+      else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; if (l > 0.1) { const k = Math.max(top, 7, Math.hypot(p.vx, p.vz) * 0.92); p.vx = mx * k; p.vz = mz * k; } this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z], d: [p.vx, p.vz] }); }
     }
     i.jump = 0;
     const falling = p.vy < 0;
@@ -1341,7 +1347,7 @@ export class Sim {
     if (Math.abs(ax) < Math.abs(p.vx) * 0.8) p.vx = lerp(p.vx, ax, 0.5);
     if (Math.abs(az) < Math.abs(p.vz) * 0.8) p.vz = lerp(p.vz, az, 0.5);
     if (p.vy > 0 && m.y < p.vy * DT * 0.4) p.vy = 0;
-    if (p.ground) { if (!was && vy < -5) this.ev.push({ e: 'land', p: [p.x, p.y, p.z], v: -vy }); p.vy = 0; }
+    if (p.ground) { if (!was && vy < -5) { this.ev.push({ e: 'land', p: [p.x, p.y, p.z], v: -vy, d: [p.vx, p.vz] }); if (vy < -14.5) this.stomp(p, clamp01((-vy - 14.5) / 16)); } p.vy = 0; }
     const f = floorAt(H, p.x, p.z);
     if (p.y < f - 0.6) { p.y = f + 0.02; p.vy = 0; p.ground = true; }
     const rad = Math.hypot(p.x, p.z);
@@ -1378,6 +1384,13 @@ export class Sim {
       }
     } else { p.skid = false; s -= (p.ice ? 1.2 : 3) * DT; }
     s = clamp(s, 0, 21); p.vx = x * s; p.vz = z * s; p.skate = s > 1.2;
+  }
+
+  // Down from high up: what lies about is thrown aside, and whoever stands there stumbles back.
+  stomp(p, k) {
+    const R = 2.4 + 1.8 * k;
+    for (const j of this.loose) { const o = j * 7, dx = this.pos[o] - p.x, dz = this.pos[o + 2] - p.z, dy = this.pos[o + 1] - p.y, d = Math.hypot(dx, dz); if (d > R || Math.abs(dy) > 1.6 || this.big[j] > 0.8) continue; const u = 1 - d / R; this.body[j].setLinvel({ x: (dx / (d + 0.05)) * (2 + 5 * u), y: 1.5 + 3.5 * u, z: (dz / (d + 0.05)) * (2 + 5 * u) }, true); this.restT[j] = 0; }
+    for (const f of this.foes) { if (!f.body || f.state === 'frozen' || f.state === 'climb') continue; const dx = f.x - p.x, dz = f.z - p.z, d = Math.hypot(dx, dz); if (d < R && Math.abs(f.y - p.y) < 1.8) f.body.setLinvel({ x: (dx / (d + 0.05)) * (4 + 4 * k), y: 3.5, z: (dz / (d + 0.05)) * (4 + 4 * k) }, true); }
   }
 
   // Whoever stands in the way of the streak is frozen; whoever was frozen already breaks.
@@ -1418,7 +1431,7 @@ export class Sim {
     const l = Math.hypot(dx, dz) + 0.01;
     if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2 && this.time - (p.shook ?? -9) > 4) { p.ride = b; p.shook = this.time; } else { p.shook = -9; this.ev.push({ e: 'dismount' }); } }
     if (!p.ride) { p.vx = (dx / l) * force; p.vz = (dz / l) * force; p.lift = 4 + force * 0.25; }
-    this.ev.push({ e: 'hurt', d, hp: p.hp, p: [p.x, p.y, p.z] });
+    this.ev.push({ e: 'hurt', d, hp: p.hp, p: [p.x, p.y, p.z], dir: [dx / l, dz / l], f: force, on: p.ride ? 1 : 0 });
     if (p.hp <= 0) { p.hp = 0; p.down = true; p.ride = null; this.ev.push({ e: 'down' }); }
   }
 
@@ -1666,7 +1679,7 @@ export class Sim {
     const p = this.pl;
     switch (c.t) {
       case 'shot': this.shot(c); break;
-      case 'ball': { const b = this.ball(c); if (c.ride) { p.ride = b; this.ev.push({ e: 'ride', r: b.r }); } break; }
+      case 'ball': { const b = this.ball(c); if (c.ride) { p.ride = b; this.ev.push({ e: 'ride', r: b.r, from: [p.x, p.y, p.z] }); } break; }
       case 'zero': this.freeze(c.x, c.y, c.z, c.r); break;
       case 'sky': this.skyfall(c.kind, c.x, c.z, c); break;
       case 'avalanche': this.avalanche(c.x, c.z, c.dx, c.dz, c.dmg); break;

@@ -10,7 +10,7 @@ export class Camera {
     this.yaw = 0; this.pitch = -0.1;
     this.x = 0; this.y = 0; this.z = 0;      // what it looks past, smoothed
     this.dist = 4.6; this.want = 4.6; this.side = 0.72; this.up = 1.62;
-    this.fov = 60; this.wide = 0; this.wideV = 0; this.high = 0; this.highTo = 0; this.highT = 0; this.kick = 0; this.trauma = 0; this.t = 0; this.shake = 1; this.push = [0, 0, 0];
+    this.fov = 60; this.wide = 0; this.wideV = 0; this.high = 0; this.highTo = 0; this.highT = 0; this.kick = 0; this.trauma = 0; this.t = 0; this.shake = 1; this.give = [0, 0, 0, 0, 0, 0]; this.reeling = [0, 0]; // pushed: place and speed; tilted: angle and speed
     this.after = null; this.near = 0;        // a throw that goes far: { p, k } told anew every frame; the view narrows towards it
     this.heaven = null; this.tilt = 0;       // something great in the sky, told anew every frame: [x, y, z]
     this.free = null;                        // a scripted view: { p, look, fov }
@@ -28,6 +28,10 @@ export class Camera {
   add(t) { this.trauma = Math.min(1, this.trauma + t); }
   // A shake that fades with distance.
   boom(p, k) { const d = Math.hypot(p[0] - this.cam.position.x, p[1] - this.cam.position.y, p[2] - this.cam.position.z); this.add(k * clamp(1.15 - d / (18 + k * 60), 0, 1)); }
+
+  // A push on the eye itself, in metres per second, and one that tilts it: both swing back.
+  shove(x, y, z) { const k = Math.min(1, this.shake + 0.3), G = this.give; G[3] += x * k; G[4] += y * k; G[5] += z * k; }
+  reel(k) { this.reeling[1] += k * Math.min(1, this.shake + 0.1); }
 
   // The view springs open (or shut) for a moment. rise: the eye goes up for a while to see over something.
   punch(deg) { this.wideV += deg * 26 * Math.max(0.25, Math.min(1, this.shake + 0.25)); }
@@ -66,6 +70,8 @@ export class Camera {
     this.clear = room < this.clear ? damp(this.clear, room, 26, dt) : damp(this.clear, room, 3.2, dt);
     this.dist = Math.min(this.want, this.clear);
     let x = px - dx * this.dist, y = hy - dy * this.dist, z = pz - dz * this.dist;
+    const G = this.give, d1 = Math.min(dt, 0.03); for (const i of [0, 1, 2]) { G[i + 3] += (-G[i] * 230 - G[i + 3] * 20) * d1; G[i] = clamp(G[i] + G[i + 3] * d1, -0.6, 0.6); } x += G[0]; y += G[1]; z += G[2];
+    const W = this.reeling; W[1] += (-W[0] * 150 - W[1] * 15) * d1; W[0] = clamp(W[0] + W[1] * d1, -0.2, 0.2);
     const g = heightAt(this.H, x, z) + 0.38;
     if (y < g) y = g;
     // High enough to see the mage's feet over whatever rises in between.
@@ -85,7 +91,7 @@ export class Camera {
     this.near = damp(this.near, close, close > this.near ? 1.9 : 3.4, dt);
     const c = this.cam;
     c.position.set(x, y, z);
-    this.e.set(pitch - this.high * 0.035 + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0));
+    this.e.set(pitch - this.high * 0.035 + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0) + W[0]);
     c.quaternion.setFromEuler(this.e);
     c.fov = (this.fov + this.wide) * (1 - 0.24 * this.near);
     if (this.free || this.mix > 0.001) {

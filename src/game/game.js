@@ -27,6 +27,7 @@ import { Foes } from './foes.js';
 import { Flight } from './flight.js';
 import { Impacts } from './impacts.js';
 import { Input } from './input.js';
+import { Leaps } from './leaps.js';
 import { Mage } from './mage.js';
 import { Moves } from './moves.js';
 import { React } from './react.js';
@@ -89,7 +90,7 @@ export class Game {
     this.traces = new Traces(this);
     this.react = new React(this); this.impacts = new Impacts(this); this.flight = new Flight(this);
     const [mage, cinder, boss] = await figures;
-    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
+    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.leaps = new Leaps(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
     this.story = new Story(this);
     this.sound.load();
     step(0.8); performance.mark('built');
@@ -190,7 +191,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
+    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -241,7 +242,7 @@ export class Game {
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
     this.balls.update(a, cp);
-    this.mage?.update(dt * rate, L); this.moves?.update(dt * rate);
+    this.mage?.update(dt * rate, L); this.moves?.update(dt * rate); this.leaps?.update(dt * rate);
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L);

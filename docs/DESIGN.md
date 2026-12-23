@@ -45,11 +45,36 @@ anything that reads as unfinished; mentions of AI inside the game.
 
 ## The one spell
 
-- **Tap**: throw a packed snowball. **Hold**: snow spirals up off the ground and packs round it;
-  from a fist to the size of a house. Let go to throw.
+- **Tap**: throw a packed snowball. **Hold**: snow comes up off the ground and packs round it;
+  from a fist to the size of a house. **Let go, and it stays over your head**: walk, jump and aim
+  with it.
+- **Turn the wheel up to hurl it.** Five strengths, about 20, 40, 65, 95 and 130 m on level ground.
+  It leaves when the wheel stops. While it turns, a band of light shows the way it will fly and
+  where it comes down. Turn back to put it away; a click throws it at medium strength.
 - A big one does not stop: it **rolls**, gathers the snow under it (leaving bare ground), grows,
   picks up what it runs over (planks, stones, cinderlings stick to it) and goes through walls.
-- **E: climb on and ride it.** WASD steers. The camera backs away as it grows.
+- **E: climb on and ride it.** WASD steers, Shift blasts snow out of its back and makes it surge.
+  The camera backs away as it grows.
+
+**The order of importance for every snowball**
+0. How the ball itself looks. Nothing may ever cover it, in the hands or in flight.
+1. What it does when it hits. 2. How it is formed. 3. How it flies. 4. What it leaves behind.
+
+Every spell is a snowball, by name and by how it works.
+
+## The mage moves
+
+Everything the player does has its own movement, its own snow and its own sound.
+
+| | |
+|---|---|
+| Shift | A **Snow Step**: 7 m as a streak of powder. Through an enemy it freezes them; at the last moment before a hit, time slows |
+| Shift held | **Skating** on a ribbon of ice the mage lays down under the feet; a jump from it bends the ribbon up into a ramp |
+| Jump | A crown of snow kicked out of the ground |
+| Second jump | A flower of ice opens in the air and breaks under the feet; standing a twirl, running a somersault |
+| Landing | By how hard: steps, a knee, or a crash that cracks the snow into slabs and throws a ring of powder; at a run it turns into a roll |
+| Climbing on | Over the ball on one hand, or a somersault onto a big one |
+| A hit | Snow is knocked off on the far side, the body bends, the camera is shoved |
 
 ## The Snowflake (ability tree)
 

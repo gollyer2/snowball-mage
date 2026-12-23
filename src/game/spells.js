@@ -180,7 +180,7 @@ export class Spells {
   hurl(id, p) {
     const g = this.g, pl = g.pl, S = SKY[id], r = Math.max(this.charge, S.r * 0.62), dx = p[0] - pl.x, dz = p[2] - pl.z, l = Math.hypot(dx, dz) + 0.01;
     this.charge = 0; this.release = 0.5; this.spend(id); this.forge.let(r);
-    g.mage?.act('Slam'); g.sound.play('throw', { v: 0.8, rate: 0.6 }); g.sound.play('hurl', { v: 0.8 });
+    g.mage?.act('Summon', { from: 0.2 }); g.sound.play('throw', { v: 0.8, rate: 0.6 }); g.sound.play('hurl', { v: 0.8 });
     this.flying = { r, kind: K[id], t: 0, T: 0.16, up: 1 };
     this.later(0.16, () => {
       const f = this.flying, c = this.forge.core; this.flying = null; if (!f) return;
@@ -205,9 +205,9 @@ export class Spells {
         break;
       }
       case 'avalanche': {
-        g.mage?.act('Slam');
+        g.mage?.act('Charge', 0.62);
         const dx = -Math.sin(y), dz = -Math.cos(y);
-        this.selfmade('snow', 1.15, 0.24, () => { this.forge.let(1.15); this.flying = { r: 1.15, kind: 0, t: 0, T: 0.12, down: 1 }; this.later(0.12, () => { const f = this.flying; this.flying = null; g.react.smash([f.x, f.y, f.z], 1.15, this.forge.core, [dx, dz]); this.forge.clear(); g.physics.send({ t: 'avalanche', x: g.pl.x, z: g.pl.z, dx, dz, dmg: 1.2 }); }); });
+        this.selfmade('snow', 1.15, 0.24, () => { g.mage?.act('Slam'); this.forge.let(1.15); this.flying = { r: 1.15, kind: 0, t: 0, T: 0.12, down: 1 }; this.later(0.12, () => { const f = this.flying; this.flying = null; g.react.smash([f.x, f.y, f.z], 1.15, this.forge.core, [dx, dz]); this.forge.clear(); g.physics.send({ t: 'avalanche', x: g.pl.x, z: g.pl.z, dx, dz, dmg: 1.2 }); }); });
         break;
       }
       case 'breath':

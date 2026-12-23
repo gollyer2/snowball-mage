@@ -93,7 +93,7 @@ export class Post {
         c=film(c);
         // blue lifts into the shadows, a little warmth into the lights
         float l=dot(c,vec3(.2126,.7152,.0722)); c+=vec3(-.004,.000,.012)*(1.-smoothstep(0.,.35,l)); c*=mix(vec3(1.),vec3(1.025,1.,.968),smoothstep(.4,.95,l));
-        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.10,.62,dot(e,e)*2.2)*.75); c=mix(c,vec3(1.),uWhite*.22); c*=1.-uFade;
+        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c*=1.-uFade;
         vec3 s=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
         s+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)/255.; gl_FragColor=vec4(s,dot(s,vec3(.299,.587,.114))); }`, u);
     this.mAA = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform float uSharp;

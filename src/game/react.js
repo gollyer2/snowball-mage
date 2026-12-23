@@ -262,17 +262,19 @@ export class React {
 
   // ------------------------------------------------------------------------------------------ the mage
 
-  jump(e) { this.p.dens = 0.8; this.p.burst(e.p[0], e.p[1] + 0.05, e.p[2], 0.22, { n: 5, up: 0.4, lumps: 4 }); this.p.dens = this.p.quality; this.s.play('jump', { v: 0.45 }); this.g.mage?.act('JumpUp'); }
-  jump2(e) { this.p.ring_(e.p[0], e.p[1], e.p[2], 0.5, { n: 12, speed: 0.9 }); for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; this.p.dot(S.flake, e.p[0], e.p[1], e.p[2], Math.cos(a) * 3, 0.5, Math.sin(a) * 3, 0.8, 0.08, 0.04, [2, 2.4, 3], { pull: 2, drag: 2, swirl: 1 }); } this.s.play('jump', { v: 0.45, rate: 1.25 }); this.g.mage?.act('JumpUp'); }
-  land(e) { const k = clamp01((e.v - 5) / 18); this.p.dens = 0.9; this.p.ring_(e.p[0], e.p[1], e.p[2], 0.4 + k, { n: 9 + k * 14, speed: 0.6 + k * 0.5 }); this.p.dens = this.p.quality; this.snow.press(2, e.p[0], e.p[2], 0.55 + k * 0.6, 0.08 + k * 0.05, 0.06 + k * 0.06); this.s.play('land', { v: 0.3 + k * 0.6 }); this.cam.add(k * 0.28); this.g.mage?.act('Land'); }
+  jump(e) { this.g.leaps.jump(e); }
+  jump2(e) { this.g.leaps.jump2(e); }
+  land(e) { this.g.leaps.land(e); }
   dash(e) { this.g.moves.dash(e); }
   dashEnd(e) { this.g.moves.dashEnd(e); }
   stepFreeze(e) { this.g.moves.stepFreeze(e); }
   perfect(e) { this.g.moves.perfect(e); }
   skid(e) { this.g.moves.skid(e); }
-  ride(e) { this.s.play('pack', { v: 0.6, rate: 0.8 }); this.s.play('jump', { v: 0.3 }); this.g.stats.rides++; void e; }
-  hurt(e) { this.s.play('hurt', { v: 0.8, clear: true }); this.g.hurtK = 1; this.cam.add(0.35 + e.d * 0.012); this.p.burst(e.p[0], e.p[1] + 1, e.p[2], 0.35, { n: 5 }); this.g.mage?.act('Hit'); }
-  down() { this.s.play('down', { v: 0.9, clear: true }); this.g.mage?.act('Down'); this.g.story?.down(); }
+  ride(e) { this.g.leaps.ride(e); }
+  dismount() { this.g.leaps.dismount(); }
+  surge(e) { this.g.stats.surged = (this.g.stats.surged || 0) + 1; this.g.leaps.surge(e); }
+  hurt(e) { this.g.leaps.hurt(e); }
+  down(e) { this.g.leaps.down(e); this.g.story?.down(); }
   edge() { this.g.ui?.nudge('The mountains are too steep here.'); }
 
   // --------------------------------------------------------------------------------------- cinderlings

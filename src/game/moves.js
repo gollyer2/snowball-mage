@@ -136,7 +136,7 @@ export class Moves {
       // fine snow rushing past when it gets fast
       if (v > 10) { this.tail += dt * (v - 9) * 7 * q; const cp = g.engine.cam.position; while (this.tail > 1) { this.tail--; const a = R() * TAU, r = 1.6 + R() * 3.4, f = 4 + R() * 10; p.dot(S.streak, cp.x + dx * f + rx * Math.cos(a) * r, cp.y + Math.sin(a) * r * 0.7, cp.z + dz * f + rz * Math.cos(a) * r, -dx * 5, r2(0.6), -dz * 5, 0.35, 0.007, 0.004, [1.1, 1.15, 1.25], { pull: 0, drag: 0.4, a: 0.5 }); } }
       this.s.loop('skate_loop', clamp01((v - 1) / 11) * (0.55 + bite * 0.6), 0.8 + clamp01(v / 18) * 0.35 + bite * 0.12);
-    } else if (this.ribbon.on) this.ribbon.stop();
+    } else if (this.ribbon.on && !g.leaps?.ramp) this.ribbon.stop();
     this.ribbon.update(now, (q) => { // the far end crumbles
       if (R() < 0.75) p.dot(S.crystal, q[0] + r2(0.6), q[1] + 0.05, q[2] + r2(0.6), r2(0.8), 0.5 + R(), r2(0.8), 0.6 + R() * 0.6, 0.055, 0.015, SHINE, { drag: 1.2, pull: 1.5, swirl: 1 });
       if (R() < 0.35) p.bit(p.chip, C.ice, q[0] + r2(0.5), q[1] + 0.06, q[2] + r2(0.5), r2(0.8), 0.6 + R(), r2(0.8), 0.02 + R() * 0.03, 1);

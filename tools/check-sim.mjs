@@ -115,6 +115,19 @@ const scenes = {
     I.mz = 1; run(0.8); const s1 = v(); I.jump = 1; run(0.05); I.mz = 1; run(0.4); console.log(`jump off the skates: ${s1} -> ${v()} m/s in the air`); run(1); I.sprint = 0; I.mz = 0; const s2 = { x: q().x, z: q().z }; const s3 = v(); r = run(1); console.log(`let go at ${s3}: ${far(s2)} m further`, JSON.stringify(r.ev));
     I.mx = I.mz = I.sprint = 0;
   },
+  leaps() { // a surge on the ball: how fast, how soon again; a fall from high up among rubble and enemies
+    const p = () => sim.pl, I = sim.input, v = () => { const b = sim.balls[0]; return b ? Math.hypot(b.vx, b.vz) : 0; };
+    for (const r0 of [0.9, 1.6, 2.6]) {
+      sim.reset(); order({ t: 'put', x: -6, z: 74 }); run(0.2); order({ t: 'ball', kind: 0, r: r0, x: -6, y: heightAt(sim.H, -6, 74) + r0 + 0.1, z: 74, vx: 0, vy: 0, vz: 0, ride: true }); run(0.6);
+      I.mx = 1; I.mz = 0; run(0.5); const a = v(); I.dash = 1; const r = run(0.05), b = v(); let n = 0; const e = run(1.4, () => { I.dash = 1; n++; }), late = run(0.4, () => { I.dash = 1; }); const c = v(); I.mx = 0;
+      console.log(`surge on ${r0} m: ${a.toFixed(1)} -> ${b.toFixed(1)} m/s, again too early ${e.ev.surge || 0}, again after the pause ${late.ev.surge || 0}, ${c.toFixed(1)} m/s after it, still riding ${!!p().ride}`, JSON.stringify(r.ev), 'steps left', p().dashes);
+    }
+    for (const h of [2, 5, 9, 16, 30]) {
+      sim.reset(); const x = -20, z = 68, y = heightAt(sim.H, x, z); order({ t: 'put', x, z, y: y + h }); for (let k = 0; k < 4; k++) order({ t: 'foe', x: x + Math.cos(k * 1.57) * 1.7, z: z + Math.sin(k * 1.57) * 1.7 }); const f0 = []; let hit = 0, most = 0;
+      const r = run(3.2, (k) => { if (k === 1) for (const f of sim.foes) f0.push(f); if (!hit && k > 5 && p().ground) hit = k; if (hit && k - hit < 20) for (const f of sim.foes) most = Math.max(most, Math.hypot(f.vx || 0, f.vz || 0, f.body ? Math.hypot(f.body.linvel().x, f.body.linvel().z) : 0)); });
+      console.log(`a fall of ${h} m: lands after ${(hit / 60).toFixed(2)} s, over ground ${(p().y - heightAt(sim.H, p().x, p().z)).toFixed(2)}, the four around it move at up to ${most.toFixed(1)} m/s`, JSON.stringify(r.ev));
+    }
+  },
   ground() {
     let worst = 0;
     for (let k = 0; k < 400; k++) {
