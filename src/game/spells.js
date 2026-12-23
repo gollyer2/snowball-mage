@@ -26,7 +26,7 @@ export const NODES = {
   echo: { name: 'Echo', arm: 'time', tier: 3, need: ['rewind'], late: true, text: 'Everything you throw is thrown again a second later.' },
   wind: { name: 'Second Wind', arm: 'mage', tier: 1, text: 'Dash twice, and run a little faster.' },
   scarf: { name: 'Long Scarf', arm: 'mage', tier: 2, need: ['wind'], text: 'Hold Space in the air to glide on your scarf.' },
-  heart: { name: 'Snow Heart', arm: 'mage', tier: 3, need: ['scarf'], text: 'Your warmth comes back by itself.' },
+  heart: { name: 'Snow Heart', arm: 'mage', tier: 3, need: ['scarf'], text: 'Your warmth comes back by itself once nothing has hit you for a while.' },
 };
 for (const k in NODES) { NODES[k].id = k; NODES[k].need = NODES[k].need || []; NODES[k].spell = !!NODES[k].cd; }
 export const LATE_AT = 6; // points spent before gravity and time open

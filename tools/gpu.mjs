@@ -13,6 +13,7 @@ const out = await page.evaluate(async ([level, only]) => {
     hill: async () => { await g.ui.start('free'); await T.go(0.5); },
     yard: async () => { await g.ui.start('free'); g.physics.send({ t: 'put', x: 2, z: 38 }); g.camera.yaw = 0.35; await T.go(0.8); },
     powder: async () => { await g.ui.start('free'); g.physics.send({ t: 'put', x: -9, z: 40 }); g.camera.yaw = 0; g.camera.pitch = -0.1; await T.go(0.5); for (let i = 0; i < 5; i++) { g.react.nova({ x: -11 + i * 3, y: g.pl.y + 1, z: 26 - i }); } await T.go(0.5); },
+    crowd: async () => { await g.ui.start('free'); g.physics.send({ t: 'put', x: -6, z: 66 }); g.camera.yaw = 0; for (let i = 0; i < 20; i++) g.physics.send({ t: 'foe', x: -13 + (i % 10) * 1.5, z: 54 - (i > 9 ? 2 : 0) }); await T.go(0.4); },
     boss: async () => { await T.boss('Idle', 0.2, 60, { fresh: 1, name: 'gpu', play: 1, d: 16, size: [320, 180] }); g.fly = false; await T.go(0.3); },
   };
   for (const k of only.split(',')) {

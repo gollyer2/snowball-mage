@@ -6,7 +6,7 @@ import { U } from '../render/glsl.js';
 import { P, S } from '../render/particles.js';
 import { heightAt } from '../world/height.js';
 
-export const MOST = 14;
+export const MOST = 20;
 const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', 'Die', 'Dizzy', 'Idle', 'Run'];
 
 export class Foes {

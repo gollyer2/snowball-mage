@@ -101,7 +101,7 @@ export function dev(g) {
         low = Math.min(low, p.hp);
         if (p.down || p.hp <= 0) { key(); s.drop(); hold = 0; return; }
         if (t > turn) { turn = t + 2 + Math.random() * 2.5; side = -side; }
-        const b = g.boss, foe = g.foes?.near ? g.foes.near(p) : null;
+        const b = g.boss, foe = [...g.foes.by.values()].filter((q) => q.last !== 4 && q.last !== 5 && q.x !== undefined).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
         let go = [], tx, ty, tz, d, fast = false;
         if (b.on && b.hp > 0) {
           if (!was) { was = t; hp = b.hp; say(`boss up, hp ${b.hp}`); }
@@ -110,7 +110,7 @@ export function dev(g) {
           go = [side > 0 ? 'KeyD' : 'KeyA']; if (d > 24) go.push('KeyW'); if (d < 14) go.push('KeyS');
           for (const m of b.marks) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 2 && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; }
           for (const q of b.rings || []) { const r = q.r ?? q[2]; if (r !== undefined && Math.abs(D(p, q.x ?? b.x, q.z ?? b.z) - r) < 3 && !(g.t8 > t)) { g.move.jump = 1; g.t8 = t + 0.9; } }
-        } else if (b.on && was && !end) { end = t; say(`boss beaten after ${(t - was).toFixed(0)}s, lowest health ${low.toFixed(0)}`); key(); s.drop(); hold = 0; return; }
+        } else if (b.on && was && !end) { end = t; say(`boss beaten after ${(t - was).toFixed(0)}s, lowest health ${low.toFixed(0)}, falls ${st.falls}`); key(); s.drop(); hold = 0; return; }
         else if (after > t && rubble) { tx = rubble.x + Math.sin(t * 1.7) * 6; tz = rubble.z + Math.cos(t * 1.7) * 6; ty = p.y; d = D(p, tx, tz); go = ['KeyW']; }
         else {
           const h = g.hearths.filter((q) => !q.counted && ['cottage', 'mill', 'tower', 'abbey', 'keep'].includes(q.s.name)).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
@@ -120,6 +120,15 @@ export function dev(g) {
           if (d > 21) { go = ['KeyW']; fast = d > 30; } else go = [side > 0 ? 'KeyD' : 'KeyA'];
           if (d > 27 && jam < 3) { if (hold) { s.leftUp(); hold = 0; } aim(tx, p.y + 1.5, tz); key(...go, ...(fast ? ['ShiftLeft'] : [])); if (g.speed < 1.2) { stuck += g.dt; if (stuck > 0.6) { g.move.jump = 1; stuck = 0; jam++; } } else { stuck = 0; if (g.speed > 4) jam = 0; } return; }
           if (jam >= 3 && d > 21) { const a = Math.atan2(tx - p.x, tz - p.z); tx = p.x + Math.sin(a) * 5; tz = p.z + Math.cos(a) * 5; ty = p.y + 1.2; go = []; if (jam++ > 400) jam = 0; } // something in the way: break it
+        }
+        // Whoever is close gets quick small ones, and a jump out of the way now and then, as a person would.
+        const close = foe && D(p, foe.x, foe.z) < 9 && !(b.on && b.hp > 0 && D(p, foe.x, foe.z) > 5);
+        if (close) {
+          if (hold && t > hold - 0.8 && this.how === 'left') { s.leftUp(); hold = 0; next = t + 0.2; }
+          aim(foe.x, foe.y + 0.5, foe.z); key(side > 0 ? 'KeyD' : 'KeyA', 'KeyS');
+          if (D(p, foe.x, foe.z) < 3 && foe.last === 1 && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 1.1; }
+          if (!hold && t > next) { s.left(); s.leftUp(); next = t + 0.3; }
+          return;
         }
         aim(tx, ty, tz); key(...go);
         if (g.speed < 1 && go.length) { stuck += g.dt; if (stuck > 0.8) { g.move.jump = 1; stuck = 0; } } else stuck = 0;
