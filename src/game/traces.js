@@ -107,18 +107,19 @@ export class Traces {
   }
   flower(x, z, s) { this.snow.cut(7, x, z, s, 0.04, 0.028 + Math.min(s, 3) * 0.012, 0); this.snow.frost(x, z, s, 1); }
   // Steam goes on rising out of a hot place for a while.
-  vent(x, z, r, T, n = 9) { this.whirls.push({ x, z, r, t: this.g.clock, T, n, w: 0, steam: true }); if (this.whirls.length > 60) this.whirls.shift(); }
+  // hot: sparks that still rise from it, now and then
+  vent(x, z, r, T, n = 9, hot = 0) { this.whirls.push({ x, z, r, t: this.g.clock, T, n, w: 0, steam: true, hot, e: 0 }); if (this.whirls.length > 60) this.whirls.shift(); }
 
   // Fire melts its way down to the wet ground, and the edge freezes again.
   scorch(x, z, r, blue) {
     if (!this.open(x, z)) return;
     if (blue) { this.snow.press(8, x, z, r * 1.25, 0.10, 0.06, R() * TAU); this.flowers(x, z, r * 1.1, 6); this.snow.mark(1, x, z, r * 1.2, 1, 0.5); return; }
-    this.snow.mark(0, x, z, r * 0.72, 1, 0.5); this.snow.mark(3, x, z, r * 1.12, 0.95, 0.5); this.snow.press(0, x, z, r * 0.92, 0.12, 0.02, R() * TAU, 0);
+    this.snow.mark(0, x, z, r * 0.80, 1, 0.55); this.snow.mark(3, x, z, r * 1.12, 0.95, 0.5); this.snow.press(0, x, z, r * 0.92, 0.12, 0.02, R() * TAU, 0); this.snow.soot(x, z, r * (r > 2.5 ? 2.15 : 1.7), 1, r > 2.5 ? 0.42 : 0.5);
     for (let i = 0; i < 5 + r; i++) { const a = R() * TAU, q = r * (0.75 + R() * 0.55), s = 0.14 + R() * 0.3; this.snow.mark(2, x + Math.cos(a) * q, z + Math.sin(a) * q, s, 0.9, 0.3); if (i % 2) this.snow.mark(0, x + Math.cos(a) * q * 0.95, z + Math.sin(a) * q * 0.95, s * 0.8, 0.9, 0.4); }
-    this.vent(x, z, r * 0.7, 5 + Math.min(r, 9) * 0.5, 7 + r * 2.4);
+    this.vent(x, z, r * 0.7, 5 + Math.min(r, 9) * 0.5, 7 + r * 2.4); if (r > 2.5) this.vent(x, z, r * 0.55, 26, 1.6 + r * 0.25, 2 + r * 0.6);
   }
   // Frost and fire together split the ground.
-  split(x, z, r) { if (!this.open(x, z)) return; this.snow.press(8, x, z, r * 1.5, 0.12, 0.14, R() * TAU); this.snow.press(5, x, z, r * 0.75, 0.12, 0.12 + r * 0.015, R() * TAU, 0); this.snow.mark(3, x, z, r * 0.8, 0.8, 0.4); this.snow.mark(0, x, z, r * 0.36, 0.9, 0.4); this.flowers(x, z, r * 1.3, 7, 1); this.vent(x, z, r * 0.6, 3.5, 12); }
+  split(x, z, r) { if (!this.open(x, z)) return; this.snow.press(8, x, z, r * 1.5, 0.12, 0.14, R() * TAU); this.snow.press(5, x, z, r * 0.75, 0.12, 0.12 + r * 0.015, R() * TAU, 0); this.snow.mark(3, x, z, r * 0.8, 0.8, 0.4); this.snow.mark(0, x, z, r * 0.42, 1, 0.5); this.snow.soot(x, z, r * 0.95, 0.95, 0.42); this.flowers(x, z, r * 1.3, 7, 1); this.vent(x, z, r * 0.6, 3.5, 12); }
   freeze(x, z, r) { this.flowers(x, z, r * 0.95, 3 + Math.round(Math.min(r, 12) * 0.9)); }
   // Gravity winds the snow up into a spiral, deeper and deeper while it pulls.
   whirl(x, z, r, T) { if (this.open(x, z)) this.whirls.push({ x, z, r: r * 0.86, t: this.g.clock, T, n: 6 + Math.round(r * 0.7), step: 0, w: 0 }); }
@@ -127,7 +128,7 @@ export class Traces {
   fallen(x, y, z, r, hot) {
     if (!this.open(x, z)) return; const s = this.snow; s.press(8, x, z, r, 0.13, hot ? 0.24 : 0.34, 0); this.spray([x, y + 2.5, z], 4, hot ? 22 : 40);
     if (!hot) { this.flowers(x, z, r * 0.9, 9); return; }
-    s.mark(0, x, z, r * 0.46, 1, 0.5); s.mark(3, x, z, r, 1, 0.4); for (let i = 0; i < 26; i++) { const a = R() * TAU, q = r * (0.45 + R() * 0.6), k = 0.25 + R() * 0.9; s.mark(i % 2 ? 2 : 0, x + Math.cos(a) * q, z + Math.sin(a) * q, k, 1, 0.3); } this.vent(x, z, r * 0.55, 11, 60);
+    s.mark(0, x, z, r * 0.52, 1, 0.55); s.mark(3, x, z, r, 1, 0.4); s.soot(x, z, r * 1.7, 1, 0.36); s.soot(x, z, r * 1.25, 1, 0.42); this.vent(x, z, r * 0.4, 60, 5, 9); for (let i = 0; i < 26; i++) { const a = R() * TAU, q = r * (0.45 + R() * 0.6), k = 0.25 + R() * 0.9; s.mark(i % 2 ? 2 : 0, x + Math.cos(a) * q, z + Math.sin(a) * q, k, 1, 0.3); } this.vent(x, z, r * 0.55, 11, 60);
   }
 
   // ----------------------------------------------------------------------------------------- every frame
@@ -162,7 +163,8 @@ export class Traces {
     // Hot ground, and spirals that go on winding.
     for (let i = this.whirls.length - 1; i >= 0; i--) {
       const w = this.whirls[i], f = Math.max(0, now - w.t) / w.T; if (f > 1 || now < w.t - 1) { this.whirls.splice(i, 1); continue; } if (still) continue;
-      if (w.steam) { w.w += dt * w.n * (1 - f) * p.quality; while (w.w > 1) { w.w--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.puff(P.steam, X, heightAt(H, X, Z) + 0.06, Z, r2(0.3), 0.7 + R() * 0.9, r2(0.3), 1.2 + R(), 0.10, 0.45 + R() * 0.35, { a: 0.26 * (1 - f * 0.6), pull: -0.5, drag: 0.9, swirl: 1.2 }); } }
+      if (w.steam) { w.w += dt * w.n * (1 - f) * p.quality; while (w.w > 1) { w.w--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.puff(P.steam, X, heightAt(H, X, Z) + 0.06, Z, r2(0.3), 0.7 + R() * 0.9, r2(0.3), 1.2 + R(), 0.10, 0.45 + R() * 0.35, { a: 0.26 * (1 - f * 0.6), pull: -0.5, drag: 0.9, swirl: 1.2 }); }
+        if (w.hot) { w.e += dt * w.hot * (1 - f) * p.quality; while (w.e > 1) { w.e--; const a = R() * TAU, q = Math.sqrt(R()) * w.r, X = w.x + Math.cos(a) * q, Z = w.z + Math.sin(a) * q; p.dot(S.glow, X, heightAt(H, X, Z) + 0.08, Z, r2(0.6), 1 + R() * 1.6, r2(0.6), 1.6 + R() * 1.6, 0.035, 0.012, [9, 2.7, 0.5], { pull: -0.7, drag: 0.8, swirl: 3.5 }); } } }
       else { const s = Math.floor(f * 7) + 1; if (s > w.step) { w.step = s; const k = s / 7; this.snow[s === 7 ? 'cut' : 'press'](6, w.x, w.z, w.r * lerp(0.55, 1, k), 0.13 * k, 0.04 + 0.22 * k, 0, w.n); } }
     }
   }

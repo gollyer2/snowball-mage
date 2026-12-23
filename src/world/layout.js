@@ -4,6 +4,8 @@ import { clamp01, fbm2, noise2, quatYPR, rng, smooth, TAU } from '../core/util.j
 import { abbey, barn, bridge, cart, cottage, fence, keep, Kit, MAT, mill, SHAPE, snowman, tower, well, woodpile } from './build.js';
 import { buildHeights, floorAt, heightAt, LAKE, normalAt, overLake, SITES, streamDistance, streamX } from './height.js';
 
+// At what height a tree breaks, in metres of a tree of size 1.
+export const breakOf = (seed) => { const f = (seed * 7.7) % 1; return 0.36 + 0.95 * f ** 1.4; };
 export const TREE0 = 32;           // shape ids 32.. are trees and boulders, drawn from their own meshes
 export const ROCK0 = 40;
 export const EXTRA = 1400;         // spare bodies for armour plates, cinderling parts, ice

@@ -115,14 +115,15 @@ export class Blast {
           void main(){ ${Z} vec3 S=uCam+(vP-uCam)*(z/vZ); vec2 o=S.xz-vA.xz; float r=length(o), R=vA.w; if(r>R) discard; float h=S.y-max(ground(S.xz).x,${LEVEL}); if(h<-1.2||h>1.4) discard;
             vec3 up=normalize(cross(dFdx(S),dFdy(S))); px=clamp(z*.0012/max(abs(dot(up,normalize(vP-uCam))),.10),.004,.6); int k=int(vB.x+.5); float t=vB.z, T=vB.w, f=t/T, u=r/R, a=0., dark=0.; vec3 c=vC.rgb;
             float lay=smoothstep(1.4,.7,abs(h))*smoothstep(.10,.32,abs(up.y));
-            if(k==0){ // coals: plates of ash with fire in the gaps, going out from the rim inwards
+            if(k==0){ // coals: plates of ash with fire in the gaps, going out from the rim inwards, quickly at first and then for a long time
+              f=.66*(1.-exp(-t/(T*.13)))+f*f*.52;
               vec4 n=texture(uVolT,vec3(S.x*.11,vB.y,S.z*.11)), m=texture(uVolT,vec3(S.x*.37,vB.y*2.,S.z*.37)); vec2 q=cell(S.xz*1.15+vec2(n.r,m.r)*1.4); float gap=q.y-q.x, heat=1.18-u*1.05-f*1.15+(n.g-.55)*.9+(m.b-.5)*.35, br=.86+.14*sin(uTime*(3.+4.*n.g)+S.x*2.+S.z*1.7);
               float vein=smoothstep(.30,.02,gap), body=smoothstep(.35,1.05,heat); float i=sat(heat)*(vein*1.35+body*body*1.1+.10)*br; c=mix(vec3(.75,.03,.0),mix(vec3(1.,.24,.02),vec3(1.,.78,.36),smoothstep(.75,1.6,i)),smoothstep(.05,.7,i))*vC.rgb; a=i*i*2.6+i*.35; dark=smoothstep(-.15,.45,heat+f*.6)*.78*smoothstep(1.,.86,u)*smoothstep(1.,.65,f); }
             else if(k==1){ // cracks of light that race outwards, fork and go out
-              float n1,l1,c1,n2,l2,c2, go=vD.z*1.07, fq=.85*clamp(7./R,.32,1.8), w0=.03+R*.0072; crack(o,r,9.,vB.y*13.,fq,n1,l1,c1); crack(o,r,23.,vB.y*29.+3.,fq*1.7,n2,l2,c2); float on=smoothstep(go,go-.07,u)*smoothstep(.09,.26,u), head=smoothstep(.14,.0,abs(u-go));
+              float n1,l1,c1,n2,l2,c2, go=vD.z*1.07, fq=.85*clamp(7./R,.32,1.8), w0=(.03+R*.0072)*(T>20.?.5:1.); crack(o,r,9.,vB.y*13.,fq,n1,l1,c1); crack(o,r,23.,vB.y*29.+3.,fq*1.7,n2,l2,c2); float on=smoothstep(go,go-.07,u)*smoothstep(.09,.26,u), head=smoothstep(.14,.0,abs(u-go));
               float W1=w0*max(1.-l1,0.), W2=w0*.5*max(1.-l2*1.2,0.)*smoothstep(.06,.25,u), W3=w0*.42*smoothstep(.62,.15,u), s1=step(l1,1.), s2=step(l2,.83), s3=step(u,.6);
               float core=max(smoothstep(W1+px,W1*.35,n1)*s1,max(smoothstep(W2+px,W2*.3,n2)*s2*.8,smoothstep(W3+px,W3*.3,c1)*s3*.75)), halo=exp(-n1*(3.5+9.*l1))*s1*(1.-l1)*.55+exp(-n2*8.)*s2*.14+exp(-c1*7.)*s3*.18;
-              dark=on*.92*smoothstep(1.,.30,f)*max(smoothstep(W1*2.4+px*2.,W1,n1)*s1,max(smoothstep(W2*2.4+px*2.,W2,n2)*s2*.75,smoothstep(W3*2.4+px*2.,W3,c1)*s3*.75)); a=on*(core*(1.5+2.6*head)+halo*(.45+1.2*head))+exp(-r*1.3)*.5; float pk=max(c.r,max(c.g,c.b)); c=mix(c,mix(c,vec3(pk),.55),sat(core*(.35+head))); }
+              dark=on*.92*smoothstep(1.,.30,f)*max(smoothstep(W1*2.4+px*2.,W1,n1)*s1,max(smoothstep(W2*2.4+px*2.,W2,n2)*s2*.75,smoothstep(W3*2.4+px*2.,W3,c1)*s3*.75)); a=on*(core*(1.5+2.6*head)+halo*(.45+1.2*head))+exp(-r*1.3)*.5; float pk=max(c.r,max(c.g,c.b)); c=mix(c,mix(c,vec3(pk),.55),sat(core*(.35+head))*(T>20.?.12:1.)); }
             else if(k==2){ // threads that wind inwards
               float an=atan(o.y,o.x), sp=an*3.+log(max(u,.02))*5.2+t*(3.+f*7.), l=abs(fract(sp/(2.*PI))-.5)*2.; float n=nz(vec2(sp*.6,log(max(u,.02))*7.+t*5.))*.5+.5; a=smoothstep(.72,1.,l)*(.35+n)*smoothstep(1.,.75,u)*smoothstep(.02,.16,u)*(1.+2.4*(1.-u)); }
             else if(k==3){ // the edge of a frost that spreads, with needles before it and glitter behind
@@ -145,11 +146,11 @@ export class Blast {
       const vs = /* glsl */ `${HEAD}${TURN} uniform float uNow; attribute vec4 a0,a1,a2,a3,a4; varying vec3 vP,vS,vL; varying vec2 vE; flat varying vec2 vKi;
         void main(){ float t=uNow-a0.w; if(t<0.||t>a1.w){ ${HIDE} } float L=length(a2.xyz)+1e-4, T=max(t-a3.y,0.), tl=a4.w, TT=min(T,tl), b=1.; vec3 A=a2.xyz/L; if(a3.x>0.){ b=clamp(t/a3.x,0.,1.); b=1.+2.7*pow(b-1.,3.)+1.7*pow(b-1.,2.); }
           float sd=a3.z; vec3 q=position; if(normal.y>2.5) q.xz+=(vec2(fract(sd*23.),fract(sd*31.))-.5)*1.1; else if(normal.y>1.5) q.y+=(fract(sd*17.)-.5)*.6; q.z*=mix(a3.x>0.?.72:.36,1.,fract(sd*5.3)); // no two alike
-          vec3 X=normalize(cross(abs(A.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.),A)), Z=cross(A,X), c=a0.xyz+A*L*b, l=A*q.y*L*b+(X*q.x+Z*q.z)*a2.w*min(1.,b*1.3); float end=smoothstep(a1.w-1.2,a1.w-.05,t);
+          vec3 X=normalize(cross(abs(A.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.),A)), Z=cross(A,X), c=a0.xyz+A*L*b, l=A*q.y*L*b+(X*q.x+Z*q.z)*a2.w*min(1.,b*1.3); float end=smoothstep(a1.w-(a1.w>20.?9.:1.2),a1.w-.05,t);
           if(T>0.){ vec3 ax=normalize(h31(a3.z*91.)-.5); float an=TT*(1.5+5.*fract(a3.z*7.))*a4.y; l=turn(ax,an,l); vec3 B=turn(ax,an,A); float lay=smoothstep(tl-.26,tl+.03,T); if(lay>0.){ vec3 F=normalize(vec3(B.x,B.y*.08,B.z)+1e-4), rx=cross(B,F); float s=length(rx); if(s>1e-3) l=turn(rx/s,asin(min(s,1.))*lay,l); }
             c+=a1.xyz*TT-vec3(0.,6.5*TT*TT,0.); c.y-=end*a2.w*2.4; } else c-=A*end*L*2.1;
-          float near=smoothstep(.5,2.6,distance(c,uCam)); vP=c+l*mix(.2,1.,near); vS=vec3(position.y*.5+.5,a3.z,a4.x*(exp(-t*1.5)*.9+.1)+(a3.x>0.?max(1.-t/(a3.x*2.5),0.)*1.6:0.)); vKi=vec2(a3.w,a2.w); vL=vec3(q.x*a2.w,q.y*L,q.z*a2.w)+sd*9.; vE=normal.xy; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
-      this.c = new Ring(1500, g, mat({ uniforms: U0, vs, side: THREE.DoubleSide, fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${ICE} uniform highp sampler3D uVolT; varying vec3 vP,vS,vL; varying vec2 vE; flat varying vec2 vKi;
+          float near=smoothstep(.5,2.6,distance(c,uCam)); vP=c+l*mix(.2,1.,near); vS=vec3(position.y*.5+.5,a3.z,a4.x*(exp(-t*1.5)*.9+.1)*(a1.w>20.?1.-.95*smoothstep(.1,.85,t/a1.w):1.)+(a3.x>0.?max(1.-t/(a3.x*2.5),0.)*1.6:0.)); vKi=vec2(a3.w,a2.w); vL=vec3(q.x*a2.w,q.y*L,q.z*a2.w)+sd*9.; vE=normal.xy; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
+      this.c = new Ring(2600, g, mat({ uniforms: U0, vs, side: THREE.DoubleSide, fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${ICE} uniform highp sampler3D uVolT; varying vec3 vP,vS,vL; varying vec2 vE; flat varying vec2 vKi;
         void main(){ vec3 V=normalize(uCam-vP), N=normalize(cross(dFdx(vP),dFdy(vP))); if(dot(N,V)<0.) N=-N; int k=int(vKi.x+.5); float y=vS.x, sh=sunAt(vP,N); vec4 n=texture(uVolT,vL*.9), m=texture(uVolT,vL*2.6+.37); vec2 w=fwidth(vE); vec3 c;
           float edge=max(smoothstep(.07+w.x*1.2,.015,abs(fract(vE.x+.5)-.5)),smoothstep(.06+w.y*1.2,.01,min(abs(vE.y-1.),abs(vE.y-2.)))); vec3 g=k==2?vec3(1.5,.52,.12):k==3?vec3(.72,.45,1.6):k==4?vec3(.9,1.05,1.5):vec3(.42,.92,1.4);
           if(k==1||k==4){ N=normalize(N+(m.rgb-.5)*.6); c=snowLit(k==4?vec3(.60,.64,.74)*(.7+.5*n.g):vec3(.88,.91,.97),N,V,vP,1.,sh,.3); }
@@ -223,6 +224,7 @@ export class Blast {
   // Light on the ground. o: { kind, T, c colour, k strength, grow seconds, wait, turn }
   glow(p, o) {
     const R = o.R; let lo = 1e9, hi = -1e9; for (let i = 0; i < 25; i++) { const a = i * 2.4, d = Math.sqrt(i / 24) * R, y = Math.max(heightAt(this.H, p[0] + Math.cos(a) * d, p[2] + Math.sin(a) * d), LAKE.level); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    const long = this.glows.filter((q) => q.T > 8 && !q.out); if (long.length >= 11) long[0].out = this.now; // the oldest one goes out
     if (this.glows.length >= 38) this.glows.shift(); const g = { x: p[0], y: (lo + hi) / 2, z: p[2], R, hy: (hi - lo) / 2 + 1.6 + R * 0.12, kind: o.kind || 0, T: o.T, c: o.c || [1, 1, 1], k: o.k ?? 1, grow: o.grow ?? 0.25, turn: o.turn ?? Math.random() * TAU, seed: o.seed ?? Math.random(), t0: this.now + (o.wait || 0) }; this.glows.push(g); return g;
   }
   // A crystal: grows out of its foot, stands, and flies or sinks at the end. a: its axis (any length), L its length, w its thickness.
@@ -278,7 +280,7 @@ export class Blast {
     send(this.f, n, 8, this.fm);
 
     d = this.g.d; n = 0;
-    for (const o of live(this.glows, (q) => q.T)) { const t = now - o.t0; if (t < 0) continue; const f = t / o.T, k = o.kind === GLOW.coals ? smooth(0, 0.12, t) : (1 - f) ** 1.3 * smooth(0, 0.05, t); d.set([o.x, o.y, o.z, o.R, o.kind, o.seed, t, o.T, o.c[0], o.c[1], o.c[2], o.k * k, o.hy, o.turn, 1 - (1 - clamp01(t / o.grow)) ** 2, 0], n * 16); n++; }
+    for (const o of live(this.glows, (q) => (q.out ? Math.min(q.T, q.out + 1.4 - q.t0) : q.T))) { const t = now - o.t0; if (t < 0) continue; const f = t / o.T, k = (o.kind === GLOW.coals ? smooth(0, 0.12, t) : (1 - f) ** 1.3 * smooth(0, 0.05, t)) * (o.out ? clamp01(1 - (now - o.out) / 1.4) : 1); d.set([o.x, o.y, o.z, o.R, o.kind, o.seed, t, o.T, o.c[0], o.c[1], o.c[2], o.k * k, o.hy, o.turn, 1 - (1 - clamp01(t / o.grow)) ** 2, 0], n * 16); n++; }
     for (const o of this.spots) { if (n >= 44) break; const R = o.R; let lo = 1e9, hi = -1e9; for (let i = 0; i < 25; i++) { const a = i * 2.4, e = Math.sqrt(i / 24) * R, y = Math.max(heightAt(this.H, o.at[0] + Math.cos(a) * e, o.at[2] + Math.sin(a) * e), LAKE.level); lo = Math.min(lo, y); hi = Math.max(hi, y); } d.set([o.at[0], (lo + hi) / 2, o.at[2], R, 5, o.seed, o.r, o.q[0], o.x, o.y, o.z, o.k, (hi - lo) / 2 + 2, o.q[1], o.q[2], o.q[3]], n * 16); n++; }
     this.spots.length = 0; send(this.g, n, 16, this.gm);
 

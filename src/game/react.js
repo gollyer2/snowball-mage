@@ -5,6 +5,7 @@ import { C, P, S, WHITE } from '../render/particles.js';
 import { GLOW } from '../render/blast.js';
 import { U } from '../render/glsl.js';
 import { carveCrater, floorAt, groundAt, heightAt, LAKE, overLake, putGround } from '../world/height.js';
+import { breakOf } from '../world/layout.js';
 import { K } from './spells.js';
 
 // For each material: colour of chips, colour of dust, the sound of a knock, the sound of breaking.
@@ -25,7 +26,7 @@ export class React {
   }
 
   reset() {
-    this.burning = new Map(); this.dug = []; this.sky = []; this.wells = []; this.room = 200; this.cold = 0; this.back = 0; this.roll = 0; this.walls = []; this.trail = new Map(); this.novas = []; this.t = 0; this.chim = 0; this.haze = 0;
+    this.burning = new Map(); this.dug = []; this.sky = []; this.wells = []; this.room = 200; this.cold = 0; this.back = 0; this.roll = 0; this.walls = []; this.trail = new Map(); this.falling = new Map(); this.novas = []; this.t = 0; this.chim = 0; this.haze = 0;
   }
 
   // A share of what may still be thrown into the air this moment, so that a falling tower does not
@@ -144,6 +145,7 @@ export class React {
   broke(e) { this.fx.flakes.drop(e.p, e.pay * 0.5, Math.ceil(Math.sqrt(e.pay) * 1.3)); this.g.stats.broken += e.n; this.g.heat(clamp01(e.n / 60) * 0.5); }
 
   shatter(e) {
+    if (e.h[1] > e.h[0] * 8 && e.m === 2) this.treeBurst(e);
     const m = e.m, [x, y, z] = e.p, h = e.h, size = Math.cbrt(h[0] * h[1] * h[2]) * 2, a = this.few(), ice = m !== 11;
     const n = clamp(2 + size * 7, 2, 12) * a;
     for (let i = 0; i < n; i++) { const o = [(Math.random() * 2 - 1) * h[0], (Math.random() * 2 - 1) * h[1], (Math.random() * 2 - 1) * h[2]], sp = 1.4 + Math.random() * 3.6; this.p.bit(ice ? this.p.chip : this.p.lump, ice ? C.ice : C.snow, x + o[0], y + o[1], z + o[2], (o[0] / (size + 0.1)) * sp * 2 + (Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 3.4, (o[2] / (size + 0.1)) * sp * 2 + (Math.random() - 0.5) * 2.4, 0.05 + Math.random() * 0.13 * (0.6 + size), 1.8 + Math.random() * 1.6); }
@@ -151,6 +153,16 @@ export class React {
     if (this.room > 0) { this.p.puff(P.mist, x, y, z, 0, 0.5, 0, 0.8 + size * 0.5, size * 0.35, size * 1.1, { c: [0.82, 0.92, 1], a: 0.42, pull: 0.3 }); this.puffs(1.5); }
     if (m === 7) this.s.play('glass', { p: e.p, v: 0.5, ref: 16 }); else this.s.play(m === 11 ? 'hit_snow' : 'ice_break', { p: e.p, v: 0.24 + size * 0.22, rate: clamp(1.35 - size * 0.3, 0.75, 1.3), gap: 0.035, ref: 20 });
     if (size > 0.7) this.cam.boom(e.p, 0.05);
+  }
+
+  // A whole tree of ice bursts from top to bottom.
+  treeBurst(e) {
+    const [x, y, z] = e.p, h = e.h[1], q = e.q, n = this.few(), up = [2 * (q[0] * q[1] - q[3] * q[2]), 1 - 2 * (q[0] ** 2 + q[2] ** 2), 2 * (q[1] * q[2] + q[3] * q[0])], b = this.g.blast;
+    for (let k = 0; k < 34 * n; k++) { const f = Math.random() ** 1.3 * 1.8 - 0.8, wide = (1 - f) * h * 0.17 + 0.15, a = Math.random() * TAU, d = Math.sqrt(Math.random()) * wide, X = x + up[0] * h * f + Math.cos(a) * d, Y = y + up[1] * h * f, Z = z + up[2] * h * f + Math.sin(a) * d, v = 1.5 + Math.random() * 4;
+      if (k % 3 === 0) { const L = 0.25 + Math.random() * 0.75; b.crystal([X, Y, Z], [Math.cos(a) * L, (Math.random() - 0.3) * L, Math.sin(a) * L], L, L * 0.13, { v: [Math.cos(a) * v, 1 + Math.random() * 3, Math.sin(a) * v], life: 4 + Math.random() * 3, light: 0.6 }); }
+      else this.p.bit(this.p.chip, C.chip, X, Y, Z, Math.cos(a) * v, 0.5 + Math.random() * 3, Math.sin(a) * v, 0.05 + Math.random() * 0.16, 3 + Math.random() * 2, Math.random() < 0.6 ? [0.20, 0.36, 0.34] : [0.62, 0.80, 0.90]);
+      if (k % 6 === 0) this.p.puff(P.mist, X, Y, Z, Math.cos(a) * 1.5, 0.4, Math.sin(a) * 1.5, 0.9 + Math.random() * 0.6, 0.3, 1.2 + wide * 0.4, { c: [0.82, 0.92, 1], a: 0.4, pull: 0.6 }); }
+    this.s.play('glass', { p: e.p, v: 0.8, rate: 0.75, ref: 30, gap: 0.05 }); this.s.play('ice_break', { p: e.p, v: 0.8, rate: 0.7, ref: 30, gap: 0.05 }); this.cam.boom(e.p, 0.2);
   }
 
   crumble(e) {
@@ -230,13 +242,13 @@ export class React {
 
   crater(e) {
     const [x, z] = e.p, H = this.g.world.H; this.dug.push(groundAt(H, x, z, e.r * 1.75 + 1)); if (this.dug.length > 40) this.dug.shift();
-    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3)]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), 1); this.g.terrain.touched();
+    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3)]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), 1); this.g.terrain.touched(); this.g.stumps.ground();
     this.snow.press(e.hot ? 0 : 5, x, z, e.r * (e.hot ? 1.5 : 1.3), 0.13, e.hot ? 0.02 : 0.12 + Math.min(e.r, 9) * 0.035, Math.random() * TAU, 0); // fire leaves no heaps, it melts them
     const y = heightAt(H, x, z), a = this.few();
     for (let i = 0; i < clamp(e.r * 9, 6, 60) * a; i++) { const q = Math.random() * TAU, v = 1.5 + Math.random() * e.r * 1.6; this.p.bit(this.p.lump, C.snow, x + Math.cos(q) * e.r * 0.4, y + 0.3, z + Math.sin(q) * e.r * 0.4, Math.cos(q) * v, 2.5 + Math.random() * e.r * 1.5, Math.sin(q) * v, 0.07 + Math.random() * 0.06 * (2 + e.r), 2.4); }
   }
   // Time runs back over the moment it was made: the ground closes, and the snow on it is as it was.
-  uncrater(e) { const h = this.dug.pop(); if (!h) return; putGround(this.g.world.H, h); this.g.pits.pop(); this.g.terrain.touched(); this.snow.refill(e.p[0], e.p[1], e.r * 2.1); this.fx.wave([e.p[0], heightAt(this.g.world.H, ...e.p) + 0.5, e.p[1]], e.r * 2.5, 0.6, 0.35); }
+  uncrater(e) { const h = this.dug.pop(); if (!h) return; putGround(this.g.world.H, h); this.g.pits.pop(); this.g.terrain.touched(); this.g.stumps.ground(); this.snow.refill(e.p[0], e.p[1], e.r * 2.1); this.fx.wave([e.p[0], heightAt(this.g.world.H, ...e.p) + 0.5, e.p[1]], e.r * 2.5, 0.6, 0.35); }
   icecrack(e) { this.p.chips(e.p[0], e.p[1], e.p[2], 20, WHITE, { kind: C.ice, speed: 1.6, up: 1.4 }); this.snow.mark(1, e.p[0], e.p[2], e.r * 1.4, 0.9, 0.2); this.s.play('ice_break', { p: e.p, v: 0.8, rate: 0.6, wet: 0.4 }); }
 
   // ---------------------------------------------------------------------------------------------- time
@@ -283,7 +295,33 @@ export class React {
     this.fx.flash(e.p, mul(FIRE, 9), 6, 0.3); this.g.story?.foeDown(e);
   }
   bossHit(e) { this.g.traces.boss(e, this.g.boss?.where(e.part)); this.g.boss?.hit(e); }
-  tree(e) { this.s.play('wood_break', { p: e.p, v: 0.9, rate: 0.8, ref: 28 }); this.dropSnow(e.i, 1); }
+  tree() {}
+  stumpGone(e) { const s = this.g.stumps.crush(e.i); if (s) { this.splinters(e.p[0], e.p[1] + 0.4, e.p[2], 22, 1.2, s.burnt); this.s.play('wood_break', { p: e.p, v: 0.45, rate: 1.3 }); } }
+  splinters(x, y, z, n, v, burnt) {
+    for (let k = 0; k < n * this.few(); k++) { const a = Math.random() * TAU, s = (1.2 + Math.random() * 3.6) * v, c = burnt ? [0.04, 0.035, 0.035] : Math.random() < 0.35 ? [0.13, 0.085, 0.06] : [0.62, 0.43, 0.25]; this.p.bit(this.p.chip, C.chip, x + Math.cos(a) * 0.2, y + (Math.random() - 0.5) * 0.3, z + Math.sin(a) * 0.2, Math.cos(a) * s, 1 + Math.random() * 4.5 * v, Math.sin(a) * s, 0.025 + Math.random() * Math.random() * 0.13, 3.5, c); }
+  }
+
+  // A tree breaks off. It is watched until it comes down.
+  treeDown(i) {
+    const g = this.g, w = g.world, t = w.trees[i - w.firstTree]; if (this.falling.has(i) || !g.playing) return; this.falling.set(i, g.clock); if (this.falling.size > 14) return;
+    const h = breakOf(w.seed[i]) * t.s, p = [t.x, t.y + h, t.z]; this.s.play('wood_break', { p, v: 0.9, rate: 0.72 + Math.random() * 0.2, ref: 28, gap: 0.05 }); this.dropSnow(i, 1); this.splinters(...p, 26, 1, g.blocks.fix[i * 16 + 10] > 0.3);
+    this.p.burst(t.x, t.y + 0.3, t.z, 0.5, { n: 6, lumps: 7, up: 0.8 }); this.cam.boom(p, 0.12);
+  }
+  // It hits the ground with its whole length: snow flies up on both sides of it.
+  treesFall(now) {
+    const g = this.g, w = g.world, d = g.blocks.dyn;
+    for (const [i, t0] of this.falling) {
+      if (g.blocks.state[i] !== 1 || now - t0 > 7 || now < t0 - 1) { this.falling.delete(i); continue; }
+      const o = i * 16, qx = d[o + 12], qy = d[o + 13], qz = d[o + 14], qw = d[o + 15], uy = 1 - 2 * (qx * qx + qz * qz); if (uy > 0.3) continue;
+      const ux = 2 * (qx * qy - qw * qz), uz = 2 * (qy * qz + qw * qx), h = w.half[i * 3 + 1], x = d[o + 8], y = d[o + 9], z = d[o + 10], top = y + uy * h - heightAt(w.H, x + ux * h, z + uz * h); if (top > h * 0.32) continue;
+      this.falling.delete(i); const l = Math.hypot(ux, uz) || 1, nx = -uz / l, nz = ux / l, few = this.few();
+      for (let k = 0; k < 9; k++) { const f = -0.8 + k * 0.21, X = x + ux * h * f, Z = z + uz * h * f, Y = heightAt(w.H, X, Z), wide = (1 - k / 9) * h * 0.26 + 0.3; if (y + uy * h * f - Y > 1.6) continue;
+        for (const s of [-1, 1]) { if (Math.random() < few) this.p.puff(P.powder, X + nx * s * wide, Y + 0.2, Z + nz * s * wide, nx * s * (2 + Math.random() * 2.5), 0.9 + Math.random() * 1.2, nz * s * (2 + Math.random() * 2.5), 1.1 + Math.random() * 0.8, 0.35, 1.3 + wide, { a: 0.7, drag: 2.4, pull: 1.6 });
+          for (let n = 0; n < 3 * few; n++) this.p.bit(this.p.lump, C.snow, X + nx * s * wide, Y + 0.15, Z + nz * s * wide, nx * s * (1.5 + Math.random() * 3.5) + (Math.random() - 0.5) * 2, 1.5 + Math.random() * 3, nz * s * (1.5 + Math.random() * 3.5) + (Math.random() - 0.5) * 2, 0.04 + Math.random() * 0.1, 2.4); }
+        g.snow.press(1, X, Z, wide * 1.15, 0.10, 0.08, Math.random() * TAU); }
+      const p = [x, y, z]; this.s.play('hit_big', { p, v: 0.55, rate: 0.7, ref: 20, gap: 0.08 }); this.s.play('wood', { p, v: 0.7, rate: 0.55, gap: 0.08 }); this.cam.boom(p, 0.22 + h * 0.02);
+    }
+  }
 
   // The snow on a tree comes down in one go.
   dropSnow(i, k = 1) {
@@ -418,6 +456,8 @@ export class React {
         fire = Math.max(fire, clamp01(near.length / 8 + 0.3) / (1 + (d / 14) ** 1.6));
       }
     }
+
+    if (this.falling.size) this.treesFall(clock);
 
     // What the hole pulls in.
     for (let i = this.wells.length - 1; i >= 0; i--) {

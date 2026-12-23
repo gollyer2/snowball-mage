@@ -122,6 +122,10 @@ export class SnowMap {
         int k=int(vK.x+.5), f=k/10; k-=f*10; float s;
         if(f==0){ vec2 w=vU*vR; float d=length(vU), a=atan(vU.y,vU.x); float e=d*(1.+nz(w*1.4+vK.w*13.)*.22+nz(vec2(a*3.+vK.w*9.,2.))*.16+nz(w*6.)*.05); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(vU.x),abs(vU.y))); }
         else if(f==1){ vec2 q=vec2(vU.x,sign(vU.y)*max(abs(vU.y)-vK.w/vR,0.)); float e=length(q)*(1.+nz(vec2(vU.y*vR*2.3,vS*9.))*.25+nz(vU*vR*7.)*.12); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(q.x),abs(q.y))); }
+        else if(f==3){ // soot that a blast has thrown out: black in the middle, long rays, grains at their ends
+          vec2 w=vU*vR; float d=length(vU), n=floor(13.+min(vR,16.)*.9), u=(atan(vU.y,vU.x)/(2.*PI)+vS+2.)*n, w1=nz(w*.8+vS*9.), w2=nz(w*2.3), near=vK.z;
+          float core=smoothstep(near*1.12,near*.84,d*(1.+w1*.24+w2*.14)), ray=0.; for(int j=0;j<2;j++){ float m=n*(j==0?1.:1.7), v=j==0?u:u*1.7+.31, i=floor(v+.5), h=h21(vec2(mod(i,floor(m+.5)),vS*40.+float(j)*7.)), L=mix(near*1.1,1.,h*h*(j==0?1.:.75)); ray=max(ray,smoothstep(L,L*.55,d)*smoothstep(.62,.30,abs(v-i)*1.15*(.55+.75*d/L)+w2*.10)); }
+          s=max(core,ray*(.80+.25*w2))*vK.y; }
         else { vec2 q=flower(vU,vS,vR,.14/vR,0); s=max(q.x*.9,q.y*.72)*vK.y; }
         gl_FragColor=vec4(k==0?s:0.,k==1?s:0.,k==2?s:0.,k==3?s:0.);
       }` });
@@ -180,6 +184,8 @@ export class SnowMap {
   }
   // A mark drawn out along a turn, or one with the pattern of frost.
   stroke(ch, x, z, radius, k, turn, half, solid = 0.4) { if (this.qb.length < 4000) this.qb.push([x, z, radius, turn, 10 + ch, k, solid, half]); }
+  // near: how much of the radius is black all over
+  soot(x, z, radius, k = 1, near = 0.45) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, 32, k, near, 0]); }
   frost(x, z, radius, k = 1) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, 21, k, 0, 0]); }
 
   press(kind, x, z, radius, depth, ridge = 0, turn = 0, half) { if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth, ridge, half ?? (x * 7.13 + z * 3.7) % 1]); }
@@ -292,14 +298,14 @@ export class Terrain {
         if(mk.g>.05){ mk.g*=1.-fb*.75; float nv=sat(dot(Ns,V)); vec3 R=reflect(-V,normalize(mix(Ns,vec3(0.,1.,0.),.4))); c=mix(c,c*.6+skyLight(R)*.6+uSunCol*pow(sat(dot(R,uSun)),90.)*sh*2.,mk.g*(.25+.5*pow(1.-nv,3.))); }
         if(bare>.01){
           // grass and earth where the hearths have melted the snow
-          float g1=nz(xz*.21+9.), gr=smoothstep(-.5,.25,g1+n2*.35-mk.b*1.6-pt.r*1.5);
+          float g1=nz(xz*.21+9.), coal=smoothstep(.22,.70,mk.b), gr=smoothstep(-.5,.25,g1+n2*.35-mk.b*1.6-pt.r*1.5)*(1.-coal);
           vec4 cg=texture(uTileC,vec3(xz*.42,${lay('grass')})), cd=texture(uTileC,vec3(xz*.36,${lay('dirt')}));
           vec3 grass=mix(vec3(.105,.135,.042),vec3(.235,.205,.075),sat(cg.g*.8+g1*.4))*(cg.r*1.9+.05), dirt=mix(vec3(.105,.074,.055),vec3(.17,.125,.095),cd.g)*(cd.r*1.8+.1);
-          vec3 ga=mix(dirt,grass,gr); ga*=mix(1.,.16,sat(mk.b));
+          vec3 ga=mix(dirt,grass,gr); ga*=mix(1.,.16,sat(mk.b)); if(coal>0.){ float as=smoothstep(.20,.85,nz(xz*.75+2.)*.50+n2*.30+nz(xz*4.3)*.18+cd.r*.55-.05); ga=mix(ga,mix(vec3(.010,.010,.013),vec3(.052,.060,.082),as*as)*(.30+cd.r*1.5),coal); } // burnt to a black crust, with ash lying on it
           vec2 dn=mix(tn(xz*.36,${lay('dirt')}),tn(xz*.42,${lay('grass')}),gr)*.7;
           vec3 Ng=normalize(vec3(-(vG+gs*.35)-dn,1.).xzy);
-          float wet=smoothstep(.95,.35,bare)*.8+mk.a;
-          vec3 cgd=lit(ga*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25,vec3(.1,.12,.02));
+          float wet=(smoothstep(.95,.35,bare)*.8+mk.a)*(1.-coal*.86);
+          vec3 cgd=lit(ga*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25*(1.-coal),vec3(.1,.12,.02)*(1.-coal));
           float k=smoothstep(.42,.58,bare+(cg.r-.5)*.5); c=mix(c,cgd,k);
           c*=1.-.32*smoothstep(.0,.25,k)*smoothstep(.7,.3,k);
         }

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { quatRot } from '../core/util.js';
 import { MAT, SHAPE } from '../world/build.js';
+import { breakOf } from '../world/layout.js';
 import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
@@ -22,6 +23,11 @@ Piece piece(){
   return o;
 }
 `;
+
+// Where a tree breaks: a jagged line round the trunk, at a height (in metres of a tree of size 1) that goes with its seed.
+export const JAG = /* glsl */ `float jag(float a, float s){ float b=a*.159155; return .16*cos(a-s*39.)+.10*(abs(fract(b*5.+s*3.1)*2.-1.)-.5)+.13*(abs(fract(b*11.+s*9.7)*2.-1.)-.5)*(.4+.6*abs(fract(b*3.+s)*2.-1.)); }
+`;
+
 
 const SHAPE_VS = /* glsl */ `
 uniform float uSlice; uniform float uKind;
@@ -152,12 +158,13 @@ export class Blocks {
         state[i] = s;
         if (was === 0) { this.capGone(i); if (freed) freed.push(i); }
         else if (s === 0) this.capBack(i);
+        if ((was === 0 || s === 0) && i >= this.w.firstTree && i < this.w.firstRock) { this.fix[o + 6] = s ? breakOf(this.w.seed[i]) : 0; this.fixDirty = true; this.onTree?.(i, s); }
       }
     }
     if (hi >= 0 || this.tail) this.tDyn.needsUpdate = true;
     this.tail = hi >= 0;
     const L = st.look;
-    for (let k = 0; k < L.length; k += 6) { const o = L[k] * 16; this.fix[o + 8] = L[k + 1]; this.fix[o + 9] = L[k + 2]; this.fix[o + 10] = L[k + 3]; this.fix[o + 11] = L[k + 5]; }
+    for (let k = 0; k < L.length; k += 6) { const o = L[k] * 16; this.fix[o + 8] = L[k + 1]; this.fix[o + 9] = L[k + 2]; this.fix[o + 10] = L[k + 3]; this.fix[o + 11] = L[k + 5]; if (L[k] >= this.w.firstTree && L[k] < this.w.firstRock && this.state[L[k]]) this.onTree?.(L[k], this.state[L[k]]); }
     if (L.length || this.fixDirty) { this.tFix.needsUpdate = true; this.fixDirty = false; }
     this.uni.uSimT.value = st.time;
   }
@@ -180,8 +187,8 @@ export class Blocks {
   }
   setLit(structId, v) { const s = this.w.structs[structId]; for (let i = s.first; i < s.first + s.count; i++) this.fix[i * 16 + 12] = v; this.fixDirty = true; }
   shake(i, t, snow) { this.fix[i * 16 + 14] = t; if (snow !== undefined) this.fix[i * 16 + 15] = snow; this.fixDirty = true; }
-  spare(i, m, s, h) {
-    const w = this.w; w.mat[i] = m; w.shape[i] = s; w.half.set(h, i * 3); w.taper[i] = 0; w.cap[i] = 0;
+  spare(i, m, s, h, tag = 0) {
+    const w = this.w; w.tag[i] = tag; w.mat[i] = m; w.shape[i] = s; w.half.set(h, i * 3); w.taper[i] = 0; w.cap[i] = 0;
     const o = i * 16, keep = [this.fix[o + 8], this.fix[o + 9], this.fix[o + 10], this.fix[o + 11]];
     this.fixOne(i);
     this.fix.set(keep, o + 8);
@@ -348,7 +355,7 @@ function blockMaterial(uni, depth) {
       vP=o.p+qrot(o.q,l); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
       #ifndef DEPTH
       vL=l+vec3(o.seed*7.3,o.seed*3.1,o.seed*11.7); vN=n; vC=color.rgb; vQ=o.q;
-      float lg=o.h.x>=o.h.y&&o.h.x>=o.h.z?0.:(o.h.y>=o.h.z?1.:2.); vA=vec4(o.m,o.seed,o.tag,lg); vF=vec4(o.frost*clamp((uSimT-o.since)*3.2,0.,1.),o.heat,o.chr,o.cap); vS=vec4(o.lit,o.snow,o.h.y,max(o.h.x,o.h.z)); vH=o.h;
+      float lg=o.h.x>=o.h.y&&o.h.x>=o.h.z?0.:(o.h.y>=o.h.z?1.:2.); vA=vec4(o.m,o.seed,o.tag,lg); vF=vec4(o.frost*clamp((uSimT-o.since)*3.2,0.,1.),o.heat,o.chr,o.cap); vS=vec4(o.m<.5&&o.tag>6.5?uSimT-o.since:o.lit,o.snow,o.h.y,max(o.h.x,o.h.z)); vH=o.h;
       #endif
     }`;
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, defines: { DEPTH: 1 }, extra: { vertexColors: true, colorWrite: false } });
@@ -380,6 +387,13 @@ function blockMaterial(uni, depth) {
         vec3 tint=vec3(1.,.56,.20); if(tag>=10) tint=tag==10?vec3(1.,.16,.06):tag==11?vec3(.10,.34,1.):tag==12?vec3(1.,.62,.09):vec3(.10,.72,.32);
         float q=.55+.45*nz(vP.xy*3.+vP.z*3.); alb=tint*.12; rough=.18; metal=0.; emi=tint*vS.x*(1.7+q*1.6)*fl; emi+=skyLight(reflect(-V,N))*.18; }
       else if(m==7&&part>.25){ alb=vec3(.09); rough=.5; metal=.8; }
+      if(m==0&&tag==7){ // a piece of the moon: pale dust, small craters, and light that dies away in its cracks
+        float pit=0., rm=0.; for(int k=0;k<2;k++){ vec3 q=vL*(k==0?1.25:2.9)+float(k)*5.1, o=floor(q); for(int z=-1;z<=0;z++) for(int y=-1;y<=0;y++) for(int x=-1;x<=0;x++){ vec3 e=o+vec3(x,y,z)+step(.5,q-o), h=h33(e+3.7); float r=.16+.26*h.x, d=length(q-e-.5-(h-.5)*.5)/r; pit=max(pit,smoothstep(1.,.55,d)*(k==0?1.:.7)); rm=max(rm,smoothstep(.28,.0,abs(d-1.05))*(k==0?1.:.6)); } }
+        alb=mix(vec3(.62,.66,.76),vec3(.90,.92,.97),tC.g*.7+.3*s1)*(.66+tC.r*.6); alb*=mix(1.,.66,pit); alb=mix(alb,vec3(.86,.89,.95),rm*.5*(1.-pit)); rough=.96; metal=0.; ao*=1.-pit*.35;
+        float cr=pow(sat(1.-abs(nz(vL.xy*.9+vL.z*.8))*7.),2.); emi+=vec3(.34,.56,1.25)*cr*(4.5*exp(-vS.x/9.)+.25*exp(-vS.x/60.)); }
+      if(m==0&&tag==8){ // the heart of a comet: black, full of holes, and still burning inside
+        float a1=abs(nz(vL.xy*1.05+vL.z*.9)), b1=abs(nz(vL.zy*2.3-vL.x*1.7+4.)), hot=exp(-vS.x/17.), cr=pow(sat(1.-a1*6.5),2.)+.6*pow(sat(1.-b1*7.),2.);
+        alb=mix(vec3(.030,.027,.032),vec3(.105,.095,.105),tC.r*.8)*(.7+.5*s1); rough=.62; metal=.25; ao*=mix(1.,.55,sat(cr)); float br=.8+.2*sin(uTime*3.+vL.x*5.+vL.z*4.), i=(cr*(.8+hot)+sat(1.-vS.x*.22)*.9)*hot*br; emi+=mix(vec3(1.,.09,.01),vec3(1.,.58,.18),smoothstep(.35,1.5,i))*i*3.4; }
       if((m==9||m==2||m==3)&&part>.75){ alb=vec3(.10,.095,.11)*(.6+tC.r*.8); rough=.5; metal=.75; }
       if(m==10&&part>.75) alb=vec3(.22,.15,.08);
       if(m==12&&part>.75&&tag==0) alb=vec3(.86,.74,.52)*(.5+tC.r*.8);
@@ -390,7 +404,8 @@ function blockMaterial(uni, depth) {
       // wind-driven snow that caught on the tops
       float held=step(.001,vF.w); float cling=smoothstep(.45,.8,Ng.y+(tC.r-.5)*.7)*held*vS.y;
       float sh=sunAt(vP,Ng); vec3 c;
-      if(m==11){ c=snowLit(alb,N,V,vP,ao,sh,.7)*mix(vec3(1.),vec3(.74,.80,.93),smoothstep(.1,.9,dot(Ng,uSun))*sh); } // a low sun would burn this side out flat
+      if(m==0&&tag==7) c=snowLit(alb*1.05,N,V,vP,ao,sh,.12);
+      else if(m==11){ c=snowLit(alb,N,V,vP,ao,sh,.7)*mix(vec3(1.),vec3(.74,.80,.93),smoothstep(.1,.9,dot(Ng,uSun))*sh); } // a low sun would burn this side out flat
       else {
         // frost creeping over the piece
         float fr=vF.x; if(fr>.01){ vec3 q=vL*2.2; float k=nz(q.xy+q.z*1.7)*.35+tC.r*.6; float e=smoothstep(1.-fr,1.25-fr*.95,k+.35); alb=mix(alb,mix(vec3(.42,.68,.86),vec3(.80,.92,.99),k),e*.86); rough=mix(rough,.2+.3*k,e); metal*=1.-e; emi+=vec3(.10,.26,.42)*e*pow(1.-sat(dot(N,V)),2.5)*1.6; ao=mix(ao,1.,e*.5); }
@@ -453,7 +468,7 @@ function treeMaterial(uni, depth) {
       return max(min(k,max(max(smoothstep(.72,1.1,r),smoothstep(.9,1.05,t)),smoothstep(.85,1.05,y/o.h.y))),1.-uSee.w);
     }`;
   const vs = /* glsl */ `${HEAD}${FETCH}${seen}
-    varying vec3 vP, vN; varying vec4 vC; flat varying vec4 vF; varying vec3 vO;
+    varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO;
     void main(){
       Piece o=piece(); if(o.vis<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
       float s=o.h.x/.24; ${depth ? '' : 'vSee=seen(o,s); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s; l.y-=o.h.y; vec4 col=color;
@@ -462,15 +477,17 @@ function treeMaterial(uni, depth) {
       float sw=col.a; vec3 w=vec3(sin(uTime*1.1+o.p.x*.23+l.y*.35),0.,cos(uTime*.93+o.p.z*.21+l.y*.3)); vec3 off=w*sw*.055*s+uWind*sw*.03;
       off.y+=sin(uTime*2.3+dot(position,vec3(3.1,1.7,2.3))+o.seed*30.)*.022*sw*s;
       float k=clamp((uSimT-o.shake)/1.4,0.,1.); if(k<1.) off+=vec3(sin(uTime*23.+l.y),0.,cos(uTime*19.+l.y))*.13*sw*(1.-k)*(1.-k);
-      vP=o.p+qrot(o.q,l)+off; vN=qrot(o.q,normal); vC=col; vF=vec4(o.frost*clamp((uSimT-o.since)*3.,0.,1.),o.heat,o.chr,o.snow); vO=vec3(o.seed,l.y/o.h.y*.5+.5,s);
+      vP=o.p+qrot(o.q,l)+off; vN=qrot(o.q,normal); vC=col; vF=vec4(o.frost*clamp((uSimT-o.since)*3.,0.,1.),o.heat,o.chr,o.snow); vO=vec3(o.seed,l.y/o.h.y*.5+.5,s); vK=vec4(position,o.tag);
       gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
     }`;
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, extra: { vertexColors: true, colorWrite: false }, side: THREE.DoubleSide });
   return mat({
     vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true }, side: THREE.DoubleSide,
-    fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${SEE} uniform highp sampler2DArray uTileN, uTileC; uniform float uKind;
-    varying vec3 vP, vN; varying vec4 vC; flat varying vec4 vF; varying vec3 vO; flat varying float vSee;
+    fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${SEE}${JAG} uniform highp sampler2DArray uTileN, uTileC; uniform float uKind;
+    varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO; flat varying float vSee;
     void main(){
+      if(vK.w>0.&&vK.y<vK.w+(vC.b<.25?jag(atan(vK.z,vK.x),vO.x):-.3)) discard; // broken off here
+      if(vF.z>.15&&vC.b>.25&&nz(vK.xy*vec2(5.,4.)+vK.zz*vec2(4.3,1.7))*.5+.5<vF.z*(vC.b>.75?1.4:.62)) discard; // what the fire has eaten
       see(vP,vec3(1.),vSee);
       vec3 N=normalize(vN), V=normalize(uCam-vP); if(!gl_FrontFacing) N=-N; float part=vC.b, D=distance(uCam,vP); float sh=sunAt(vP,N); vec3 c; float ao=vC.g;
       if(part>.75&&vF.w>.3){ vec2 t=texture(uTileN,vec3(vP.xz*.5+vP.y*.23,${L('snow')}.)).rg*2.-1.; N=normalize(N+vec3(t.x,0.,t.y)*.2); vec3 a=mix(vec3(.88,.915,.975),vec3(.62,.80,.94),vF.x*.6)*mix(vec3(1.),vec3(.1),vF.z); c=snowLit(a,N,V,vP,mix(.55,1.,ao),sh,.7); }

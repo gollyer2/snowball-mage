@@ -4,7 +4,7 @@
 import { clamp, clamp01, lerp, quatInv, quatMul, quatRot, rng, smooth, TAU } from '../core/util.js';
 import { MAT, MATS, SHAPE } from '../world/build.js';
 import { carveCrater, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, normalAt, overLake, PLAY_RADIUS, putGround, SITES, streamDistance, streamX } from '../world/height.js';
-import { buildWorld } from '../world/layout.js';
+import { breakOf, buildWorld } from '../world/layout.js';
 import { HARD } from '../game/hard.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
 
@@ -96,7 +96,7 @@ export class Sim {
     this.dirty = new Map(); this.ev = [];
     this.hist = new Array(HIST_LEN).fill(null); this.histN = 0; this.goneLog = []; this.dug = [];
     this.structState = w.structs.map((s) => ({ total: s.count, down: 0, out: false, weak: 1 }));
-    this.freeSpare = [];
+    this.freeSpare = []; this.stumps = new Map(); this.boulders = [];
     for (let i = w.count - 1; i >= w.firstExtra; i--) this.freeSpare.push(i);
     this.pos.set(w.rest);
     this.st.fill(ST.HELD); this.st.fill(ST.SPARE, w.firstExtra);
@@ -166,6 +166,7 @@ export class Sim {
   }
 
   holdBlock(i) {
+    if (this.stumps?.has(i)) this.unstump(i);
     const o = i * 7, p = this.w.rest, s = this.w.shape[i];
     const d = this.shapeOf(i).setTranslation(p[o], p[o + 1], p[o + 2]).setRotation({ x: p[o + 3], y: p[o + 4], z: p[o + 5], w: p[o + 6] })
       .setFriction(0.7).setCollisionGroups(grp(s >= 32 && s < 40 ? B.tree : B.held));
@@ -183,7 +184,7 @@ export class Sim {
     for (const [x, z, r, d] of c.pits) carveCrater(this.H, x, z, r, d, 1);
     if (c.pits.length) for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) this.groundTile(i, j);
     const S = new Int16Array(c.at.buffer, c.at.byteOffset, c.at.length), p = this.pos;
-    const off = (i) => { const s = this.w.struct[i]; this.dropCollider(i); this.alive[i] = 0; this.paid[i] = 1; this.relT[i] = this.time; if (s >= 0) this.structState[s].down++; };
+    const off = (i) => { const s = this.w.struct[i]; this.dropCollider(i); this.alive[i] = 0; this.paid[i] = 1; this.relT[i] = this.time; if (this.w.shape[i] >= 32 && this.w.shape[i] < 40) this.stump(i); if (s >= 0) this.structState[s].down++; };
     for (const i of c.gone) if (this.st[i] === ST.HELD) { off(i); this.st[i] = ST.GONE; this.sent[i] = 1; }
     for (let k = 0; k < c.at.length; k += 8) {
       const i = c.at[k], o = i * 7; if (this.st[i] !== ST.HELD) continue;
@@ -232,6 +233,7 @@ export class Sim {
 
   leave(i) {
     const o = this.owner[i];
+    if (this.st[i] === ST.HELD && this.w.shape[i] >= 32 && this.w.shape[i] < 40) this.stump(i);
     if (this.st[i] === ST.CHUNK && o) { const k = o.ids.indexOf(i); if (k >= 0) { o.ids[k] = o.ids[o.ids.length - 1]; o.ids.pop(); } }
     else if (this.st[i] === ST.STUCK && o) { const k = o.stuck.indexOf(i); if (k >= 0) o.stuck.splice(k, 1); }
     else if (this.st[i] === ST.LOOSE) this.unlist(i);
@@ -264,6 +266,14 @@ export class Sim {
     this.loose.push(i);
     this.sent[i] = 1;
   }
+
+  // What stays in the ground of a tree. Nothing collides with it but those who walk; a big ball rolls right over and crushes it.
+  stump(i) {
+    if (this.stumps.has(i)) return; const t = this.w.trees[i - this.w.firstTree], y = floorAt(this.H, t.x, t.z) - 0.12; if (y < t.y - 0.4) return;
+    const h = breakOf(this.w.seed[i]) * t.s * 0.5, c = this.world.createCollider(this.R.ColliderDesc.cylinder(h, 0.25 * t.s).setTranslation(t.x, y + h, t.z).setFriction(0.7).setCollisionGroups(grp(B.tree, B.player | B.foe | B.small | B.loose)));
+    this.tags.set(c.handle, T_GROUND); this.stumps.set(i, c);
+  }
+  unstump(i, how) { const c = this.stumps.get(i); if (!c) return; this.tags.delete(c.handle); this.world.removeCollider(c, false); this.stumps.delete(i); if (how) { const t = this.w.trees[i - this.w.firstTree]; this.ev.push({ e: 'stumpGone', i, p: [t.x, t.y, t.z] }); } }
 
   unlist(i) {
     const k = this.looseAt[i];
@@ -455,6 +465,7 @@ export class Sim {
     this.dug.push({ t: this.time, ...groundAt(this.H, x, z, radius * 1.75 + 1) }); if (this.dug.length > 40) this.dug.shift();
     this.remould(carveCrater(this.H, x, z, radius, depth, 1), x, z, radius);
     this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth, hot });
+    for (const i of [...this.stumps.keys()]) { const t = this.w.trees[i - this.w.firstTree]; if (floorAt(this.H, t.x, t.z) - 0.12 < t.y - 0.4) this.unstump(i); }
   }
 
   // The ground has another shape: its pieces are made anew, and what lay on it falls or is lifted.
@@ -495,6 +506,7 @@ export class Sim {
     const st = this.st[i];
     if (st === ST.GONE || st === ST.SPARE || st === ST.SINK) return;
     const frozen = this.frost[i] > 0.5, held = st === ST.HELD;
+    if (frozen && this.w.shape[i] >= 32 && this.w.shape[i] < 40) this.logs(i);
     this.vanish(i, 'shatter', e);
     if (frozen && i < this.w.nBlocks && depth < 60) {
       for (const j of this.g.adj[i]) if (this.frost[j] > 0.5 && (this.st[j] === ST.HELD || this.st[j] === ST.CHUNK) && !this.chainSet.has(j)) {
@@ -770,15 +782,28 @@ export class Sim {
     }
   }
 
-  spare(mat, shape, half) {
+  // What comes from the sky leaves stones behind: real ones, to climb on and to knock about. look: 7 the moon, 8 the heart of a comet.
+  boulder(look, r, x, y, z, vx, vy, vz) {
+    if (this.boulders.length >= 26) { const i = this.boulders.shift(); if (this.st[i] === ST.LOOSE && this.w.tag[i] > 6) { this.leave(i); this.st[i] = ST.SINK; this.sinking.push({ i, t: 0, d: this.big[i] * 2 + 0.3 }); } }
+    const i = this.spare(MAT.stone, 40 + ((this.r() * 3) | 0), [r, r * (0.72 + this.r() * 0.2), r * (0.8 + this.r() * 0.2)], look); if (i < 0) return;
+    const a = this.r() * TAU, b = this.r() * 1.2, s = Math.sin(b / 2); this.pos.set([x, y, z, Math.cos(a) * s, 0, Math.sin(a) * s, Math.cos(b / 2)], i * 7); this.relT[i] = this.time; this.makeLoose(i, vx, vy, vz, 5); this.boulders.push(i);
+  }
+  // A frozen tree bursts into a few lengths of its trunk.
+  logs(i) {
+    const o = i * 7, p = this.pos, q = [p[o + 3], p[o + 4], p[o + 5], p[o + 6]], h = this.w.half[i * 3 + 1], t = this.w.half[i * 3], cut = -h + breakOf(this.w.seed[i]) * (t / 0.24); if (this.loose.length > this.maxLoose) return;
+    for (let k = 0, y = cut; k < 3; k++) { const l = h * (0.15 + this.r() * 0.06), r = t * (0.92 - k * 0.2), c = quatRot(q, 0, y + l, 0), j = this.spare(MAT.timber, SHAPE.drum, [r, l, r], 9); if (j < 0) return; y += l * 2.1;
+      this.pos.set([p[o] + c[0], p[o + 1] + c[1], p[o + 2] + c[2], ...q], j * 7); this.frost[j] = 0.48; this.relT[j] = this.time; this.makeLoose(j, (this.r() - 0.5) * 4.5, 1 + this.r() * 3, (this.r() - 0.5) * 4.5, 5); }
+  }
+
+  spare(mat, shape, half, tag = 0) {
     if (!this.freeSpare.length) return -1;
     const i = this.freeSpare.pop(), w = this.w;
-    w.mat[i] = mat; w.shape[i] = shape;
+    w.mat[i] = mat; w.shape[i] = shape; w.tag[i] = tag;
     w.half.set(half, i * 3);
     this.vol[i] = 8 * half[0] * half[1] * half[2]; this.big[i] = Math.max(...half);
     this.g.mass[i] = Math.max(0.05, this.vol[i] * MATS[mat].dens); this.g.shrink[i] = 0.95;
     this.frost[i] = 0; this.heat[i] = 0; this.char[i] = 0; this.scale[i] = 1; this.since[i] = this.time; this.lookDirty[i] = 1;
-    this.ev.push({ e: 'spare', i, m: mat, s: shape, h: half });
+    this.ev.push({ e: 'spare', i, m: mat, s: shape, h: half, g: tag });
     return i;
   }
 
@@ -910,6 +935,7 @@ export class Sim {
         b.body.setTranslation({ x: p.x, y: p.y + dr, z: p.z }, true);
       }
 
+      if (this.stumps.size && b.r > 0.85 && flat > 1.5 && b.y - b.r < ground + 1) for (const i of [...this.stumps.keys()]) { const t = this.w.trees[i - this.w.firstTree]; if (Math.abs(t.x - b.x) < b.r * 0.7 && Math.abs(t.z - b.z) < b.r * 0.7 && this.time - this.relT[i] > 1.2) this.unstump(i, true); }
       if (sp > 1.2) this.plow(b, v, sp);
       if (BURSTS.has(b.kind)) {
         if (b.touched || (touching && age > 0.08)) this.detonate(b);
@@ -1094,10 +1120,12 @@ export class Sim {
             const a = (i / 9) * TAU + this.r() * 0.4, r = 1.1 + this.r() * 1.1, v = 11 + this.r() * 5;
             this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 8, y: q.y + 3 + r, z: q.z + Math.sin(a) * 8, vx: Math.cos(a) * v, vy: 5 + this.r() * 3, vz: Math.sin(a) * v, wave: true, life: 6, heavy: true });
           }
+          for (let i = 0; i < 11; i++) { const a = (i / 11) * TAU + this.r() * 0.5, d = i < 3 ? 2 + this.r() * 3 : 6 + this.r() * 5, r = i < 3 ? 1.7 + this.r() * 0.9 : 0.6 + this.r() * 0.9, v = i < 3 ? 2 : 7 + this.r() * 7; this.boulder(7, r, q.x + Math.cos(a) * d, q.y + 2 + r, q.z + Math.sin(a) * d, Math.cos(a) * v, 4 + this.r() * 7, Math.sin(a) * v); }
         } });
       } else {
         this.ev.push({ e: 'boom', p, r: 15, k: KIND.comet });
         this.blast(q.x, q.y + 1, q.z, 18, 15 * q.dmg, { ignite: true, crater: 10, depth: 2.8, up: 0.6, kind: KIND.fire, dust: true });
+        this.boulder(8, 1.75, q.x, floorAt(this.H, q.x, q.z) + 1.3, q.z, 0, -1, 0); for (let i = 0; i < 9; i++) { const a = (i / 9) * TAU + this.r() * 0.5, v = 6 + this.r() * 9, d = 3 + this.r() * 3; this.boulder(8, 0.3 + this.r() * this.r() * 0.9, q.x + Math.cos(a) * d, q.y + 2.5, q.z + Math.sin(a) * d, Math.cos(a) * v, 6 + this.r() * 8, Math.sin(a) * v); }
       }
     }
   }
@@ -1181,7 +1209,7 @@ export class Sim {
     this.fires.clear();
     const gone = this.goneLog.filter((g) => g.t > target && g.i < this.w.firstExtra);
     this.goneLog = this.goneLog.filter((g) => g.t <= target);
-    for (let i = this.w.firstExtra; i < this.n; i++) if (this.st[i] === ST.GHOST) { this.st[i] = ST.SPARE; this.freeSpare.push(i); this.sent[i] = 1; live.delete(i); }
+    for (let i = this.w.firstExtra; i < this.n; i++) if (this.st[i] === ST.GHOST && !(this.w.tag[i] > 6 && this.relT[i] <= target)) { this.st[i] = ST.SPARE; this.freeSpare.push(i); this.sent[i] = 1; live.delete(i); }
     this.back = { k: this.histN - 1, k0, target, live, gone: gone.sort((a, b) => b.t - a.t), speed: Math.max(0.8, (this.histN - 1 - k0) / 96), f: 0, now: this.time };
     this.ev.push({ e: 'rewind', p: [this.pl.x, this.pl.y, this.pl.z], sec: this.time - target });
   }

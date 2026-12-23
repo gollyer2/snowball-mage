@@ -15,6 +15,7 @@ import { Particles } from '../render/particles.js';
 import { bakeClouds, bakeMountains, bakeVolume, makeFarForest, makeMountains } from '../render/far.js';
 import { makeSky, setMood } from '../render/sky.js';
 import { Splats } from '../render/splats.js';
+import { Stumps } from '../render/stumps.js';
 import { makeFall, makeIce, setHearths, SnowMap, Terrain } from '../render/terrain.js';
 import { tileArrays } from '../render/textures.js';
 import { MAT } from '../world/build.js';
@@ -74,7 +75,8 @@ export class Game {
     const maps = bakeMountains(e.r, w.H);
     makeIce(e.main, this.terrain); makeFall(e.main, w.H); makeMountains(e.main, maps); makeSky(e.main, clouds);
     if (trees.size) makeFarForest(e.main, maps, e.r, ['pine_a_2', 'pine_b_2', 'pine_c_2'].map((k) => trees.get(k)));
-    this.blocks = new Blocks(e.main, e.shadows, w, kit, trees);
+    this.blocks = new Blocks(e.main, e.shadows, w, kit, trees); this.stumps = new Stumps(e, w, trees, this.blocks);
+    this.blocks.onTree = (i, s) => { this.stumps.set(i, s); if (s === 1) this.react?.treeDown(i); };
     this.parts = new Particles(e, w, kit, vol);
     this.fx = new Fx(e, vol, w.H, this.terrain.uH);
     this.balls = new Balls(e, vol);
@@ -179,7 +181,7 @@ export class Game {
     this.blocks.apply(m); this.balls.state(m);
     this.parts.now = this.blast.now = m.clock; this.clock = m.clock;
     if (m.look.length) this.react.look(m.look);
-    for (const e of m.ev) { if (e.e === 'spare') this.blocks.spare(e.i, e.m, e.s, e.h); }
+    for (const e of m.ev) { if (e.e === 'spare') this.blocks.spare(e.i, e.m, e.s, e.h, e.g); }
     this.react.handle(m.ev);
     this.foes?.state(m); this.story?.state(m); this.boss?.state?.(m);
   }
@@ -187,7 +189,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
+    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -249,7 +251,7 @@ export class Game {
     for (const q of this.react.sky) G.push({ k: q, x: q.p[0], z: q.p[2], r: q.r * (q.k === 6 ? 2.6 : 3.4), f: clamp01((now - q.t) / q.life), c: q.k === 6 ? VIOLET : EMBER });
     if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.t / m.T), c: EMBER });
     this.fx.marks.show(G, dt);
-    this.shells.update(now); this.blast.update(now);
+    this.stumps.update(); this.shells.update(now); this.blast.update(now);
     this.fx.update(dt, now, e.cam, L);
     this.parts.update(now);
 

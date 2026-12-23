@@ -61,6 +61,17 @@ const scenes = {
       console.log(`stuck, then ${name}: ${was}, after 3 s ${f.state}, ${sim.foes.length} left, body ${!!f.body}`);
     }
   },
+  stumps() { // what trees, a comet and the moon leave, and that time takes it back
+    const w = sim.w, count = () => { let down = 0; for (let i = w.firstTree; i < w.firstRock; i++) if (sim.st[i] !== ST.HELD) down++; let used = 0; for (let i = w.firstExtra; i < w.count; i++) if (sim.st[i] !== ST.SPARE) used++; return { down, stumps: sim.stumps.size, used, free: sim.freeSpare.length, twice: sim.freeSpare.length - new Set(sim.freeSpare).size, loose: sim.loose.length, colliders: sim.world.colliders.len() }; };
+    const ok = (name, q) => { if (q.used + q.free !== w.count - w.firstExtra || q.twice) console.log('!! ' + name + ': spare pieces do not add up'); console.log(`  ${name}: ` + JSON.stringify(q)); return q; };
+    order({ t: 'put', x: 20, z: -60 }); run(0.2); const c0 = ok('before', count());
+    const t = w.trees.filter((q) => Math.hypot(q.x - 56, q.z + 17) < 22).sort((a, b) => b.s - a.s)[0], y = t.y;
+    order({ t: 'ball', kind: 0, r: 1.3, x: t.x - 7, y: y + 2.2, z: t.z + 2, vx: 26, vy: 0, vz: -7.4, dmg: 1.4 }); show('a ball through a tree', run(2.5)); const a = ok('one tree down', count()); if (!a.down || a.stumps !== a.down) console.log('!! a tree without a stump');
+    order({ t: 'zero', x: 56, y: 1, z: -17, r: 2.2, dmg: 1 }); order({ t: 'ball', kind: 10, r: 2.2, x: 56, y: 9, z: -17, vx: 0, vy: -14, vz: 0, dmg: 1 }); show('a grove freezes', run(4.5)); ok('frozen and burst', count());
+    order({ t: 'sky', kind: 7, x: 56, z: -17, dx: 0.3, dz: -0.95, dmg: 1 }); show('a comet on it', run(5)); ok('after the comet', count());
+    order({ t: 'rewind' }); const r = run(4.5); show('time runs back', r); ok('taken back', count());
+    order({ t: 'sky', kind: 6, x: -20, z: 68, dx: 0.3, dz: -0.95, dmg: 1 }); order({ t: 'sky', kind: 6, x: -20, z: 60, dx: 0.3, dz: -0.95, dmg: 1 }); show('two moons', run(9)); ok('after the moons', count()); for (let k = 0; k < 4; k++) { order({ t: 'sky', kind: 7, x: -20 + k * 3, z: 64, dx: 0.3, dz: -0.95, dmg: 1 }); run(1); } show('four comets', run(6)); const e = ok('at the end', count()); if (sim.boulders.length > 26) console.log('!! too many boulders'); for (const i of sim.boulders) if (sim.st[i] === ST.LOOSE && sim.pos[i * 7 + 1] < heightAt(sim.H, sim.pos[i * 7], sim.pos[i * 7 + 2]) - 1.5) console.log('!! a boulder has fallen through the ground');
+  },
   still() {
     const r = run(3);
     show('nothing happens', r);

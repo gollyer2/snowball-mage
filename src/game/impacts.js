@@ -150,7 +150,7 @@ export class Impacts {
     p.sparks(x, y, z, (16 + R * 9) * few, [12, 4.6, 1.1], { speed: 9 + R * 2.4, size: 0.04, drag: 1.3, life: 1.2 });
     if (low) {
       const G = [x, fl, z]; this.surge(G, { from: R * 0.3, R: R * 2.35 + 1.5, h: 0.12 + R * 0.075, T: 0.62 + R * 0.075, kind: WAVE.fire, hot: 1.25 }); this.spout(G, 5 + R * 3, 5 + R * 1.2, 0.05 + R * 0.014, { r: R * 0.25 });
-      b.glow(G, { R: R * 0.95, kind: GLOW.coals, T: R < 4 ? 2.6 : 5 + R, k: 1 }); if (R > 4) b.glow(G, { R: R * 1.75, kind: GLOW.cracks, T: 1.5, c: [1, 0.36, 0.07], k: 1.1, grow: 0.22 });
+      b.glow(G, { R: R * 0.95, kind: GLOW.coals, T: R < 4 ? 9 : 30 + R * 1.6, k: 1 }); if (R > 4) b.glow(G, { R: R * 1.75, kind: GLOW.cracks, T: 1.5, c: [1, 0.36, 0.07], k: 1.1, grow: 0.22 });
       if (dry) g.traces.scorch(x, z, R * 0.8, false); else p.chips(x, fl, z, 16, WHITE, { kind: C.ice });
     }
     g.react.puffs(12 + R * 3); s.play('explode', { p: at, v: clamp(0.35 + R * 0.1, 0.4, 1.15), rate: clamp(1.35 - R * 0.06, 0.8, 1.3), gap: 0.06, ref: 34, wet: 0.5 }); if (R > 4) s.dip(0.5);
@@ -162,7 +162,8 @@ export class Impacts {
     const { p, fx, b, s, g } = this, [x, y, z] = e.p, fl = this.floor(x, z), low = y - fl < 3.5, at = [x, y, z], q = this.pieces(at, { k: 10, life: 4.4, inner: 0.45, heat: 1.5, cool: 0.5, hot: 1 }), r = q ? q.r : 0.5, R = 3 + r * 2.2;
     fx.boom([x, y + 0.5, z], R * 0.78, 1, 0.6); fx.flash([x, y + 0.6, z], mul(BLUE, 22 + r * 12), 12 + R * 2.5, 0.8, 0.04); fx.wave(at, R * 2.4, 1.1, 0.5); b.front(at, { R: R * 1.5, T: 0.32, k: 1.1, kind: FRONT.blue, from: 0.5 });
     this.coals([x, Math.max(y, fl + 0.2), z], 8 + r * 8, 8 + r * 3, 0.06 + r * 0.02, { blue: true, d: q && !low ? mul(q.v, -1 / (Math.hypot(...q.v) || 1)) : [0, 0, 0] }); p.sparks(x, y, z, 34 * this.few(), [2, 6, 12], { speed: 12, size: 0.04, drag: 1.3, life: 1.2 });
-    if (low) { const G = [x, fl, z]; b.glow(G, { R: R * 2.1, kind: GLOW.cracks, T: 2.6, c: [0.10, 0.42, 1.2], k: 2, grow: 0.5 }); b.glow(G, { R: R * 1.8, kind: GLOW.frost, T: 1.6, c: [0.2, 0.55, 1.2], k: 1, grow: 0.5 }); this.surge(G, { from: 0.6, R: R * 2.1, h: 0.2 + r * 0.12, T: 0.8, kind: WAVE.ice, hot: 1.4 }); this.crown(G, 0.8, R * 0.8, 10 + r * 7, 0.7 + r * 0.4, { hold: 1.5, vary: 0.6, v: 4 }); if (this.dry(x, z)) g.traces.scorch(x, z, R, true); }
+    if (low) { const G = [x, fl, z]; const seed = rnd(), turn = rnd() * TAU; b.glow(G, { R: R * 2.1, kind: GLOW.cracks, T: 2.6, c: [0.10, 0.42, 1.2], k: 2, grow: 0.5, seed, turn }); b.glow(G, { R: R * 2.1, kind: GLOW.cracks, T: 34, c: [0.08, 0.40, 1.2], k: 0.8, grow: 0.5, seed, turn }); this.crown(G, 0.5, R * 0.85, 9 + r * 7, 0.9 + r * 0.6, { wait: 0.35, run: 0.5, grow: 0.5, hold: 99, life: 44, light: 7, lean: 0.12 }); b.glow(G, { R: R * 1.8, kind: GLOW.frost, T: 1.6, c: [0.2, 0.55, 1.2], k: 1, grow: 0.5 }); this.surge(G, { from: 0.6, R: R * 2.1, h: 0.2 + r * 0.12, T: 0.8, kind: WAVE.ice, hot: 1.4 }); this.crown(G, 0.8, R * 0.8, 10 + r * 7, 0.7 + r * 0.4, { hold: 1.5, vary: 0.6, v: 4 }); if (this.dry(x, z)) g.traces.scorch(x, z, R, true); }
+    else if (y - fl < 9) this.later(1.5, () => { const G = [x, this.floor(x, z), z], c = [0.08, 0.40, 1.2]; b.glow(G, { R: R * 1.8, kind: GLOW.cracks, T: 34, c, k: 1, grow: 0.7 }); b.glow(G, { R: R * 1.7, kind: GLOW.frost, T: 1.6, c: [0.2, 0.55, 1.2], k: 1, grow: 0.6 }); this.crown(G, 0.8, R * 1.05, 10 + r * 7, 0.9 + r * 0.6, { run: 0.5, grow: 0.5, hold: 99, life: 44, light: 7, lean: 0.12 }); if (this.dry(x, z)) g.traces.scorch(x, z, R, true); }); // from a wall or a roof it runs down into the ground
     s.play('explode', { p: at, v: 0.75, rate: 1.25, gap: 0.06, ref: 34, wet: 0.5 }); s.play('freeze', { p: at, v: 0.8 }); s.play('fire_whoosh', { p: at, v: 0.6, rate: 0.8 }); this.cam.boom(at, 0.34); this.cam.punch(3); g.hitch(0.05); g.trees(at, R * 3);
   }
   // It leaps from one stone to the next.
@@ -188,7 +189,7 @@ export class Impacts {
     this.rays([x, y + 0.5, z], 9, R * 1.7, 0.5, { up: low, T: 0.3, c: [1, 0.5, 0.18] }); this.rays([x, y + 0.5, z], 9, R * 1.9, 0.4, { up: low, T: 0.36, c: COLD });
     this.shards([x, y + 0.4, z], 30 + R * 5, 11 + R * 1.1, 0.34 + R * 0.05); this.shards([x, y + 0.4, z], 8 + R * 1.5, 10 + R, 0.34 + R * 0.04, { kind: CRYSTAL.ember, line: T.fire }); this.coals([x, y + 0.4, z], 6 + R * 1.3, 8 + R, 0.07 + R * 0.008);
     p.sparks(x, y, z, 50 * few, [7, 8, 10], { speed: 16 + R * 2, size: 0.045 });
-    if (low) { this.surge(G, { from: R * 0.2, R: R * 2.7, h: 0.3 + R * 0.09, T: 0.9 + R * 0.05, kind: WAVE.ice, hot: 1.5 }); this.spout(G, 14 + R * 3, 8 + R * 0.9, 0.12 + R * 0.012, { r: R * 0.2 }); b.glow(G, { R: R * 1.7, kind: GLOW.cracks, T: 1.8, c: COLD, k: 1.8, grow: 0.26 }); b.glow(G, { R: R * 0.55, kind: GLOW.coals, T: 4 + R * 0.4 }); g.traces.split(x, z, R); }
+    if (low) { this.surge(G, { from: R * 0.2, R: R * 2.7, h: 0.3 + R * 0.09, T: 0.9 + R * 0.05, kind: WAVE.ice, hot: 1.5 }); this.spout(G, 14 + R * 3, 8 + R * 0.9, 0.12 + R * 0.012, { r: R * 0.2 }); b.glow(G, { R: R * 1.7, kind: GLOW.cracks, T: 1.8, c: COLD, k: 1.8, grow: 0.26 }); b.glow(G, { R: R * 0.55, kind: GLOW.coals, T: 32 }); g.traces.split(x, z, R); this.crown(G, R * 0.42, R * 0.95, 9 + R * 1.3, 0.8 + R * 0.11, { wait: 0.3, run: 0.35, grow: 0.35, hold: 99, life: 46, light: 1.5, lean: 0.35 }); }
     g.react.puffs(26); s.play('explode', { p: e.p, v: 1.05, rate: 1.12, ref: 42, wet: 0.6 }); s.play('ice_break', { p: e.p, v: 0.9, rate: 0.8 }); s.play('glass', { p: e.p, v: 0.6, rate: 0.75, ref: 30 }); s.dip(0.35); this.cam.boom(e.p, 0.5 + R * 0.03); this.cam.punch(6); g.hitch(0.075); g.trees(e.p, R * 3);
   }
 
@@ -224,7 +225,7 @@ export class Impacts {
   }
   zeroEnd(e) {
     const { fx, b, s, g } = this, [x, y, z] = e.p, R = e.r, fl = this.floor(x, z), G = [x, fl, z], F = this.flake; this.flake = null; if (F && !F.gone && Math.hypot(F.x - x, F.z - z) < 2) b.breakFlake(F);
-    b.front([x, fl + R * 0.3, z], { R: R * 1.5, T: 0.5, kind: FRONT.frost, k: 1.2, from: R * 0.5 }); this.surge(G, { from: R * 0.7, R: R * 2, h: 0.3 + R * 0.035, T: 1.1, kind: WAVE.snow }); this.shards([x, fl + R * 0.35, z], 34, 13, 0.5); fx.flash([x, fl + R * 0.4, z], mul(COLD, 34), R * 3, 0.6, 0.03); fx.wave([x, fl + R * 0.4, z], R * 3, 1.6, 0.7);
+    b.front([x, fl + R * 0.3, z], { R: R * 1.5, T: 0.5, kind: FRONT.frost, k: 1.2, from: R * 0.5 }); this.surge(G, { from: R * 0.7, R: R * 2, h: 0.3 + R * 0.035, T: 1.1, kind: WAVE.snow }); this.crown(G, R * 0.1, R * 0.95, 20 + R * 1.7, 1.5 + R * 0.15, { wait: 0.12, run: 0.25, grow: 0.4, hold: 99, life: 58, light: 2.4, lean: 0.12 }); this.shards([x, fl + R * 0.35, z], 34, 13, 0.5); fx.flash([x, fl + R * 0.4, z], mul(COLD, 34), R * 3, 0.6, 0.03); fx.wave([x, fl + R * 0.4, z], R * 3, 1.6, 0.7);
     s.play('glass', { p: e.p, v: 1, rate: 0.6, ref: 60, wet: 0.7 }); s.play('ice_break', { p: e.p, v: 1, rate: 0.6, ref: 60, wet: 0.6 }); s.play('ice_break', { p: e.p, v: 0.8, rate: 0.95, ref: 60, delay: 0.12, gap: 0 }); s.play('explode', { p: e.p, v: 0.6, rate: 0.9, ref: 50 }); this.cam.boom(e.p, 0.65); this.cam.punch(6); g.hitch(0.08); g.trees(e.p, R * 2.4); g.heat(0.7);
   }
 
@@ -245,7 +246,7 @@ export class Impacts {
     g.shells.burst([x, y + 3, z], { r: 5, q: this.skyQ || [0, 0, 0, 1], seed: 0.37, kind: K.comet, hot: 1, k: 33, d: [0, 0.7, 0], floor: y, life: 8, inner: 0.4, heat: 0.85, cool: 0.2 });
     fx.boom([x, y + 4, z], 19, 0, 1.25); this.later(0.13, () => fx.boom([x + 1.5, y + 13, z - 1.5], 14, 0, 1.75)); this.later(0.34, () => fx.boom([x - 1, y + 22, z + 1], 11, 0, 1.8)); fx.flash([x, y + 8, z], [190, 84, 26], 110, 1.5, 0.1); fx.wave(G, 80, 2.8, 1.1); b.front([x, y + 1, z], { R: 46, T: 0.8, kind: FRONT.fire, k: 1.5, from: 4 }); b.front([x, y + 1, z], { R: 84, T: 1.0, kind: FRONT.air, k: 0.9, from: 4 }); this.rays([x, y + 3, z], 26, 54, 2, { up: true, T: 0.6, c: [1, 0.55, 0.2], k: 1.5, from: 3 });
     this.surge(G, { from: 6, R: 58, h: 3.1, T: 3, kind: WAVE.fire, hot: 1.5, w: 3, n: 1100, size: 2.2 }); this.spout(G, 84, 30, 0.72, { r: 6, el: 1.0, spread: 0.6, T: 0.36, a: 0.8 }); this.coals([x, y + 1, z], 62, 34, 0.40);
-    p.sparks(x, y + 2, z, 200 * few, [14, 5.4, 1.3], { speed: 42, size: 0.07, drag: 0.8, life: 2.2 }); b.glow(G, { R: 14, kind: GLOW.coals, T: 16, k: 1.25 }); b.glow(G, { R: 36, kind: GLOW.cracks, T: 2.8, c: [1, 0.36, 0.07], k: 4, grow: 0.5 });
+    p.sparks(x, y + 2, z, 200 * few, [14, 5.4, 1.3], { speed: 42, size: 0.07, drag: 0.8, life: 2.2 }); b.glow(G, { R: 14, kind: GLOW.coals, T: 80, k: 1.25 }); b.glow(G, { R: 36, kind: GLOW.cracks, T: 2.8, c: [1, 0.36, 0.07], k: 4, grow: 0.5 }); b.glow(G, { R: 17, kind: GLOW.cracks, T: 60, c: [1, 0.20, 0.02], k: 2.2, grow: 0.5 });
     g.traces.fallen(x, y, z, 21, true); g.react.puffs(60); s.play('explode', { p: G, v: 1.3, rate: 0.62, ref: 110, wet: 1, gap: 0 }); s.play('hit_big', { p: G, v: 1.1, rate: 0.6, ref: 100, wet: 0.7 }); s.dip(0.12); this.cam.boom(G, 1.6); this.cam.punch(16); g.hitch(0.12); this.later(0.02, () => g.slow(0.4, 0.5)); g.flash(0.32); g.heat(1); g.trees(G, 60);
   }
 
