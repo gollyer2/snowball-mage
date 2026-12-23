@@ -57,8 +57,8 @@ const out = await page.evaluate(() => {
   say.push('boss ' + [...g.boss.a.clips.keys()].join(' ')); say.push('cinderling ' + [...g.foes.pool[0].a.clips.keys()].join(' '));
   const r = {
     cinderling: find(g.foes.pool[0].a, { clip: 'Frozen', at: 1, size: 0.10, near: 0.055, most: 34, ground: 0.02 }),
-    boss: find(g.boss.a, { clip: 'Walk', at: 0.25, size: 1.15, near: 0.52, most: 120, ground: 0.3 }),
-    dead: find(g.boss.a, { clip: 'Death', at: 1, size: 1.15, near: 0.46, most: 130, ground: 0.2, skip: (m) => /Plate/.test(m.name) }),
+    boss: find(g.boss.a, { clip: 'Walk', at: 0.25, size: 1.15, near: 0.44, most: 180, ground: 0.3 }),
+    dead: find(g.boss.a, { clip: 'Death', at: 1, size: 1.15, near: 0.36, most: 240, ground: 0.2, skip: (m) => /Plate/.test(m.name) }),
   };
   return { r, say };
 });

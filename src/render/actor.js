@@ -36,6 +36,7 @@ const GONE = /* glsl */ `uniform vec4 uGone;
 const FROST = /* glsl */ `${ICE}
   uniform highp sampler2DArray uTileN, uTileC; uniform float uSize; varying vec3 vO;
   float ferns=0., film=0., crack=0., milk=0.; vec3 relief=vec3(0.);
+  #define big clamp(uSize*.29,.2,1.)
   void side(vec2 q, vec2 gx, vec2 gy, float w, float go, vec3 U, vec3 W){
     vec4 n=textureGrad(uTileN,vec3(q,${TILES.indexOf('frost')}.),gx,gy); vec3 c=textureGrad(uTileC,vec3(q,${TILES.indexOf('frost')}.),gx,gy).rgb; vec2 t=n.rg*2.-1.;
     float on=w*smoothstep(0.,.09,go-c.r*.92); ferns+=on*n.b; milk+=on*c.g; relief+=on*(U*t.x+W*t.y); crack+=w*c.b; }
@@ -80,10 +81,10 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     #endif
     float rough=clamp(orm.g,.06,1.), metal=orm.b, ao=orm.r, rime=0.; vec3 inner=vec3(0.), Ni=N0;
     #ifdef FROST
-    if(LOOK.x>.001){ freeze(LOOK.x,ao,N0.y); float top=smoothstep(.10,.80,N0.y); rime=clamp(smoothstep(.34,1.,ferns)*.82+top*LOOK.x*(.25+.6*ferns),0.,.94);
+    if(LOOK.x>.001){ freeze(LOOK.x,ao,N0.y); float top=smoothstep(mix(.10,-.35,big),.80,N0.y); rime=clamp(smoothstep(.34,1.,ferns)*.82+top*LOOK.x*(.25+.6*ferns),0.,.94);
       vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dot(relief,dFdx(vR))*r1+dot(relief,dFdy(vR))*r2); vec3 Nr=normalize(abs(de)*N0+g*.85+1e-12*N0);
       vec4 wa=nz4(vR.xy*(9./uSize)+vR.z*(7./uSize)); Ni=normalize(N0+wa.xyz*.16+(Nr-N0)*.35);
-      al=mix(al*mix(vec3(1.),vec3(.55,.70,.80),film),vec3(.34,.42,.58),film*(.34+.34*milk)); al=mix(al,vec3(.66,.74,.90),rime); rough=mix(mix(rough,.52,film),.94,rime); metal*=1.-max(film*.6,rime); ao=mix(ao,1.,rime*.35); N=normalize(mix(mix(N,N0,film*.5),Nr,max(rime,film*.3))); inner=vec3(.30,.55,.95)*rime; }
+      al=mix(al*mix(vec3(1.),vec3(.55,.70,.80),film),vec3(.34,.42,.58),film*(.34+.34*milk)); al=mix(al,mix(vec3(.66,.74,.90),vec3(.80,.87,.98),big),rime); rough=mix(mix(rough,.52,film),.94,rime); metal*=1.-max(film*.6,rime); ao=mix(ao,1.,rime*.35); N=normalize(mix(mix(N,N0,film*.5),Nr,max(rime,film*.3))); inner=vec3(.30,.55,.95)*rime; }
     #endif
     float sh=sunAt(vP,N0);
     // Cloth and wool let some of the sun through and carry a soft bright edge.
@@ -104,7 +105,7 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     #ifdef FROST
     // The ice on top of it: what lies below is dyed by it, the sky stands in it, a low sun shines through, thin white cracks.
     if(film>.001){ float ni=sat(dot(Ni,V)), F=.05+.95*pow(1.-ni,5.), thru=pow(sat(dot(-V,uSun)*.5+.5),5.); vec3 R=reflect(-V,Ni), sky=skyLight(vec3(0.,1.,0.)), day=sky*.45+uSunCol*(.10+.60*sh*sat(dot(N0,uSun)*.7+.4)+.35*thru*sh);
-      float lum=dot(day,vec3(.3,.45,.25)); vec3 ic=c*vec3(.74,.88,1.)+vec3(.030,.135,.27)*lum*mix(1.,.65,ao)+vec3(.62,.80,.95)*lum*(crack*.5+pow(1.-ni,3.)*(.18+.5*thru)); ic=mix(ic,around(R),F*ao)+uSunCol*sh*(pow(sat(dot(R,uSun)),420.)*9.+pow(sat(dot(R,uSun)),34.)*.13);
+      float lum=dot(day,vec3(.3,.45,.25)); vec3 ic=c*mix(vec3(.74,.88,1.),vec3(.50,.76,1.),big)+vec3(.030,.135,.27)*lum*mix(1.,.65,ao)*(1.+1.3*big)+vec3(.62,.80,.95)*lum*(crack*.5+pow(1.-ni,3.)*(.18+.5*thru)); ic=mix(ic,around(R),F*ao)+uSunCol*sh*(pow(sat(dot(R,uSun)),420.)*9.+pow(sat(dot(R,uSun)),34.)*.13);
       c=mix(c,ic,film*(1.-rime)); if(rime>0.) c+=uSunCol*glint(vP,V,length(vP-uCam))*rime*sh*1.6; }
     #endif
     // Warmth out of the chest, wave after wave, along the seams first.

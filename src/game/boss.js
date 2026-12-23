@@ -31,7 +31,7 @@ export class Boss {
     for (const n of names(this.root)) if (/^Plate\d+$/.test(n.name)) this.plates.push({ n, home: n.parent, p0: n.position.clone(), q0: n.quaternion.clone(), hp: PLATE, on: true });
     this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.waiting = []; this.fallen = new Map();
     this.on = false; this.size = 1;
-    this.ice = game.icicles.hang('boss', this.a, { T: 1.8, thick: 1.25 }); this.beard = game.icicles.hang('dead', this.a, { T: 3.2, thick: 1.3, long: 1.1 }); // those he carries about, and those that grow on him once he lies still
+    this.ice = game.icicles.hang('boss', this.a, { T: 1.8, thick: 1.15, long: 1.9 }); this.beard = game.icicles.hang('dead', this.a, { T: 3.2, thick: 1.25, long: 2.0 }); // those he carries about, and those that grow on him once he lies still
     this.off = (part) => { const q = this.plates.find((x) => x.n.name === part); return q && !q.on; };
   }
 
@@ -244,7 +244,7 @@ export class Boss {
     if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) g.icicles.show(this.beard, L.x, dt); }
 
     // Light out of the door, sparks and smoke out of the pipe.
-    const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.6);
+    const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.94);
     if (this.hp > 0 || k > 0.05) lamps.push([m[0], m[1], m[2], 17, 9 * k, 3.4 * k, 0.8 * k]);
     this.ash -= t;
     if (this.ash <= 0 && k > 0.1) {

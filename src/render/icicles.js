@@ -11,25 +11,27 @@ import { C, P } from './particles.js';
 const HANG = 900, FALL = 420, G = 13; // most of them hanging and falling at once, and how fast things fall
 
 const VS = /* glsl */ `${HEAD}
-  attribute vec4 a0, a1, a2; // a0 where it hangs, half its thickness · a1 which way, how long · a2 a number of its own, frost on it
+  attribute vec4 a0, a1, a2; // a0 where it hangs, half its thickness · a1 which way, how long · a2 a number of its own, 1 once it has come off
   varying vec3 vP, vN; varying vec4 vS;
-  float wide(float t, float n, float s){ float u=t*n; return (pow(max(1.-t,0.),.72)*(1.+.12*sin(u*1.5+s)+.07*sin(u*3.7+s*2.3))+.42*exp(-u*.8))*sqrt(clamp((u+.02)*1.6,0.,1.)); } // round at the root, where it sits in the iron
+  float wide(float t, float n, float s){ float u=t*n; return (pow(max(1.-t,0.),.98)*(1.+.10*sin(u*1.5+s)+.06*sin(u*3.7+s*2.3))+.42*exp(-u*.8))*sqrt(clamp((u+.02)*1.6,0.,1.)); } // round at the root, where it sits in the iron
   void main(){
     vec3 d=normalize(a1.xyz), a=normalize(cross(d,abs(d.y)<.9?vec3(0.,1.,0.):vec3(1.,0.,0.))), b=cross(d,a), o=a*position.x+b*position.z;
     float t=position.y, L=a1.w, w=a0.w, n=L/w, s=a2.x*19., e=.012, r=wide(t,n,s), m=max(w,distance(a0.xyz,uCam)*.00042)/w; // never thinner than the picture can show
     vec3 lean=(a*sin(s)+b*cos(s*1.7))*L*.05; vec3 p=a0.xyz+d*(t*L-w*.9)+lean*t*t+o*r*w*m;
-    vN=normalize(o-d*clamp((wide(t+e,n,s)-r)/(e*n),-1.6,1.6)*1.5); vP=p; vS=vec4(t,w*r,s,a2.y);
-    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+    vN=normalize(o-d*clamp((wide(t+e,n,s)-r)/(e*n),-1.6,1.6)*1.5); vP=p; vS=vec4(t,w*r,s,a2.y>.5?-n:n);
+    gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); vec4 q=projectionMatrix*viewMatrix*vec4(p+normalize(uCam-p)*w*1.1*(1.-a2.y)*(1.-smoothstep(1.,6.,t*n)),1.); gl_Position.z=q.z/q.w*gl_Position.w; }`; // the root lies on the iron rather than in it
 
 const FS = /* glsl */ `${HEAD}${LIGHT}${ICE}
   varying vec3 vP, vN; varying vec4 vS;
   void main(){
-    vec3 V=normalize(uCam-vP), N=normalize(vN); vec4 n=nz4(vec2(vS.x*7.+vS.z,vS.z*3.+atan(vN.z,vN.x)*.5)); N=normalize(N+n.xyz*.20);
-    float sh=sunAt(vP,N), nv=sat(dot(N,V)), way=clamp(vS.y*3.4,.10,1.1);
-    // A rod of clear ice: bright along its edges, dark next to them, and white down the middle, where the air was shut in.
-    vec3 day=skyLight(vec3(0.,1.,0.))*.55+uSunCol*(.10+.30*sh), c=iceLit(N,V,vP,way,smoothstep(.25,.6,n.w)*.25,0.,smoothstep(.20,.0,vS.x+n.y*.08)*.75,sh);
-    c*=1.-.42*smoothstep(.30,.52,nv)*smoothstep(.88,.62,nv); c+=vec3(.78,.91,1.)*day*(smoothstep(.80,.99,nv)*(.10+.55*smoothstep(-.25,.5,n.w))+pow(1.-nv,2.)*.55)+uSunCol*sh*pow(sat(dot(reflect(-V,N),uSun)),40.)*1.6;
-    gl_FragColor=vec4(fogged(c,vP),1.); }`;
+    // Long threads of air run down through it, and rings go round it where it grew drop by drop.
+    vec3 V=normalize(uCam-vP), N=normalize(vN); float an=atan(vN.z,vN.x), u=vS.x*abs(vS.w), up=vS.w<0.?1.:smoothstep(.3,3.6,u); vec4 n=nz4(vec2(u*.55+vS.z,vS.z*3.+an*1.3)); N=normalize(N+n.xyz*vec3(.13,.05,.13));
+    float sh=sunAt(vP,N), nv=sat(dot(N,V)), way=clamp(vS.y*3.4,.10,1.1), ring=.5+.5*sin(u*2.1+vS.z+n.w*1.6);
+    vec3 day=skyLight(vec3(0.,1.,0.))*.55+uSunCol*(.10+.30*sh), c=iceLit(N,V,vP,way,.05,0.,smoothstep(3.,.0,u+n.y)*.6,sh);
+    float line=smoothstep(.10,.75,nz(vec2(an*2.3+vS.z*5.,u*.12+vS.z)))*smoothstep(.45,.9,nv), rim=pow(1.-nv,1.7), root=smoothstep(5.,1.,u); vec3 hot=uSunCol*sh*pow(sat(dot(reflect(-V,N),uSun)),40.)*1.8;
+    c=c*mix(vec3(.62,.80,.95),vec3(1.),rim)+vec3(.78,.91,1.)*day*(line*.34+rim*.66+.05*ring+root*.20)+hot;
+    // One sees through it, except along its edges and where air is shut in. At the root it runs out into the ice it grew from.
+    float a=clamp(.24+rim*.80+line*.34+root*.30+.14*vS.x+dot(hot,vec3(.4)),0.,.97)*up; gl_FragColor=vec4(fogged(c,vP),a); }`;
 
 // One icicle, one long and one thick: a tapering round stick with its root at 0 and its tip at 1.
 const stick = (sides, rings) => {
@@ -43,7 +45,7 @@ export class Icicles {
   constructor(engine, H, parts, sound) {
     this.H = H; this.p = parts; this.s = sound; this.n = 0; this.now = 0;
     const g = (this.g = stick(8, 9)), N = HANG + FALL; this.at = ['a0', 'a1', 'a2'].map((k, i) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * (i < 2 ? 4 : 2)), i < 2 ? 4 : 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; });
-    g.instanceCount = 0; this.m = new THREE.Mesh(g, mat({ vs: VS, fs: FS, uniforms: {} })); this.m.frustumCulled = false; engine.main.add(this.m);
+    g.instanceCount = 0; this.m = new THREE.Mesh(g, mat({ vs: VS, fs: FS, uniforms: {}, transparent: true, depthWrite: true })); this.m.frustumCulled = false; engine.main.add(this.m);
     this.loose = Array.from({ length: FALL }, () => ({ t0: 1e9 })); this.k = 0; this.kits = new Map(); this.v = new THREE.Vector3(); this.q = new THREE.Vector3(); this.mt = new THREE.Matrix4();
   }
 
@@ -69,7 +71,7 @@ export class Icicles {
     if (frost < 0.3 && !h.any) return;
     const { kit, grown, o, a } = h, [A, B, D] = this.at.map((x) => x.array); let any = false; h.id++;
     for (let i = 0; i < kit.length; i++) {
-      const c = kit[i]; grown[i] = clamp01(grown[i] + (frost > c.from ? dt / o.T : frost < c.from - 0.22 ? -dt / (o.T * 0.5) : 0)); const g = grown[i]; if (g <= 0) continue; any = true;
+      const c = kit[i], g = (grown[i] = frost > c.from ? Math.min(1, grown[i] + dt / o.T) : frost < c.from - 0.22 ? Math.max(0, grown[i] - dt / (o.T * 0.5)) : grown[i]); if (g <= 0) { if (g < 0) any = true; continue; } any = true;
       const me = a.parts.get(c.part); if (!me.visible || skip?.(c.part)) { grown[i] = 0; continue; }
       const p = this.v.set(0, 0, 0), d = this.q.set(0, 0, 0), e = me.isSkinnedMesh ? null : me.matrixWorld.elements;
       if (e) { const { x, y, z } = c.at, t = c.to; p.set(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]); d.set(e[0] * t.x + e[4] * t.y + e[8] * t.z, e[1] * t.x + e[5] * t.y + e[9] * t.z, e[2] * t.x + e[6] * t.y + e[10] * t.z); }
@@ -87,7 +89,7 @@ export class Icicles {
     if (!h.any) return 0; let n = 0; const { kit, grown } = h, share = o.share ?? 1;
     for (let i = 0; i < kit.length; i++) {
       if (grown[i] < 0.25 || (o.part && kit[i].part !== o.part) || Math.random() > share) continue; const j = i * 6, [x, y, z] = [h.p[j], h.p[j + 1], h.p[j + 2]], dx = o.p ? x - o.p[0] : 0, dy = o.p ? y - o.p[1] : 0, dz = o.p ? z - o.p[2] : 0, l = Math.hypot(dx, dy, dz) || 1; if (o.r && l > o.r) continue;
-      const c = kit[i], f = smooth(0, 1, grown[i]), q = this.loose[this.k++ % FALL], v = o.out ? (o.out * (0.5 + Math.random())) / l : 0; grown[i] = 0; n++;
+      const c = kit[i], f = smooth(0, 1, grown[i]), q = this.loose[this.k++ % FALL], v = o.out ? (o.out * (0.5 + Math.random())) / l : 0; grown[i] = -1 - Math.random() * 1.5; n++; // it takes a while until water runs there again
       q.t0 = this.now + Math.random() * (o.wait ?? 0.12); q.p = [x, y, z]; q.d = [h.p[j + 3], h.p[j + 4], h.p[j + 5]]; q.v = [dx * v + (o.push?.[0] || 0) + (Math.random() - 0.5) * 0.8, dy * v * 0.6 + (o.push?.[1] || 0), dz * v + (o.push?.[2] || 0) + (Math.random() - 0.5) * 0.8]; q.w = c.w * h.o.thick; q.L = c.L * h.o.long * f; q.s = c.s; q.done = false; q.floor = o.floor; q.loud = o.loud ?? 1;
       const a = Math.random() * 6.283; q.ax = [Math.cos(a), 0, Math.sin(a)]; q.sp = (Math.random() - 0.5) * (o.out ? 9 : 2.4) / Math.max(0.5, q.L * 2); q.T = this.land(q);
     }
@@ -113,7 +115,7 @@ export class Icicles {
   put(A, B, D, q, t) {
     const n = this.n++, a = q.sp * t, c = Math.cos(a), s = Math.sin(a), [x, y, z] = q.d, [u, v, w] = q.ax, k = (u * x + v * y + w * z) * (1 - c);
     A[n * 4] = q.p[0] + q.v[0] * t; A[n * 4 + 1] = q.p[1] + q.v[1] * t - 0.5 * G * t * t; A[n * 4 + 2] = q.p[2] + q.v[2] * t; A[n * 4 + 3] = q.w;
-    B[n * 4] = x * c + (v * z - w * y) * s + u * k; B[n * 4 + 1] = y * c + (w * x - u * z) * s + v * k; B[n * 4 + 2] = z * c + (u * y - v * x) * s + w * k; B[n * 4 + 3] = q.L; D[n * 2] = q.s; D[n * 2 + 1] = 0;
+    B[n * 4] = x * c + (v * z - w * y) * s + u * k; B[n * 4 + 1] = y * c + (w * x - u * z) * s + v * k; B[n * 4 + 2] = z * c + (u * y - v * x) * s + w * k; B[n * 4 + 3] = q.L; D[n * 2] = q.s; D[n * 2 + 1] = 1;
   }
   // It breaks where it lands: splinters, a breath of white, and for the big ones a sound.
   burst(q, k) {
