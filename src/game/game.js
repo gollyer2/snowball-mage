@@ -11,6 +11,7 @@ import { Blocks } from '../render/blocks.js';
 import { Engine } from '../render/engine.js';
 import { Fx } from '../render/fx.js';
 import { U } from '../render/glsl.js';
+import { AimLine } from '../render/aimline.js';
 import { Particles } from '../render/particles.js';
 import { bakeClouds, bakeMountains, bakeVolume, makeFarForest, makeMountains } from '../render/far.js';
 import { makeSky, setMood } from '../render/sky.js';
@@ -75,7 +76,7 @@ export class Game {
     const maps = bakeMountains(e.r, w.H);
     makeIce(e.main, this.terrain); makeFall(e.main, w.H); makeMountains(e.main, maps); makeSky(e.main, clouds);
     if (trees.size) makeFarForest(e.main, maps, e.r, ['pine_a_2', 'pine_b_2', 'pine_c_2'].map((k) => trees.get(k)));
-    this.blocks = new Blocks(e.main, e.shadows, w, kit, trees); this.stumps = new Stumps(e, w, trees, this.blocks);
+    this.blocks = new Blocks(e.main, e.shadows, w, kit, trees); this.stumps = new Stumps(e, w, trees, this.blocks); this.aimLine = new AimLine(e);
     this.blocks.onTree = (i, s) => { this.stumps.set(i, s); if (s === 1) this.react?.treeDown(i); };
     this.parts = new Particles(e, w, kit, vol);
     this.fx = new Fx(e, vol, w.H, this.terrain.uH);
@@ -211,7 +212,7 @@ export class Game {
     const y = camera.yaw, s = Math.sin(y), c = Math.cos(y), M = this.move;
     M.mx = -s * ax.y + c * ax.x; M.mz = -c * ax.y - s * ax.x; M.yaw = y;
     M.sprint = this.playing && (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight')) && spells.charge <= 0 ? 1 : 0;
-    M.glide = this.playing && input.keys.has('Space') ? 1 : 0; M.slow = spells.charge > 0 ? 1 : 0;
+    M.glide = this.playing && input.keys.has('Space') ? 1 : 0; M.slow = spells.charge > 0 ? 1 : 0; M.carry = spells.carry.on ? 0.35 + 0.65 * spells.carry.on.heavy : 0;
 
     // Blows hold the world still for an instant; big moments stretch it.
     let rate = 1;
@@ -232,7 +233,7 @@ export class Game {
     if (!this.paused) spells.update(dt);
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.forge.on ? spells.forge.lift : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
+    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || camera.free || camera.mix > 0.02 ? 0 : 1);
 
@@ -248,6 +249,7 @@ export class Game {
     this.fx.flakes.update(this.paused ? 0 : dt, pl, this.stopped ? 0.15 : 1);
     const G = this.aims || (this.aims = []); G.length = 0;
     if (spells.mark) G.push({ k: 'aim', x: spells.mark[0], z: spells.mark[2], r: spells.markR, f: -1, c: spells.casting === 'moon' ? VIOLET : EMBER });
+    if (spells.carry.mark) G.push(spells.carry.mark);
     for (const q of this.react.sky) G.push({ k: q, x: q.p[0], z: q.p[2], r: q.r * (q.k === 6 ? 2.6 : 3.4), f: clamp01((now - q.t) / q.life), c: q.k === 6 ? VIOLET : EMBER });
     if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.t / m.T), c: EMBER });
     this.fx.marks.show(G, dt);

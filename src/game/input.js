@@ -9,7 +9,7 @@ export class Input {
     this.active = false;                // the game takes input
     this.locked = false;
     this.sens = 1; this.invert = false;
-    this.dead = 0;
+    this.dead = 0; this.spin = 0; this.spinT = 0; this.notch = 0;
     addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Quote', 'Slash', 'AltLeft'].includes(e.code) && this.active) e.preventDefault();
@@ -37,7 +37,14 @@ export class Input {
       if (performance.now() < this.dead || Math.abs(e.movementX) > 700 || Math.abs(e.movementY) > 700) return;
       this.dx += e.movementX; this.dy += e.movementY;
     });
-    addEventListener('wheel', (e) => { if (this.active) this.fire('wheel', Math.sign(e.deltaY)); }, { passive: true });
+    // One notch of the wheel is one turn, whatever the browser calls it; fine wheels and touchpads are added up.
+    addEventListener('wheel', (e) => {
+      if (!this.active) return;
+      const d = e.deltaMode === 1 ? e.deltaY * 34 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY, a = Math.abs(d), t = performance.now(); if (!d) return;
+      if (t - this.spinT > 260 || d * this.spin < 0) this.spin = 0; this.spinT = t;
+      if (a >= 50) { this.notch = Math.max(50, Math.min(this.notch || a, a)); this.spin = 0; for (let i = Math.min(5, Math.max(1, Math.round(a / this.notch))); i > 0; i--) this.fire('wheel', Math.sign(d)); return; }
+      this.spin += d; if (Math.abs(this.spin) >= 60) { this.spin -= Math.sign(d) * 60; this.fire('wheel', Math.sign(d)); }
+    }, { passive: true });
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;

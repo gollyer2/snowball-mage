@@ -1,6 +1,7 @@
 // Plays scenes in the simulation without a browser and measures what happened and how long it took.
 // node tools/check-sim.mjs [scene ...]
 import R from '@dimforge/rapier3d-simd-compat';
+import { aim as throwAt, at as wayAt, REACH, SPEED } from '../src/game/throw.js';
 import { heightAt } from '../src/world/height.js';
 import { KIND, Sim, ST } from '../src/physics/sim.js';
 
@@ -60,6 +61,16 @@ const scenes = {
       sim.stickFoe(f, b); run(0.1); hit(f); const was = f.state; run(3);
       console.log(`stuck, then ${name}: ${was}, after 3 s ${f.state}, ${sim.foes.length} left, body ${!!f.body}`);
     }
+  },
+  throws() { // the five strengths: does it fly as far as it should, and exactly where the line says?
+    const out = [];
+    for (const [x, z, dx, dz] of [[-20, 68, -0.8, 0.6], [6, -20, 0, -1], [-30, 78, 0.9, 0.45]]) for (let n = 1; n <= 5; n++) for (const r of [0.8, 2.4]) {
+      sim.reset(); order({ t: 'put', x, z }); run(0.1); const y = heightAt(sim.H, x, z), p = [x, y + 2.2 + r, z], w = throwAt(p, [x + dx * 300, y, z + dz * 300], SPEED[n - 1]).v;
+      order({ t: 'ball', kind: 0, r, x: p[0], y: p[1], z: p[2], vx: w[0], vy: w[1], vz: w[2], dmg: 1, hurled: n }); let t = 0, err = 0, b = null, end = '';
+      for (let k = 0; k < 330 && !end; k++) { sim.ev.length = 0; sim.step(); t += 1 / 60; b = sim.balls[sim.balls.length - 1]; if (!b) { end = 'gone'; break; } const e = sim.ev.find((q) => (q.e === 'thump' || q.e === 'plow' || q.e === 'burst') && Math.hypot(q.p[0] - b.x, q.p[2] - b.z) < 6 + r); if (e) { end = `${e.e} v ${e.v.toFixed(0)}`; break; } const tr = b.body.translation(), q = wayAt(p, w, t); err = Math.max(err, Math.hypot(tr.x - q[0], tr.y - q[1], tr.z - q[2])); }
+      out.push({ n, r, d: Math.hypot(b.x - x, b.z - z), end, err, t });
+    }
+    for (const o of out) console.log(`  ${o.n} (${REACH[o.n - 1]} m) size ${o.r}: ${o.d.toFixed(0)} m in ${o.t.toFixed(1)} s, ${o.end}, away from the line ${(o.err * 100).toFixed(1)} cm`);
   },
   stumps() { // what trees, a comet and the moon leave, and that time takes it back
     const w = sim.w, count = () => { let down = 0; for (let i = w.firstTree; i < w.firstRock; i++) if (sim.st[i] !== ST.HELD) down++; let used = 0; for (let i = w.firstExtra; i < w.count; i++) if (sim.st[i] !== ST.SPARE) used++; return { down, stumps: sim.stumps.size, used, free: sim.freeSpare.length, twice: sim.freeSpare.length - new Set(sim.freeSpare).size, loose: sim.loose.length, colliders: sim.world.colliders.len() }; };

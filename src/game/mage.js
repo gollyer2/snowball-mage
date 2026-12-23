@@ -7,7 +7,8 @@ import { Cloth } from '../render/cloth.js';
 import { U } from '../render/glsl.js';
 import { P } from '../render/particles.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
-import { K, NODES } from './spells.js';
+import { K, TINT } from './kinds.js';
+import { NODES } from './spells.js';
 
 const LOW = /^(Root|Hips|Thigh|Shin|Foot|Toe)/;
 const LOOPS = { Idle: 1, Walk: 1, Run: 1, Sprint: 1, Fall: 1, Ride: 1, Glide: 1, Charge: 1, Cheer: 1, Skate: 1, Dive: 1, Swing: 1, Carry: 1, Wind: 1, Tuck: 1, Hand: 1 };
@@ -20,7 +21,6 @@ const SHORT = {
   Hurl: { in: 0.02, out: 0.24, legs: 0.7 }, Summon: { in: 0.08, out: 0.25, legs: 0.7 }, Halt: { in: 0.06, out: 0.2, legs: 0.7 }, Unwind: { in: 0.08, out: 0.25, legs: 0.7 }, Sweep: { in: 0.06, out: 0.22, legs: 0.5 }, Catch: { in: 0.03, out: 0.18, legs: 0 },
 };
 const SELF = new Set(['Land', 'Hit', 'Dash', 'Whirl', 'Skid', 'Twirl', 'Stomp', 'Vault']); // these turn nobody towards the aim
-const TINT = { [K.snow]: [0.35, 1.1, 1.7], [K.ice]: [0.2, 1.2, 2.1], [K.fire]: [2.4, 0.8, 0.16], [K.shock]: [1.8, 1.2, 1.5], [K.frostfire]: [0.15, 0.7, 2.6], [K.hole]: [1.2, 0.5, 2.6], [K.glacier]: [0.2, 1.3, 1.9], [K.zero]: [0.4, 1.5, 2.3] };
 const ARMS = { gravity: [1.2, 0.5, 2.6], time: [2.0, 1.5, 0.5], fire: TINT[K.fire], ice: TINT[K.ice], mix: TINT[K.shock] };
 
 export class Mage {
@@ -96,8 +96,8 @@ export class Mage {
     if (still) dt = 0;
     const v = g.speed, moving = v > 0.4 && !pl.ride, air = !pl.ground && pl.air > 0.09 && !pl.ride;
     this.jumpT += dt; this.aimT = Math.max(0, this.aimT - dt); this.holdT = Math.max(0, this.holdT - dt);
-    const charging = s.charge > 0 || this.holdT > 0 || (s.holding && s.held > 0.2);
-    if (charging) this.aimT = 0.6;
+    const own = s.carry.on, charging = !own && (s.charge > 0 || this.holdT > 0 || (s.holding && s.held > 0.2)), wound = own && own.step > 0;
+    if (charging || own) this.aimT = 0.6;
 
     // --- which way the hips and the chest look
     const aim = this.aimT > 0 || g.menu === 'face';
@@ -149,9 +149,10 @@ export class Mage {
     // --- the quick layer: throws and blows
     const step = (q) => { if (!q) return null; q.t += dt; const L = this.play[q.name].len; q.e = Math.min(smooth(0, q.in, q.t), 1 - smooth(L - q.out, L, q.t)); return q.t >= L ? null : q; };
     this.shot = step(this.shot); if (this.last) { this.last.fade = (this.last.fade ?? 1) - dt * 14; this.last = this.last.fade > 0 ? step(this.last) : null; if (this.last) this.last.e *= this.last.fade; }
-    this.hold = damp(this.hold, charging && !this.shot && !pl.down ? 1 : 0, charging ? 13 : 9, dt);
+    this.hold = damp(this.hold, charging && !this.shot && !pl.down ? 1 : 0, charging ? 13 : 9, dt); const free = own && !pl.down && this.shot?.name !== 'Hurl';
+    this.bear = damp(this.bear || 0, free ? 1 : 0, free ? 9 : 12, dt); this.wound = damp(this.wound || 0, wound && free ? 0.55 + own.step * 0.09 : 0, wound ? 21 : 12, dt);
     const calm = skate ? 0 : 1 - smooth(0.6, 3, v), may = (q) => (pl.down ? 0 : pl.ride ? q?.ride || 0 : air ? q?.air || 0 : 1);
-    const layer = [[this.shot?.name, this.shot?.e || 0, this.shot?.legs || 0, may(this.shot)], [this.last?.name, this.last?.e || 0, this.last?.legs || 0, may(this.last)], ['Charge', this.hold, 0, may()]];
+    const layer = [[this.shot?.name, this.shot?.e || 0, this.shot?.legs || 0, may(this.shot)], [this.last?.name, this.last?.e || 0, this.last?.legs || 0, may(this.last)], ['Wind', this.wound, 0.25, may()], ['Carry', this.bear, 0, may()], ['Charge', this.hold, 0, may()]];
     const W = {}; for (const n in this.play) W[n] = [0, 0];
     let ru = 1, rl = 1;
     for (const [n, e, legs, feet] of layer) if (n && W[n] && e > 0) { const k = e * Math.max(legs, calm) * feet; W[n][0] += ru * e; ru *= 1 - e; W[n][1] += rl * k; rl *= 1 - k; }
@@ -195,17 +196,17 @@ export class Mage {
       else if (f.up && h < 0.03) {
         f.up = false;
         const ice = overLake(this.v.x, this.v.z) && gy < LAKE.level, on = pl.y - Math.max(gy, -1.55) > 0.45, k = clamp01(v / 9);
-        if (!ice && !on) { g.snow.print(this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.22, 0.12, 0.04, this.yaw); if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
-        g.sound.play(ice ? 'step_ice' : on ? 'step_wood' : 'step_snow', { v: 0.13 + k * 0.17, spread: 0.08, clear: true });
+        if (!ice && !on) { g.snow.print(this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.22, 0.12 + (own ? 0.05 + own.heavy * 0.07 : 0), 0.04, this.yaw); if (own && own.heavy > 0.35) g.camera.add(own.heavy * 0.05); if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
+        g.sound.play(ice ? 'step_ice' : on ? 'step_wood' : 'step_snow', { v: 0.13 + k * 0.17 + (own ? 0.05 + own.heavy * 0.12 : 0), rate: own ? 1 - own.heavy * 0.14 : 1, spread: 0.08, clear: true });
       }
     } else for (const f of this.feet) f.up = true;
 
     // --- breath and staff light
     this.breath += dt * (0.32 + clamp01(v / 9) * 0.5);
     if (this.breath > 1 && !still && !g.stopped) { this.breath = 0; const h = this.b('Head'); if (h && v < 5.5 && !air) { this.v.setFromMatrixPosition(h.matrixWorld); const y = this.yaw + this.twist, x = this.v.x + Math.sin(y) * 0.3, z = this.v.z + Math.cos(y) * 0.3; for (let i = 0; i < 3; i++) g.parts.puff(P.mist, x, this.v.y + 0.12, z, Math.sin(y) * (0.6 + i * 0.2) + pl.vx * 0.7, 0.16, Math.cos(y) * (0.6 + i * 0.2) + pl.vz * 0.7, 1.1 + i * 0.2, 0.05, 0.32, { a: 0.2, drag: 1.6, pull: -0.2 }); } }
-    const plain = s.holding === 'left' || (s.release > 0 && !s.kind) || g.time - s.plainT < 0.7, id = s.holding === 'right' ? s.casting : plain ? null : s.spell, node = id && NODES[id], tint = node && s.cd[id] <= 0 ? (node.kind !== undefined ? TINT[node.kind] : ARMS[node.arm]) || TINT[0] : TINT[0];
+    const plain = own ? !own.id : s.holding === 'left' || (s.release > 0 && !s.kind) || g.time - s.plainT < 0.7, id = own ? own.id : s.holding === 'right' ? s.casting : plain ? null : s.spell, node = id && NODES[id], tint = node && s.cd[id] <= 0 ? (node.kind !== undefined ? TINT[node.kind] : ARMS[node.arm]) || TINT[0] : TINT[0];
     for (let i = 0; i < 3; i++) this.tint[i] = damp(this.tint[i], tint[i], 5, dt);
-    this.glow = damp(this.glow, 0.45 + (this.shot && /Throw|Slam/.test(this.shot.name) ? 1.6 * (1 - this.shot.t * 2.4) : 0) + (charging ? 0.5 : 0), 14, dt);
+    this.glow = damp(this.glow, 0.45 + (this.shot && /Throw|Slam/.test(this.shot.name) ? 1.6 * (1 - this.shot.t * 2.4) : 0) + (charging ? 0.5 : own ? 0.35 + own.step * 0.22 : 0), 14, dt);
     if (a.crystalTint) a.crystalTint.value.set(...this.tint).multiplyScalar(0.7 + this.glow * 0.8);
     a.u.uLook.value.y = 0;
     const [x, y, z] = this.tipAt();

@@ -80,6 +80,7 @@ export class React {
     p.dens = this.few();
     p.ring_(x, y, z, e.r * (0.7 + k * 0.6), { speed: 0.5 + k * 0.7 }); p.burst(x, y + 0.2, z, e.r * 0.55 * (0.6 + k), { up: 1.2, lumps: 10 + e.r * 12 });
     this.puffs(16 + e.r * 9); p.dens = p.quality;
+    if (e.v > 13 && e.r > 0.6 && !ice && e.k !== K.ice) this.g.impacts.strike(e);
     if (!ice) this.g.traces.thump(e); else p.chips(x, y, z, 14, WHITE, { kind: C.ice });
     s.play(e.r > 0.7 ? 'hit_big' : 'hit_snow', { p: e.p, v: clamp(0.25 + e.r * 0.25, 0.2, 1) * (0.4 + k * 0.7), rate: 1.2 - e.r * 0.1, ref: 24, wet: 0.2 });
     this.cam.boom(e.p, (0.08 + e.r * 0.11) * (0.5 + k));

@@ -2,6 +2,7 @@
 // press of the mouse becomes a snowball.
 import { clamp01, lerp, smooth, TAU } from '../core/util.js';
 import { floorAt } from '../world/height.js';
+import { Carry } from './carry.js';
 import { Clock } from './clock.js';
 import { Forge } from './forge.js';
 import { K } from './kinds.js';
@@ -40,13 +41,13 @@ export class Spells {
   constructor(game) {
     this.g = game;
     this.know = new Set(); this.slots = []; this.pick = 0; this.cd = {}; this.half = 1;
-    this.forge = new Forge(game); this.clock = new Clock(game);
+    this.forge = new Forge(game); this.clock = new Clock(game); this.carry = new Carry(game, this);
     this.reset();
   }
 
   reset() {
     this.tap = 0; this.held = 0; this.charge = 0; this.kind = 0; this.plainT = -9; this.from = null; this.wait = []; this.combo = 0; this.lastThrow = -9; this.aimAt = null; this.mark = null; this.echo = [];
-    this.release = 0; this.flying = null; this.auto = null; this.rise = []; this.storm = null; this.forge.clear(); this.clock.clear();
+    this.release = 0; this.flying = null; this.carry.on = null; this.spun = -9; this.auto = null; this.rise = []; this.storm = null; this.forge.clear(); this.clock.clear();
     for (const k in this.cd) this.cd[k] = 0;
   }
 
@@ -67,7 +68,14 @@ export class Spells {
   }
   get spell() { return this.slots[this.pick]; }
   choose(i) { if (i >= 0 && i < this.slots.length && i !== this.pick) { this.pick = i; this.g.sound.play('ui_move', { v: 0.35, clear: true }); this.g.ui?.pickChanged(); } }
-  turn(d) { if (this.slots.length > 1) this.choose((this.pick + d + this.slots.length) % this.slots.length); }
+  // The wheel. With a big snowball it winds up the throw (d −1: harder), with empty hands it chooses a spell.
+  turn(d) {
+    const now = this.g.time;
+    if (!this.carry.on && this.holding && this.charge > 0 && d < 0) { this.let(true); if (!this.carry.on) { this.spun = now; return; } }
+    if (this.carry.on) { this.carry.wheel(-d); this.spun = now; return; }
+    if (now - this.spun < 0.3 || this.flying) { this.spun = now; return; } // still running on from the throw
+    if (this.slots.length > 1) this.choose((this.pick + d + this.slots.length) % this.slots.length);
+  }
 
   maxR() { return this.know.has('hands') ? 3.2 : 2.1; }
 
@@ -92,14 +100,16 @@ export class Spells {
   // -------------------------------------------------------------------------------------- mouse and keys
 
   left() { // pressed: the first one leaves at once
-    if (this.g.pl.down) return;
+    if (this.g.pl.down || this.carry.toss()) return;
+    if (this.carry.on || this.flying) return;
     this.held = 1e-4; this.holding = 'left';
     this.quick(0);
   }
   leftUp() { if (this.holding === 'left') this.let(); }
   right() {
     const id = this.spell, g = this.g;
-    if (g.pl.down) return;
+    if (g.pl.down || this.carry.toss()) return;
+    if (this.carry.on || this.flying) return;
     if (!id) { g.ui?.nudge('Your snowflake is empty. Press Tab to grow it.'); return; }
     if (this.cd[id] > 0 && !(id === 'breath' && g.stopped)) { g.sound.play('ui_back', { v: 0.3, clear: true }); g.ui?.notReady(id); return; }
     const n = NODES[id];
@@ -107,17 +117,14 @@ export class Spells {
   }
   rightUp() { if (this.holding === 'right') this.let(); }
 
-  // Letting go: throws what has been gathered.
-  let() {
-    const who = this.holding, id = this.casting;
-    this.holding = null; this.held = 0; this.casting = null;
-    if (who === 'right') {
-      if (SKY[id]) this.hurl(id, this.mark || this.aim().p); else if (this.charge > 0) this.big(NODES[id].kind, id); else this.quick(NODES[id].kind, id);
-      this.mark = null;
-    } else if (this.charge > 0) this.big(0);
+  // Letting go. What has been gathered stays over the head, until the wheel throws it. A press that was hardly longer than a click is a click.
+  let(now = false) {
+    const who = this.holding, id = this.casting, r = this.charge, big = r > 0 && (now || this.held > 0.42);
+    this.holding = null; this.held = 0; this.casting = null; this.charge = 0;
+    if (who === 'right' && SKY[id]) { this.charge = r; this.hurl(id, this.mark || this.aim().p); this.mark = null; } else if (big) this.carry.take(who === 'right' ? NODES[id].kind : K.snow, who === 'right' ? id : null, r); else { if (this.forge.on) this.forge.clear(); if (who === 'right') this.quick(NODES[id].kind, id); }
   }
   // Whatever is in the hands falls apart.
-  drop() { this.holding = null; this.held = 0; this.mark = null; this.casting = null; this.auto = null; if (this.forge.busy && !this.flying) this.forge.crumble(); this.charge = 0; }
+  drop() { this.holding = null; this.held = 0; this.mark = null; this.casting = null; this.auto = null; this.carry.on = null; if (this.forge.busy && !this.flying) this.forge.crumble(); this.charge = 0; }
 
   spend(id) { if (id) this.cd[id] = NODES[id].cd * this.half; }
 
@@ -154,32 +161,15 @@ export class Spells {
     if (this.know.has('echo') && !c.echo) this.echo.push({ t: this.g.clock + 0.95, c: { ...c, echo: 1 } });
   }
 
-  big(kind, id) {
-    const g = this.g, r = this.charge;
-    this.charge = 0; this.release = 0.5; this.forge.let(r);
-    const heavy = this.know.has('heavy');
-    g.mage?.act('BigThrow');
-    g.sound.play('throw', { v: 0.8, rate: 0.62 }); g.sound.play('dash', { v: 0.35, rate: 0.7 });
-    if (id) this.spend(id);
-    this.flying = { r, kind, t: 0, T: 0.15 };
-    this.later(0.15, () => {
-      const from = this.flying ? [this.flying.x, this.flying.y, this.flying.z] : this.over(r); this.flying = null;
-      const to = this.aim().p, w = this.arc(from, [to[0], to[1] + r * 0.4, to[2]], lerp(23, 18.5, clamp01((r - 0.4) / 2.6)), 13, 0);
-      // Never into the ground at the thrower's own feet.
-      this.fire({ t: 'ball', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 1, heavy, split: kind === K.fire && this.know.has('keg') ? 6 : 0, max: this.know.has('hands') ? 6.5 : 5 });
-      this.forge.gone(w);
-      g.camera.add(0.12 + r * 0.06);
-      g.react.puffAt(from, kind, w, r);
-    });
-  }
-
   // Puts the snowball down in front and climbs on.
   mount() {
-    const g = this.g;
-    if (this.charge > 0.55 && this.holding === 'left') {
-      const r = this.charge, y = g.camera.yaw;
-      this.holding = null; this.held = 0; this.charge = 0; this.forge.clear();
+    const g = this.g, own = this.carry.on;
+    if (own && own.kind !== K.snow) { g.ui?.nudge('Only a plain snowball carries you.'); return true; }
+    if ((this.charge > 0.55 && this.holding === 'left') || (own && !own.go)) {
+      const r = own ? own.r : this.charge, y = g.camera.yaw, c = this.forge.core;
+      this.holding = null; this.held = 0; this.charge = 0; this.carry.on = null;
       const x = g.pl.x - Math.sin(y) * 0.2, z = g.pl.z - Math.cos(y) * 0.2;
+      g.balls.heir = { p: [x, floorAt(g.world.H, x, z) + r, z], r, q: c.q, seed: c.seed, kind: 0 }; this.forge.clear();
       g.physics.send({ t: 'ball', kind: 0, r, x, y: floorAt(g.world.H, x, z) + r + 0.05, z, vx: -Math.sin(y) * 7, vy: 0, vz: -Math.cos(y) * 7, dmg: 1, heavy: this.know.has('heavy'), max: this.know.has('hands') ? 6.5 : 5, ride: true });
       return true;
     }
@@ -255,7 +245,7 @@ export class Spells {
         this.charge = F.update(dt);
       } else if (ride && !right && this.held > 0.2 && g.time - this.lastThrow > 0.2) this.quick(0);
     }
-    this.show(dt); this.clock.update(dt);
+    this.carry.update(dt); this.show(dt); this.clock.update(dt);
   }
 
   // The last moment in the hands, what is on its way up, and the ring of a storm.

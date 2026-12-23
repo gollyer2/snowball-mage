@@ -11,6 +11,7 @@ export class Camera {
     this.x = 0; this.y = 0; this.z = 0;      // what it looks past, smoothed
     this.dist = 4.6; this.want = 4.6; this.side = 0.72; this.up = 1.62;
     this.fov = 60; this.wide = 0; this.wideV = 0; this.high = 0; this.highTo = 0; this.highT = 0; this.kick = 0; this.trauma = 0; this.t = 0; this.shake = 1; this.push = [0, 0, 0];
+    this.after = null; this.near = 0;        // a throw that goes far: { p, k } told anew every frame; the view narrows towards it
     this.heaven = null; this.tilt = 0;       // something great in the sky, told anew every frame: [x, y, z]
     this.free = null;                        // a scripted view: { p, look, fov }
     this.mix = 0; this.baseFov = 60; this.clear = 4.6; this.lift = 0;
@@ -19,7 +20,7 @@ export class Camera {
   }
 
   turn(dx, dy, sens) {
-    const k = 0.0021 * sens * (this.fov / 60);
+    const k = 0.0021 * sens * (this.fov / 60) * (1 - 0.24 * this.near);
     this.yaw -= dx * k;
     this.pitch = clamp(this.pitch - dy * k, -1.35, 1.15);
   }
@@ -79,11 +80,14 @@ export class Camera {
     x += n(31, 1) * a * 0.32; y += n(27, 2) * a * 0.32; z += n(29, 3) * a * 0.32;
     this.kick = damp(this.kick, 0, 9, dt); this.wideV += (-this.wide * 190 - this.wideV * 20) * Math.min(dt, 0.03); this.wide = clamp(this.wide + this.wideV * Math.min(dt, 0.03), -12, 22);
     this.fov = damp(this.fov, this.baseFov + (f.skate ? clamp((f.speed - 6) * 1.1, 0, 11) : f.sprint ? 6 : 0) + (f.ride ? clamp(f.speed * 0.45, 0, 11) : 0) - (grow > 0 ? 3 : 0) + (f.dash ? 15 : 0), f.dash ? 13 : 6, dt);
+    let close = 0; const q = this.after; this.after = null;
+    if (q) { const ex = q.p[0] - eye.x, ey = q.p[1] - eye.y, ez = q.p[2] - eye.z, l = Math.hypot(ex, ey, ez) + 1e-3; close = q.k * smooth(0.90, 0.965, (ex * dx + ey * dy + ez * dz) / l); }
+    this.near = damp(this.near, close, close > this.near ? 1.9 : 3.4, dt);
     const c = this.cam;
     c.position.set(x, y, z);
     this.e.set(pitch - this.high * 0.035 + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0));
     c.quaternion.setFromEuler(this.e);
-    c.fov = this.fov + this.wide;
+    c.fov = (this.fov + this.wide) * (1 - 0.24 * this.near);
     if (this.free || this.mix > 0.001) {
       this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || 3, dt);
       const v = this.free || this.last;

@@ -87,6 +87,15 @@ export class Impacts {
   // ------------------------------------------------------------------------------------------------ snow
 
   // A big plain one bursts: its pieces, a crown of lumps, a wave that runs away from it.
+  // One that has been hurled comes down: a crown of snow stands up round it, a wave runs out over the ground, and it rolls on through both.
+  strike(e) {
+    const { s } = this, [x, y, z] = e.p, r = e.r, h = clamp01((e.v - 11) / 16), l = Math.hypot(...e.d) + 1e-3, d = [e.d[0] / l, 0, e.d[1] / l];
+    this.spout([x, y + 0.1, z], (16 + r * 18) * (0.45 + h), 4.5 + r * 1.8 + h * 5.5, 0.08 + r * 0.05, { r: r * 0.95, d: mul(d, 0.45) });
+    this.surge([x, 0, z], { from: r * 0.8, R: r * 2.5 + 1.2 + h * 4.5, h: 0.12 + r * 0.13 + h * 0.12, T: 0.55 + r * 0.12 + h * 0.15 });
+    this.g.fx.wave([x, y + r * 0.4, z], r * 2.6 + 1 + h * 4, 0.45 + h * 0.5, 0.4 + h * 0.15);
+    s.play('hit_big', { p: e.p, v: clamp(0.5 + r * 0.2 + h * 0.4, 0, 1.2), rate: 0.92 - r * 0.06 - h * 0.1, ref: 34, wet: 0.3 }); this.cam.boom(e.p, 0.12 + r * 0.09 + h * 0.16);
+    if (h > 0.45 && r > 1 && this.near(e.p) < 40) this.g.hitch(0.05);
+  }
   snow(e) {
     const { p, s, b } = this, [x, y, z] = e.p, r = e.r, hard = clamp01(e.v / 18), ice = e.k === K.ice, fl = this.floor(x, z), low = y - fl < r * 2.1;
     const q = this.pieces(e.p, { k: 4.5 + e.v * 0.28 + r * 1.2, life: 4.2 + r * 0.5, inner: ice ? 0.2 : 0.42, heat: ice ? 1 : 0.4, cool: 0.8 }), d = q ? mul(q.v, 1 / (Math.hypot(...q.v) || 1)) : [0, 0, 0], out = low ? [d[0], 0, d[2]] : [-d[0], 0.2, -d[2]];

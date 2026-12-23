@@ -41,7 +41,8 @@ const state = () => f.evaluate(() => ({ held: !!document.pointerLockElement, vie
 const cx = +W / 2, cy = +H / 2;
 await f.click('button[data-do="free"]'); await wait(2500); say('Free Snow:', JSON.stringify(await state())); await pic('free');
 await page.mouse.move(cx, cy); await page.mouse.move(cx + 60, cy + 10, { steps: 6 }); await wait(300);
-await page.mouse.down(); await wait(1500); await pic('gather'); await page.mouse.up(); await wait(900); await pic('thrown');
+await page.mouse.down(); await wait(1500); await pic('gather'); await page.mouse.up(); await wait(900); await pic('carried');
+for (let i = 0; i < 3; i++) { await page.mouse.wheel(0, -100); await wait(60); } await pic('wound'); await wait(700); await pic('hurled'); await wait(900);
 await page.keyboard.down('KeyW'); await wait(900); await page.keyboard.press('Space'); await wait(250); await page.keyboard.press('Space'); await wait(500); await page.keyboard.up('KeyW'); await pic('moved');
 await page.keyboard.press('Digit1'); await page.keyboard.down('KeyQ'); await wait(500); await page.keyboard.up('KeyQ'); await wait(900); await pic('spell');
 await page.keyboard.press('Tab'); await wait(1200); say('Tab:', JSON.stringify(await state())); await pic('tree'); await page.keyboard.press('Tab'); await wait(700);

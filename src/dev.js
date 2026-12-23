@@ -34,7 +34,9 @@ export function dev(g) {
     sprint: () => [1.8, 9, { 0: () => key('KeyW', 'ShiftLeft') }],
     strafe: () => [2.4, 12, { 0: () => { key('KeyD'); g.spells.left(); }, 0.2: () => g.spells.leftUp(), 0.5: () => { g.spells.left(); g.spells.leftUp(); }, 0.9: () => { g.spells.left(); g.spells.leftUp(); }, 1.2: () => key('KeyS'), 1.4: () => { g.spells.left(); g.spells.leftUp(); }, 1.9: () => { g.spells.left(); g.spells.leftUp(); } }],
     throws: () => [1.3, 5, { 0.1: () => { g.spells.left(); g.spells.leftUp(); }, 0.45: () => { g.spells.left(); g.spells.leftUp(); }, 0.8: () => { g.spells.left(); g.spells.leftUp(); } }],
-    gather: () => [3.6, 18, { 0.1: () => g.spells.left(), 2.4: () => g.spells.leftUp() }],
+    gather: () => [3.6, 18, { 0.1: () => g.spells.left(), 2.4: () => g.spells.leftUp(), 2.8: () => g.spells.carry.toss(3) }],
+    // carried about, wound up notch by notch, hurled
+    carry: () => [5.2, 12, { 0.1: () => g.spells.left(), 2.3: () => g.spells.leftUp(), 2.6: () => key('KeyW'), 3.2: () => key(), ...Object.fromEntries([0, 1, 2, 3, 4].map((i) => [3.6 + i * 0.07, () => g.spells.turn(-1)])) }],
     jump: () => [1.7, 8, { 0: () => key('KeyW'), 0.2: () => { g.move.jump = 1; }, 0.62: () => { g.move.jump = 1; } }],
     glide: () => [2.8, 14, { 0: () => key('KeyW', 'ShiftLeft'), 0.4: () => { g.move.jump = 1; }, 0.9: () => { g.move.jump = 1; key('KeyW', 'Space'); }, 2.0: () => key('KeyW', 'KeyD', 'Space') }],
     dash: () => [1.4, 3, { 0: () => key('KeyW'), 0.3: () => { g.move.dash = 1; } }],
@@ -43,8 +45,8 @@ export function dev(g) {
     skate: () => [3.2, 8, { 0: () => { key('KeyW', 'ShiftLeft'); g.move.dash = 1; }, 1.6: () => key('KeyW', 'KeyD', 'ShiftLeft'), 2.3: () => key('KeyW', 'KeyA', 'ShiftLeft') }],
     stop: () => [2.2, 5, { 0: () => { key('KeyW', 'ShiftLeft'); g.move.dash = 1; }, 1.3: () => key('KeyS', 'ShiftLeft'), 1.7: () => key() }],
     perfect: () => [1.8, 5, { 0.2: () => { const p = g.pl; g.physics.send({ t: 'shot', kind: 8, r: 0.24, coal: 1, own: 2, life: 3, g: 0, x: p.x - 5.5, y: p.y + 0.9, z: p.z, vx: 18, vy: 0, vz: 0 }); }, 0.36: () => { key('KeyW'); g.move.dash = 1; } }],
-    ride: () => [4.2, 21, { 0.1: () => g.spells.left(), 1.7: () => g.spells.mount(), 1.75: () => key('KeyW'), 3: () => key('KeyW', 'KeyD') }],
-    slam: () => [1.6, 8, { 0.1: () => { g.spells.slots = ['zero']; g.spells.pick = 0; g.spells.right(); g.spells.rightUp(); } }],
+    ride: () => [4.2, 21, { 0.1: () => g.spells.left(), 1.6: () => g.spells.leftUp(), 1.8: () => g.spells.mount(), 1.75: () => key('KeyW'), 3: () => key('KeyW', 'KeyD') }],
+    slam: () => [1.6, 8, { 0.1: () => { g.spells.slots = ['avalanche']; g.spells.pick = 0; g.spells.right(); g.spells.rightUp(); } }],
     fall: () => [3.4, 17, { 0.2: () => { g.physics.send({ t: 'god', on: false }); g.physics.send({ t: 'hurt', d: 200, dx: 0, dz: 1, force: 9 }); } }],
   };
   return {
@@ -69,7 +71,7 @@ export function dev(g) {
     },
     // One spell from the player's own view: cast('moon', 5, 30, [x, z, yaw], pitch, hold)
     async cast(id, sec = 2.4, every = 12, where = [-2, 58, 0], pitch = -0.02, hold = 0.5, size = [800, 450]) {
-      const film = 'c_' + id; M[film] = () => [sec, every, { 0.1: () => { g.spells.slots = [id]; g.spells.pick = 0; for (const q in g.spells.cd) g.spells.cd[q] = 0; g.spells.right(); look(where[2], pitch); }, [0.1 + hold]: () => g.spells.rightUp() }];
+      const film = 'c_' + id; M[film] = () => [sec, every, { 0.1: () => { g.spells.slots = [id]; g.spells.pick = 0; for (const q in g.spells.cd) g.spells.cd[q] = 0; g.spells.right(); look(where[2], pitch); }, [0.1 + hold]: () => g.spells.rightUp(), [0.4 + hold]: () => g.spells.carry.toss(this.strength ?? 3) }];
       const keep = g.spells.slots; look(where[2], pitch); const r = await this.act(film, size, where); g.spells.slots = keep; return id + ' ' + r;
     },
     // o: { skip: seconds before the first picture, sec, every }
@@ -103,7 +105,7 @@ export function dev(g) {
       while (!g.running) await wait(60);
       g.input.free = true; await g.ui.start(mode); if (mode === 'boss') g.ui.open('play');
       const log = (this.log = []), say = (t) => log.push(`${g.story.time.toFixed(0)}s ${t}`), D = (a, x, z) => Math.hypot(a.x - x, a.z - z);
-      const s = g.spells, st = g.story, seen = new Set(); let hold = 0, next = 0, side = 1, turn = 0, stuck = 0, falls = 0, was = null, hp = 0, after = 0, rubble = null, jx = 0, jy = 0, low = 100, end = 0, jam = 0;
+      const s = g.spells, st = g.story, seen = new Set(); let hold = 0, next = 0, side = 1, turn = 0, stuck = 0, falls = 0, was = null, hp = 0, after = 0, rubble = null, far = 0, jx = 0, jy = 0, low = 100, end = 0, jam = 0;
       const aim = (x, y, z) => { const c = g.engine.cam.position, dx = x - c.x, dy = y - c.y, dz = z - c.z; look(Math.atan2(-dx, -dz), Math.max(-1.2, Math.min(1.1, Math.atan2(dy, Math.hypot(dx, dz))))); };
       const f = () => {
         const t = g.time, p = g.pl;
@@ -113,6 +115,7 @@ export function dev(g) {
         for (const h of g.hearths) if (h.counted && !seen.has(h)) { seen.add(h); rubble = h; after = t + 7; say(`${h.s.name} is cold, pieces broken ${g.stats.broken}`); }
         low = Math.min(low, p.hp);
         if (p.down || p.hp <= 0) { key(); s.drop(); hold = 0; return; }
+        if (s.carry.on && !s.carry.on.go && t > next - 0.1 && far) { const k = [20, 40, 65, 95].findIndex((q) => q * 0.85 > far); s.carry.toss(k < 0 ? 5 : Math.max(2, k + 1)); }
         if (t > turn) { turn = t + 2 + Math.random() * 2.5; side = -side; }
         const b = g.boss, foe = [...g.foes.by.values()].filter((q) => q.last !== 4 && q.last !== 5 && q.x !== undefined).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
         let go = [], tx, ty, tz, d, fast = false;
@@ -143,7 +146,7 @@ export function dev(g) {
           if (!hold && t > next) { s.left(); s.leftUp(); next = t + 0.3; }
           return;
         }
-        aim(tx, ty, tz); key(...go);
+        aim(tx, ty, tz); key(...go); far = d;
         if (g.speed < 1 && go.length) { stuck += g.dt; if (stuck > 0.8) { g.move.jump = 1; stuck = 0; } } else stuck = 0;
         if (after > t) return;
         if (!hold && t > next) {

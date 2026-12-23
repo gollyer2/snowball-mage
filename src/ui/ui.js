@@ -35,7 +35,7 @@ export class Ui {
     this.hud = el('div', 'hud off');
     const ticks = Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3 - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return `M${(50 + c * 11).toFixed(1)} ${(50 + s * 11).toFixed(1)}L${(50 + c * 21).toFixed(1)} ${(50 + s * 21).toFixed(1)}`; }).join('');
     this.hud.innerHTML = `
-      <svg class="aim" viewBox="0 0 100 100"><g class="tk" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/></svg>
+      <svg class="aim" viewBox="0 0 100 100"><g class="tk" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><g class="ga"><path class="ga0" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga0" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga0" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga0" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga0" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/><path class="ga1" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga1" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga1" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga1" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga1" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/></g></svg>
       <div class="marks"></div>
       <div class="top"><div class="fires">${FIRES.map((f) => `<i class="lit">${edged(f)}</i>`).join('')}</div><div class="goal edge"></div>
         <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar">${BAR}</div></div></div>
@@ -46,7 +46,7 @@ export class Ui {
         <div class="meter"><div class="pts edge"></div><svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="42"/><circle class="r1" cx="50" cy="50" r="42"/><circle class="r2" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="0 200"/></svg>${icon('flake')}</div></div>`;
     r.append(this.hud);
     const q = (s) => this.hud.querySelector(s);
-    this.e = { ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tk'), marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: q('.meter .pts') };
+    this.e = { ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tk'), gauge: q('.ga'), notch: [...this.hud.querySelectorAll('.ga1')], marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: q('.meter .pts') };
     this.e.hpBar.style.setProperty('--b', 'var(--red)'); this.e.bossBar.style.setProperty('--b', 'var(--ember)');
     this.pages = {};
     const pickHard = HARD.map((h, i) => `<button data-do="h-${i}">${h.name}</button>`).join('');
@@ -61,11 +61,12 @@ export class Ui {
     page('pause', 'shade', `<div class="col"><h2>Paused</h2><div class="menu"><button data-do="resume">Back to the snow</button><button data-do="tree">Snowflake</button><button data-do="help">How to play</button><button data-do="settings">Settings</button><button data-do="title">Leave to the title</button></div></div>`);
     page('help', 'shade', `<div class="col"><h2>How to play</h2><div class="list">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move. <kbd>Shift</kbd> dashes, hold it to run. <kbd>F</kbd> dashes too.</span>
-      <span>${mouse('left')}</span><span>Throw a snowball. Hold to gather a big one, let go to send it rolling.</span>
-      <span>${mouse('right')} or <kbd>Q</kbd></span><span>Cast the chosen spell. Hold to make it bigger, or to aim one from the sky.</span>
-      <span><kbd>1</kbd> to <kbd>9</kbd> or the wheel</span><span>Choose a spell.</span>
+      <span>${mouse('left')}</span><span>Throw a snowball. Hold to pack a big one. Let go, and it stays over your head.</span>
+      <span>${mouse('wheel')}</span><span>Wind up and hurl the big one. The more you turn, the further it flies. Turn back to put it away. A click throws it too.</span>
+      <span>${mouse('right')} or <kbd>Q</kbd></span><span>Pack the chosen spell the same way. Those from the sky fly up when you let go.</span>
+      <span><kbd>1</kbd> to <kbd>9</kbd> or the wheel</span><span>Choose a spell, while your hands are empty.</span>
       <span><kbd>Space</kbd></span><span>Jump, and jump again in the air.</span>
-      <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it.</span>
+      <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it. The one over your head is put down first.</span>
       <span><kbd>Tab</kbd></span><span>Open your snowflake and spend points on it.</span>
       <span><kbd>V</kbd></span><span>View from further back.</span>
       <span><kbd>R</kbd></span><span>Put the valley back, in Free Snow.</span>
@@ -293,12 +294,16 @@ export class Ui {
 
   put(e, v, k = 'v') { const w = `${v}`; if (e['_' + k] !== w) { e['_' + k] = w; e.style.setProperty('--' + k, w); return true; } return false; }
 
+  // How far the throw is wound up: n notches. d: 1 one more, −1 one less, 0 over.
+  gauge(n, d) { this.e.notch.forEach((q, i) => { q.classList.toggle('on', i < n); if (d > 0 && i === n - 1) { q.classList.remove('pop'); void q.getBoundingClientRect(); q.classList.add('pop'); } }); }
+
   update(dt) {
     const g = this.g, pl = g.pl, s = g.spells, E = this.e;
     if (this.said > 0) { this.said -= g.paused ? 0 : dt; if (this.said <= 0) E.say.classList.remove('on'); }
     if (this.view !== 'play') return;
     // crosshair: grows with the snowball
     const k = s.charge > 0 ? Math.min(1, s.charge / (s.forge.max || s.maxR())) : 0, dash = `${(k * 100).toFixed(1)} 200`; if (dash !== this.last.dash) { this.last.dash = dash; E.ring.setAttribute('stroke-dasharray', dash); E.ringb.setAttribute('stroke-dasharray', dash); E.ring.style.opacity = E.ringb.style.opacity = k > 0 ? 1 : 0; }
+    const own = s.carry.on ? (s.carry.on.go ? 2 : 1) : 0; if (own !== this.last.own) { this.last.own = own; E.gauge.setAttribute('class', own === 2 ? 'ga on out' : own ? 'ga on' : 'ga'); if (own === 1 && !s.carry.step) this.gauge(0, 0); }
     this.hitT = Math.max(0, (this.hitT || 0) - dt * 5); const tk = (1 + this.hitT * 0.55 + (1 - clamp01((g.time - s.lastThrow) / 0.18)) * 0.22).toFixed(3); if (tk !== this.last.tk) { this.last.tk = tk; E.ticks.style.transform = `scale(${tk})`; }
     // health, dashes
     const hp = clamp01(pl.hp / 100); this.hpS = this.hpS === undefined ? hp : hp < this.hpS ? Math.max(hp, this.hpS - dt * 0.45) : hp; bar(E.hpBar, hp, this.hpS); E.health.classList.toggle('low1', hp < 0.3 && hp > 0);
@@ -342,7 +347,7 @@ export class Ui {
     const g = this.g, s = g.spells, S = this.seen, E = this.e, pl = g.pl;
     if (this.hintHold > 0) { this.hintHold -= dt; if (this.hintHold > 0) return; this.hintNow = null; E.hint.classList.remove('on'); this.hintT = 0.4; }
     if (g.speed > 2) S.walk = (S.walk || 0) + dt;
-    if (g.stats.thrown > 1) S.thrown = true; if (s.release > 0) S.big = true; if (pl.ride) S.ride = true; if (g.stats.thrown && s.holding === 'right') S.cast = true;
+    if (g.stats.thrown > 1) S.thrown = true; if (s.carry.on || g.stats.hurled) S.big = true; S.hurl = Math.max(S.hurl || 0, g.stats.hurled || 0); if (pl.ride) S.ride = true; if (g.stats.thrown && s.holding === 'right') S.cast = true;
     if (s.slots.length > 1 && s.pick !== this.pick0) { if (this.pick0 !== undefined && this.view === 'play') S.wheel = (S.wheel || 0) + 1; this.pick0 = s.pick; }
     let near = false; for (const b of g.balls.map.values()) if (b.r > 0.6 && Math.hypot(b.x - pl.x, b.z - pl.z) < 9 + b.r) near = true;
     const lost = !g.input.locked && !g.input.free; this.lostT = lost ? (this.lostT || 0) + dt : 0;
@@ -350,18 +355,20 @@ export class Ui {
       [this.lostT > 0.7, () => 'Click to look around'],
       [!(S.walk > 1.1), () => `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, <kbd>Shift</kbd> to run`],
       [!S.thrown, () => `${mouse('left')} throws a snowball`],
-      [!S.big, () => `Hold ${mouse('left')} to gather a big one, then let go`],
+      [!S.big, () => `Hold ${mouse('left')} to pack a big one, then let go`],
+      [s.carry.on && !((S.hurl || 0) > 1), () => `Turn ${mouse('wheel')} up to throw it. The more you turn, the further it flies`],
       [g.story.points > 0 && !S.tab, () => '<kbd>Tab</kbd> opens your snowflake. You have a point to spend'],
       [s.slots.length > 0 && !S.cast, () => `${mouse('right')} casts ${NODES[s.spell]?.name || 'your spell'}`],
       [near && !S.ride && S.big, () => '<kbd>E</kbd> climbs onto the snowball'],
-      [s.slots.length > 1 && !S.wheel, () => 'Turn the mouse wheel to choose another spell'],
+      [s.carry.on && !s.carry.on.id && !S.ride && S.hurl > 1, () => '<kbd>E</kbd> puts it down and climbs on'],
+      [s.slots.length > 1 && !S.wheel && !s.carry.on, () => `Turn ${mouse('wheel')} to choose another spell`],
     ];
     const k = L.findIndex(([on]) => on), key = k < 0 || (S.off && k > 0) ? null : k;
     if (key !== this.hintNow) { this.hintT = (this.hintT || 0) - dt; if (this.hintT <= 0) { this.hintNow = key; if (key === null) E.hint.classList.remove('on'); else { E.hint.innerHTML = L[key][1](); E.hint.classList.add('on'); } this.hintT = 0.5; } else E.hint.classList.remove('on'); }
     if (this.sayLate) { this.sayLate = false; this.say('Two more arms open', 4.5, 'Gravity and time are yours to grow'); }
   }
 }
-const ALL = { walk: 9, thrown: true, big: true, tab: true, cast: true, ride: true, wheel: 9, off: true };
+const ALL = { walk: 9, thrown: true, big: true, tab: true, cast: true, hurl: 9, ride: true, wheel: 9, off: true };
 
 // A bar with hand-cut ends: dark bed, what was just lost, what is left.
 const SHAPE = 'M6 18L10 3 494 6 488 34 4 36z', BAR = `<svg viewBox="0 0 500 40" preserveAspectRatio="none"><path d="${SHAPE}" transform="translate(0 6)" fill="#0c1230" stroke="#0c1230" stroke-width="3" vector-effect="non-scaling-stroke" opacity=".34"/><path d="${SHAPE}" fill="#131a38" fill-opacity=".82" stroke="#0c1230" stroke-width="9" vector-effect="non-scaling-stroke" style="stroke-width:3px"/><path class="lost" d="${SHAPE}" fill="#fff" opacity=".85"/><path class="now" d="${SHAPE}" style="fill:var(--b)"/><path class="top1" d="M9 5L494 8 493 15 7 14z" fill="#fff" opacity=".3"/></svg>`;

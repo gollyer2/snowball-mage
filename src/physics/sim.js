@@ -898,9 +898,10 @@ export class Sim {
       const onIce = heightAt(this.H, b.x, b.z) < LAKE.level;
       if (touching && b.air > 0.35 && hit > (b.kind === KIND.ice ? 3.2 : 5)) {
         const k = hit;
-        this.ev.push({ e: 'thump', p: [b.x, ground, b.z], r: b.r, v: k, k: b.kind });
+        const hard = clamp01((k - 11) / 16); this.ev.push({ e: 'thump', p: [b.x, ground, b.z], r: b.r, v: k, k: b.kind, d: [b.vx0, b.vz0], n: b.hurled || 0 });
         if (b.heavy) this.blast(b.x, ground, b.z, b.r * 2.6, 0.9 + b.r * 0.7, { up: 1.3, boss: 0 });
-        if (b.r > 1.3 && k > 8 && !onIce && b.kind !== KIND.ice) this.crater(b.x, b.z, b.r * 1.1, b.r * 0.16);
+        else if (b.hurled && k > 13 && !BURSTS.has(b.kind)) this.blast(b.x, ground + 0.3, b.z, b.r * (1.5 + 1.2 * hard) + 0.6, (0.4 + b.r * 0.5) * (0.4 + hard) * b.dmg, { up: 1.2, boss: 0, freeze: b.kind === KIND.ice });
+        if (b.r > (b.hurled ? 0.9 : 1.3) && k > 8 && !onIce && b.kind !== KIND.ice) this.crater(b.x, b.z, b.r * (1.1 + 0.5 * hard), b.r * (0.16 + 0.1 * hard));
         // Ice does not roll out: it leaps on, twice, and a crown of crystals stands where it struck. The third time it shatters and its splinters fly on.
         if (b.kind === KIND.ice && b.r > 0.75 && !b.wave && this.pl.ride !== b && this.stopT <= 0) {
           const f = Math.hypot(v.x, v.z), dx = v.x / (f + 1e-3), dz = v.z / (f + 1e-3), at = [b.x, ground, b.z]; b.hops = (b.hops || 0) + 1;
@@ -964,7 +965,7 @@ export class Sim {
     let s0;
     for (const t of hits) {
       if (t >= T_BOSS && t < T_PLAYER) {
-        if ((b.bossT || 0) < this.time) { b.bossT = this.time + 0.5; this.ev.push({ e: 'bossHit', part: t - T_BOSS, p: [b.x + dx * b.r, b.y, b.z + dz * b.r], d: clamp(b.r * sp * 1.9 * b.dmg, 6, 130), k: b.kind, r: b.r }); b.touched = true; if (b.kind === 0) { this.burst(b, sp); return; } }
+        if ((b.bossT || 0) < this.time) { b.bossT = this.time + 0.5; this.ev.push({ e: 'bossHit', part: t - T_BOSS, p: [b.x + dx * b.r, b.y, b.z + dz * b.r], d: clamp(b.r * (sp < 22 ? sp : 22 + (sp - 22) * 0.42) * 1.9 * b.dmg, 6, 130), k: b.kind, r: b.r }); b.touched = true; if (b.kind === 0) { this.burst(b, sp); return; } }
         continue;
       }
       if (t >= T_FOE && t < T_GROUND) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead' && f.state !== 'climb') { if (this.pl.ride === b && f.state === 'leap') this.climb(f, b); else if (b.r > 0.7) this.stickFoe(f, b); else this.hurtFoe(f, 60 * b.r, dx, dz); } continue; }
@@ -1280,7 +1281,7 @@ export class Sim {
     let mx = p.down ? 0 : i.mx, mz = p.down ? 0 : i.mz;
     const l = Math.hypot(mx, mz);
     if (l > 1) { mx /= l; mz /= l; }
-    let top = (i.sprint ? 9.6 : 5.4) * p.up.speed * (i.slow ? 0.62 : 1);
+    let top = (i.sprint ? 9.6 : 5.4) * p.up.speed * (i.slow ? 0.62 : 1) * (1 - 0.2 * i.carry);
     if (p.ice) top *= 1.3;
     // The snow step: apart into powder, ahead as a streak of snow, whole again at the end.
     if (i.dash && p.dashes > 0 && p.dash <= 0 && !p.down) {
@@ -1316,7 +1317,7 @@ export class Sim {
     if (p.ground) { p.jumps = 0; p.air = 0; } else p.air += DT;
     let snap = p.ground;
     if (i.jump && !p.down) {
-      if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9; p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); }
+      if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9 * (1 - 0.07 * i.carry); p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); }
       else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z] }); if (l > 0.1) { const k = Math.max(top, 7, Math.hypot(p.vx, p.vz) * 0.92); p.vx = mx * k; p.vz = mz * k; } }
     }
     i.jump = 0;
@@ -1360,7 +1361,7 @@ export class Sim {
 
   // On an edge of ice: long glides, wide turns, faster downhill, and a hard stop when the mage throws the skates across.
   skate(p, i, mx, mz, l) {
-    const H = this.H, top = 13 * p.up.speed * (p.ice ? 1.25 : 1) * (i.carry ? 0.82 : 1);
+    const H = this.H, top = 13 * p.up.speed * (p.ice ? 1.25 : 1) * (1 - 0.2 * i.carry);
     if (p.y < floorAt(H, p.x, p.z) + 0.4) { const e = 0.7; p.vx -= ((heightAt(H, p.x + e, p.z) - heightAt(H, p.x - e, p.z)) / (2 * e)) * 9 * DT; p.vz -= ((heightAt(H, p.x, p.z + e) - heightAt(H, p.x, p.z - e)) / (2 * e)) * 9 * DT; }
     let s = Math.hypot(p.vx, p.vz), x = s > 0.01 ? p.vx / s : mx, z = s > 0.01 ? p.vz / s : mz;
     if (l > 0.1) {
