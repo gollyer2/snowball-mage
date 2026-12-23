@@ -7,23 +7,23 @@ import { P, S } from '../render/particles.js';
 import { heightAt } from '../world/height.js';
 
 export const MOST = 20;
-const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', 'Die', 'Dizzy', 'Idle', 'Run'];
+const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', '', 'Dizzy', 'Idle', 'Run'];
 
 export class Foes {
   constructor(game, gltf) {
     this.g = game; this.by = new Map(); this.count = 0;
     this.pool = Array.from({ length: MOST }, () => {
-      const a = new Actor(game.engine, gltf, { clone: true, fire: 1.1, snow: 0.55 });
+      const a = new Actor(game.engine, gltf, { clone: true, fire: 1.1, snow: 0.55, frost: 0.56 });
       a.root.rotation.order = 'YXZ';
       const play = {};
-      for (const n of ['Idle', 'Run', 'Leap', 'Dizzy', 'Frozen', 'Die']) { const x = a.action(n, n === 'Idle' || n === 'Run' || n === 'Dizzy'); if (x) { x.play(); x.setEffectiveWeight(0); play[n] = { a: x, w: 0 }; } }
+      for (const n of ['Idle', 'Run', 'Leap', 'Dizzy', 'Frozen']) { const x = a.action(n, n === 'Idle' || n === 'Run' || n === 'Dizzy'); if (x) { x.play(); x.setEffectiveWeight(0); play[n] = { a: x, w: 0 }; } }
       a.show(false);
-      return { a, play, id: 0, yaw: 0, now: '', cold: 0, hot: 0, hop: 0, born: 0, k: 0 };
+      return { a, play, ice: game.icicles.hang('cinderling', a, { T: 0.5, thick: 1.5, long: 1.2 }), id: 0, yaw: 0, now: '', cold: 0, hot: 0, hop: 0, born: 0, k: 0 };
     });
   }
 
   state(m) { this.prev = this.cur || m.foes; this.cur = m.foes; }
-  clear() { for (const f of this.pool) { f.a.show(false); f.sh = undefined; f.idle = false; f.late = 0; f.id = 0; } this.by.clear(); this.prev = this.cur = null; this.count = 0; }
+  clear() { for (const f of this.pool) { f.a.show(false); this.g.icicles.bare(f.ice); f.sh = undefined; f.idle = false; f.late = 0; f.id = 0; } this.by.clear(); this.prev = this.cur = null; this.count = 0; }
 
   update(dt, lamps) {
     const g = this.g, A = this.cur, B = this.prev;
@@ -34,45 +34,46 @@ export class Foes {
     for (let i = 0; i < A.length; i += N) {
       const id = A[i]; seen.add(id);
       let f = this.by.get(id);
+      if (A[i + 5] === 4) { if (f) f.a.show(false); continue; } // it lies there in pieces
       if (!f) {
         f = this.pool.find((q) => !q.id);
         if (!f) continue;
-        this.by.set(id, f); f.id = id; f.now = ''; f.cold = 0; f.hot = 0; f.born = 0; f.yaw = A[i + 4]; f.a.u.uLook.value.set(0, 0, 0, 1); f.a.root.scale.setScalar(1);
+        this.by.set(id, f); f.id = id; f.now = ''; f.cold = 0; f.hot = 0; f.born = 0; f.yaw = A[i + 4]; f.last = -1; g.icicles.bare(f.ice); f.a.u.uLook.value.set(0, 0, 0, 1); f.a.root.scale.setScalar(1);
         for (const n in f.play) { f.play[n].w = 0; f.play[n].a.time = Math.random() * 0.4; f.play[n].a.setEffectiveWeight(0); }
       }
       let j = -1; for (let q = 0; q < B.length; q += N) if (B[q] === id) { j = q; break; }
       const far = j < 0 || Math.hypot(A[i + 1] - B[j + 1], A[i + 3] - B[j + 3]) > 3, k = far ? 1 : t, o = far ? A : B, s0 = far ? i : j;
-      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, dead = st === 4, aim = st === 6, climbs = st === 7;
-      if (!dead) this.count++;
-      f.x = x; f.y = y; f.z = z; f.born += dt; f.dead = dead;
+      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, aim = st === 6, climbs = st === 7;
+      this.count++;
+      f.x = x; f.y = y; f.z = z; f.born += dt;
       f.yaw += angleDelta(f.yaw, A[i + 4]) * (1 - Math.exp(-12 * dt));
       // Which movement plays.
       let want = CLIP[st]; if (st === 0 && sp < 0.6) want = 'Idle';
-      if (want !== f.now) { const n = f.play[want]; if (n && want !== 'Run' && want !== 'Idle') n.a.time = 0; f.now = want; }
+      if (want !== f.now) { const n = f.play[want]; if (n && want !== 'Run' && want !== 'Idle') n.a.reset(); f.now = want; } // reset, for a movement that has run to its end stands still until it is told to begin anew
       let sum = 0; for (const n in f.play) { const p = f.play[n]; p.w = damp(p.w, n === f.now ? 1 : 0, 18, dt); sum += p.w; }
       for (const n in f.play) { const p = f.play[n]; p.a.setEffectiveWeight(sum > 0 ? p.w / sum : 0); }
-      f.play.Run?.a.setEffectiveTimeScale(clamp(sp / 4.4, 0.5, 2) * wait); for (const n of ['Idle', 'Dizzy', 'Leap', 'Die']) f.play[n]?.a.setEffectiveTimeScale(wait);
+      f.play.Run?.a.setEffectiveTimeScale(clamp(sp / 4.4, 0.5, 2) * wait); for (const n of ['Idle', 'Dizzy', 'Leap', 'Frozen']) f.play[n]?.a.setEffectiveTimeScale(wait);
       // Behind the camera and not close enough to throw a shadow into the picture: the bones wait.
       if (f.idle) f.late = (f.late || 0) + dt; else { f.a.mixer.update(dt + (f.late || 0)); f.late = 0; }
-      // Leans into turns, tumbles when thrown about, sinks away once dead.
+      // Leans into turns, tumbles when thrown about.
       const R = f.a.root, gy = heightAt(H, x, z);
-      R.position.set(x, stuck ? y - 0.4 : dead ? y - smooth(0.62, 0.9, age) * 0.7 : Math.max(y, gy - 0.05), z);
+      R.position.set(x, stuck ? y - 0.4 : Math.max(y, gy - 0.05), z);
       R.rotation.set(st === 1 ? -0.25 + age * 0.9 : aim ? -0.32 * smooth(0, 0.6, age) : climbs ? -0.3 : 0, f.yaw, st === 3 ? Math.sin(age * 14) * 0.22 : stuck ? Math.sin(age * 9) * 0.5 : 0);
-      const pop = f.born < 0.3 ? 0.4 + 0.6 * smooth(0, 0.3, f.born) : 1; R.scale.setScalar(dead ? pop * (1 - smooth(0.7, 0.9, age) * 0.6) : pop);
-      const L = f.a.u.uLook.value; f.cold = damp(f.cold, st === 2 ? 1 : 0, st === 2 ? 14 : 4, dt); L.x = f.cold;
+      const pop = f.born < 0.3 ? 0.4 + 0.6 * smooth(0, 0.3, f.born) : 1; R.scale.setScalar(pop);
+      const L = f.a.u.uLook.value; f.cold = damp(f.cold, st === 2 ? 1 : 0, st === 2 ? 8 : 4, dt); L.x = f.cold; if (f.last === 2 && st !== 2) g.icicles.drop(f.ice, { p: [x, y + 0.45, z], out: 0.9, floor: y - 0.03 }); // whatever hung there comes off as it shakes itself free
       if (st === 3 && f.last !== 3) f.hot = 1;
       // Takes a breath and glows before it spits.
-      f.last = st; f.hot = aim ? clamp01(age * 1.5) : damp(f.hot, 0, 7, dt); L.z = f.hot; L.y = dead ? -clamp01(age * 1.6) : 0;
+      f.last = st; f.hot = aim ? clamp01(age * 1.5) : damp(f.hot, 0, 7, dt); L.z = f.hot;
       // Not drawn when nowhere near the picture.
       let out = false; for (let q = 0; q < 5; q++) if (pl[q * 4] * x + pl[q * 4 + 1] * (y + 0.5) + pl[q * 4 + 2] * z + pl[q * 4 + 3] < -1.4) out = true;
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
       f.idle = (out && d > 24) || d > 150; f.a.show(true); f.a.root.visible = !out && d < 150;
       const sh = !f.idle && d < 70; if (sh !== f.sh) { f.sh = sh; for (const c of f.a.shadows) c.visible = sh; }
-      if (!f.idle) f.a.settle();
-      if (!dead && !stuck && st !== 2 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
+      if (!f.idle) { f.a.settle(); if (st === 2 && d < 60) g.icicles.show(f.ice, f.cold, dt * wait); }
+      if (!stuck && st !== 2 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
       // Sparks from the pipe, melted dabs where it has run.
       f.hop -= dt * wait;
-      if (f.hop <= 0 && !dead && d < 70) {
+      if (f.hop <= 0 && d < 70) {
         f.hop = 0.09 + Math.random() * 0.1;
         if (st !== 2) { g.parts.dot(S.spark, x, y + 0.95, z, (Math.random() - 0.5) * 1.2, 1.6 + Math.random(), (Math.random() - 0.5) * 1.2, 0.7, 0.028, 0.01, [9, 3.4, 0.8], { pull: -0.4, drag: 1.2, swirl: 1.5 }); if (Math.random() < 0.35) g.parts.puff(P.dark, x, y + 1, z, 0, 0.9, 0, 0.9, 0.07, 0.34, { a: 0.35, c: [0.2, 0.19, 0.22], pull: -0.5, drag: 1.2 }); }
         if (st === 0 && y - gy < 0.2) g.snow.print(x + (Math.random() - 0.5) * 0.4, z + (Math.random() - 0.5) * 0.4, 0.13, 0.08, 0.025, f.yaw);

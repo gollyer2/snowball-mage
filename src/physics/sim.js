@@ -1557,10 +1557,10 @@ export class Sim {
   hurtFoe(f, d, dx, dz, cold) {
     if (f.state === 'dead') return;
     if (f.state === 'climb') this.letLoose(f);
-    if (f.state === 'stuck') { if (d > 8) this.killFoe(f); return; } // rolled up in a ball: no body of its own to push about
-    if (f.state === 'frozen' && d > 8) { this.ev.push({ e: 'shatter', p: [f.x, f.y + 0.4, f.z], q: ID4, h: [0.4, 0.4, 0.4], m: MAT.iron, v: 5, i: -1 }); this.killFoe(f, true); return; }
+    if (f.state === 'stuck') { if (d > 8) this.killFoe(f, dx, dz, d); return; } // rolled up in a ball: no body of its own to push about
+    if (f.state === 'frozen' && d > 8) { this.killFoe(f, dx, dz, d); return; }
     f.hp -= d;
-    if (f.hp <= 0) { this.killFoe(f); return; }
+    if (f.hp <= 0) { this.killFoe(f, dx, dz, d); return; }
     if (cold) { this.freezeFoe(f, 3); return; }
     f.state = 'dizzy'; f.t = 0;
     if (f.body) f.body.setLinvel({ x: dx * 7, y: 4.4, z: dz * 7 }, true);
@@ -1622,11 +1622,13 @@ export class Sim {
     this.ev.push({ e: 'foeStuck', p: [f.x, f.y, f.z] });
   }
 
-  killFoe(f, quiet) {
+  // It breaks, and the page shows the pieces. dx, dz: which way the blow went, d: how hard it was
+  killFoe(f, dx = 0, dz = 0, d = 0) {
     if (f.state === 'dead') return;
-    f.state = 'dead'; f.t = quiet ? 0.95 : 0;
+    const v = f.body ? f.body.linvel() : f.on ? { x: f.on.vx, y: f.on.vy || 0, z: f.on.vz } : { x: 0, y: 0, z: 0 }, cold = f.state === 'frozen';
+    f.state = 'dead'; f.t = 0.95;
     this.dropFoe(f);
-    this.ev.push({ e: 'foeDead', p: [f.x, f.y + 0.4, f.z] });
+    this.ev.push({ e: 'foeDead', i: f.id, p: [f.x, f.y + 0.4, f.z], yaw: f.yaw, cold, d: [dx, dz, d], v: [v.x, v.y, v.z] });
   }
 
   dropFoe(f) { if (f.body) { this.tags.delete(f.col.handle); this.world.removeRigidBody(f.body); f.body = null; } }

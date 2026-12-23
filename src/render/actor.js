@@ -2,7 +2,7 @@
 // The mage, the cinderlings and the boss are all drawn by this.
 import * as THREE from 'three';
 import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { HEAD, LIGHT, mat, SNOW } from './glsl.js';
+import { HEAD, ICE, LIGHT, mat, SNOW, TILES } from './glsl.js';
 
 // What sets one figure apart from the next: how frosted, how hot, a flash when hit, how solid; and how much of it has
 // turned to powder, with the way that is blown.
@@ -11,9 +11,15 @@ export const look = () => ({ uLook: { value: new THREE.Vector4(0, 0, 0, 1) }, uT
 const VS = /* glsl */ `${HEAD}
   #include <skinning_pars_vertex>
   uniform vec4 uGone; varying vec3 vP, vN, vR; varying vec2 vU;
+  #ifdef FROST
+  varying vec3 vO;
+  #endif
   void main(){
     #include <skinbase_vertex>
     vec3 objectNormal=normal; vec3 transformed=position; vR=position; vU=uv;
+    #ifdef FROST
+    vO=normal;
+    #endif
     #include <skinnormal_vertex>
     #include <skinning_vertex>
     vec4 w=modelMatrix*vec4(transformed,1.); vN=normalize(mat3(modelMatrix)*objectNormal);
@@ -25,40 +31,91 @@ const VS = /* glsl */ `${HEAD}
 const GONE = /* glsl */ `uniform vec4 uGone;
   float gone(vec3 r){ if(uGone.x<=.001) return 0.; float q=nz(r.xy*7.+r.z*5.)*.34+nz(r.zy*19.+r.x*11.)*.20+nz(r.xz*43.+r.y*29.)*.08+.5; float e=uGone.x*1.2-.08-q; if(e>0.) discard; return smoothstep(-.24,0.,e); }`;
 
+// Frozen over: clear ice on everything, and on the ice ferns of rime that grow in the order tools/frost.py found (red of
+// the picture), out of the seams and from above first. They lie on by the shape at rest, so they move with the iron.
+const FROST = /* glsl */ `${ICE}
+  uniform highp sampler2DArray uTileN, uTileC; uniform float uSize; varying vec3 vO;
+  float ferns=0., film=0., crack=0., milk=0.; vec3 relief=vec3(0.);
+  void side(vec2 q, vec2 gx, vec2 gy, float w, float go, vec3 U, vec3 W){
+    vec4 n=textureGrad(uTileN,vec3(q,${TILES.indexOf('frost')}.),gx,gy); vec3 c=textureGrad(uTileC,vec3(q,${TILES.indexOf('frost')}.),gx,gy).rgb; vec2 t=n.rg*2.-1.;
+    float on=w*smoothstep(0.,.09,go-c.r*.92); ferns+=on*n.b; milk+=on*c.g; relief+=on*(U*t.x+W*t.y); crack+=w*c.b; }
+  void freeze(float k, float ao, float up){
+    vec3 o=abs(vO); o*=o; o*=o; o/=o.x+o.y+o.z; vec3 q=vR/uSize, gx=dFdx(q), gy=dFdy(q); float go=k*1.10+(1.-ao)*.10*k+up*.06*k;
+    if(o.x>.04) side(q.zy,gx.zy,gy.zy,o.x,go,vec3(0.,0.,1.),vec3(0.,1.,0.));
+    if(o.y>.04) side(q.xz+.37,gx.xz,gy.xz,o.y,go,vec3(1.,0.,0.),vec3(0.,0.,1.));
+    if(o.z>.04) side(q.xy+.71,gx.xy,gy.xy,o.z,go,vec3(1.,0.,0.),vec3(0.,1.,0.));
+    film=smoothstep(0.,.45,k+(ferns-.4)*.3*k); }
+`;
+
 const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
-  uniform sampler2D uMap, uNor, uOrm, uEmi; uniform vec4 uLook; uniform vec3 uTint, uBase, uEmC; uniform vec2 uRM; uniform float uSeed, uCoat; uniform vec2 uWarm; uniform vec3 uKind;
   varying vec3 vP, vN, vR; varying vec2 vU;
+  #ifdef FROST
+  ${FROST}
+  #endif
+  // A piece of a broken one: inside (1) or right in the break (.6) · how hot still · how cold · how close to a break
+  #ifdef WRECK
+  varying vec4 vW;
+  #define LOOK vec4(vW.z,0.,0.,1.)
+  #else
+  #define LOOK uLook
+  #endif
+  uniform sampler2D uMap, uNor, uOrm, uEmi; uniform vec4 uLook; uniform vec3 uTint, uBase, uEmC; uniform vec2 uRM; uniform float uSeed, uCoat; uniform vec2 uWarm; uniform vec3 uKind;
   vec3 bent(vec3 N, vec3 P, vec2 uv, vec3 n){
     vec3 p1=dFdx(P), p2=dFdy(P); vec2 u1=dFdx(uv), u2=dFdy(uv); vec3 a=cross(p2,N), b=cross(N,p1); vec3 T=a*u1.x+b*u2.x, B=a*u1.y+b*u2.y;
     float m=max(dot(T,T),dot(B,B)); if(m<1e-20) return N; float k=inversesqrt(m); return normalize(T*k*n.x+B*k*n.y+N*n.z); }
   void main(){
-    if(uLook.w<.999){ float d=h21(floor(gl_FragCoord.xy)); if(d>uLook.w) discard; }
+    if(LOOK.w<.999){ float d=h21(floor(gl_FragCoord.xy)); if(d>LOOK.w) discard; }
     float ed=gone(vR); vec3 V=normalize(uCam-vP), N0=normalize(vN); if(!gl_FrontFacing) N0=-N0;
     vec3 al=texture2D(uMap,vU).rgb*uBase*uTint, orm=texture2D(uOrm,vU).rgb*vec3(1.,uRM), N=N0;
+    #ifdef WRECK
+    if(vW.x>.1){ float q=nz(vR.xy*37.+vR.z*29.)*.5+.5; al=mix(vec3(.016,.015,.017),vec3(.085,.075,.070),q*(vW.x<.8?1.:.45)); orm=vec3(1.,.74,.50); } orm.y=max(orm.y,.46);
+    #endif
     #ifdef BUMP
-    vec3 n=texture2D(uNor,vU).xyz*2.-1.; n.xy*=uKind.x; n.y=-n.y; N=bent(N0,vP,vU,n); // texture rows run downwards, green points up
+    vec3 n=texture2D(uNor,vU).xyz*2.-1.; n.xy*=uKind.x; n.y=-n.y;
+    #ifdef WRECK
+    n.xy*=1.-min(1.,vW.x*2.);
+    #endif
+    N=bent(N0,vP,vU,n); // texture rows run downwards, green points up
 
     #endif
-    float rough=clamp(orm.g,.06,1.), metal=orm.b, ao=orm.r;
+    float rough=clamp(orm.g,.06,1.), metal=orm.b, ao=orm.r, rime=0.; vec3 inner=vec3(0.), Ni=N0;
+    #ifdef FROST
+    if(LOOK.x>.001){ freeze(LOOK.x,ao,N0.y); float top=smoothstep(.10,.80,N0.y); rime=clamp(smoothstep(.34,1.,ferns)*.82+top*LOOK.x*(.25+.6*ferns),0.,.94);
+      vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dot(relief,dFdx(vR))*r1+dot(relief,dFdy(vR))*r2); vec3 Nr=normalize(abs(de)*N0+g*.85+1e-12*N0);
+      vec4 wa=nz4(vR.xy*(9./uSize)+vR.z*(7./uSize)); Ni=normalize(N0+wa.xyz*.16+(Nr-N0)*.35);
+      al=mix(al*mix(vec3(1.),vec3(.55,.70,.80),film),vec3(.34,.42,.58),film*(.34+.34*milk)); al=mix(al,vec3(.66,.74,.90),rime); rough=mix(mix(rough,.52,film),.94,rime); metal*=1.-max(film*.6,rime); ao=mix(ao,1.,rime*.35); N=normalize(mix(mix(N,N0,film*.5),Nr,max(rime,film*.3))); inner=vec3(.30,.55,.95)*rime; }
+    #endif
     float sh=sunAt(vP,N0);
     // Cloth and wool let some of the sun through and carry a soft bright edge.
     float soft=(1.-metal)*smoothstep(.45,.8,rough);
-    vec3 c=lit(al,N,V,vP,rough,metal,ao,sh,.22*soft,al*vec3(1.1,.75,.6)*soft);
+    vec3 c=lit(al,N,V,vP,rough,metal,ao,sh,mix(.22*soft,.38,rime),mix(al*vec3(1.1,.75,.6)*soft,inner,rime));
     float nv=sat(dot(N,V)); c+=al*skyLight(N)*pow(1.-nv,3.)*soft*.55*ao;
     #ifdef EMIT
-    vec3 em=texture2D(uEmi,vU).rgb*uEmC; float fl=.82+.18*sin(uTime*11.+uSeed*9.+vR.y*2.)*sin(uTime*7.3+vR.x*3.); c+=em*uKind.y*fl*(1.+uLook.y*2.5);
+    vec3 em=texture2D(uEmi,vU).rgb*uEmC; float fl=.82+.18*sin(uTime*11.+uSeed*9.+vR.y*2.)*sin(uTime*7.3+vR.x*3.); 
+    #ifdef FROST
+    em*=1.-film*.88;
     #endif
-    if(uLook.x>.001){ float q=nz(vP.xz*5.+vP.y*3.)*.5+.5, f=smoothstep(1.-uLook.x*1.25,1.12-uLook.x*1.25,q*.6+N.y*.2+.2);
-      vec3 ice=lit(vec3(.36,.68,.85),normalize(mix(N0,N,.5)),V,vP,.16,0.,ao,sh,.5,vec3(.3,.7,.9))+skyLight(reflect(-V,N0))*.35+vec3(.05,.25,.4)*.5; c=mix(c,ice,f*.92); }
+    #ifdef WRECK
+    // Where it broke the iron still glows, white at first, and goes out from the thin edges inwards.
+    if(vW.y>.004){ float q=nz(vR.xy*21.+vR.z*17.)*.5+.5, sc=nz(vR.xz*47.-vR.y*39.)*.5+.5, h=sat(vW.y*(1.02+.42*vW.w)-.16-.30*q*(1.3-vW.w)-.34*smoothstep(.42,.70,sc)*(1.-.7*vW.w)); em*=(1.-min(1.,vW.x*2.))*vW.y; c+=vec3(1.,.09+.50*h*h,.010+.22*h*h*h)*h*h*(.9+3.6*h*h); } else em=vec3(0.);
+    #endif
+    c+=em*uKind.y*fl*(1.+LOOK.y*2.5);
+    #endif
+    #ifdef FROST
+    // The ice on top of it: what lies below is dyed by it, the sky stands in it, a low sun shines through, thin white cracks.
+    if(film>.001){ float ni=sat(dot(Ni,V)), F=.05+.95*pow(1.-ni,5.), thru=pow(sat(dot(-V,uSun)*.5+.5),5.); vec3 R=reflect(-V,Ni), sky=skyLight(vec3(0.,1.,0.)), day=sky*.45+uSunCol*(.10+.60*sh*sat(dot(N0,uSun)*.7+.4)+.35*thru*sh);
+      float lum=dot(day,vec3(.3,.45,.25)); vec3 ic=c*vec3(.74,.88,1.)+vec3(.030,.135,.27)*lum*mix(1.,.65,ao)+vec3(.62,.80,.95)*lum*(crack*.5+pow(1.-ni,3.)*(.18+.5*thru)); ic=mix(ic,around(R),F*ao)+uSunCol*sh*(pow(sat(dot(R,uSun)),420.)*9.+pow(sat(dot(R,uSun)),34.)*.13);
+      c=mix(c,ic,film*(1.-rime)); if(rime>0.) c+=uSunCol*glint(vP,V,length(vP-uCam))*rime*sh*1.6; }
+    #endif
     // Warmth out of the chest, wave after wave, along the seams first.
     if(uWarm.x>0.){ vec3 q=vR-vec3(0.,1.10,.12); float d=length(q*vec3(1.,.82,1.)), w=exp(-pow((d-uWarm.y)/.12,2.)), e=exp(-d*d*16.), s=1.-smoothstep(.35,.9,ao); c+=vec3(1.,.34,.06)*uWarm.x*(w*(.55+2.4*s)+e*1.1*exp(-uWarm.y*2.2)); }
     // Snow that has settled on the upper sides.
-    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12); if(uKind.z<.999) t*=smoothstep(1.02-uKind.z,1.30-uKind.z,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
+    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12), kz=uKind.z+LOOK.x*.30; if(kz<.999) t*=smoothstep(1.02-kz,1.30-kz,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
     // A coat of snow: thick on hat, shoulders and hem, in patches with a rounded edge everywhere else, and none in the face.
     if(uCoat>0.){ float m=N0.y*.40+nz(vR.xy*4.3+vR.z*3.1)*.30+nz(vR.zy*11.-vR.x*9.)*.14+nz(vR.xz*31.+vR.y*23.)*.05+.20*smoothstep(1.02,1.30,vR.y)+.17*smoothstep(.55,.12,vR.y), th=mix(1.05,.235,uCoat);
       m-=2.*smoothstep(.04,.12,vR.z)*smoothstep(1.27,1.33,vR.y)*smoothstep(1.66,1.60,vR.y)+.22*smoothstep(1.28,1.34,vR.y)*smoothstep(1.64,1.58,vR.y); float t=smoothstep(th,th+.045,m), h=smoothstep(th,th+.30,m)*.030+nz(vR.xy*37.+vR.z*29.)*.0022+nz(vR.zy*83.-vR.x*61.)*.0009;
       if(t>.004){ vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dFdx(h)*r1+dFdy(h)*r2), Nc=normalize(abs(de)*N0-g*.8); if(dot(Nc,V)<0.02) Nc=normalize(Nc+V*.3); c=mix(c*mix(1.,.72,smoothstep(th-.10,th,m)),snowLit(vec3(.80,.86,.95),Nc,V,vP,mix(.66,1.,smoothstep(th,th+.22,m)),sh,.7),t); } }
-    c+=vec3(1.4,1.15,.9)*uLook.z*(.4+1.4*pow(1.-nv,2.));
+    c+=vec3(1.4,1.15,.9)*LOOK.z*(.4+1.4*pow(1.-nv,2.));
     if(ed>0.) c=mix(c,snowLit(vec3(.88,.93,1.),N0,V,vP,1.,max(sh,.4),.8)+vec3(.35,.62,.95)*pow(ed,3.)*1.3,sat(ed*1.5));
     gl_FragColor=vec4(fogged(c,vP),1.); }`;
 
@@ -69,7 +126,7 @@ const FIRE = /* glsl */ `${HEAD}${LIGHT}
   uniform vec4 uLook; uniform float uSeed; uniform vec3 uKind; varying vec3 vP, vN, vR; varying vec2 vU;
   void main(){ vec2 u=vU; float t=uTime*1.7+uSeed*7.; float a=nz(u*vec2(7.,5.)-vec2(0.,t*2.))*.5+.5, b=nz(u*vec2(17.,11.)-vec2(sin(t)*.4,t*4.))*.5+.5;
     float f=a*.62+b*.38; float h=clamp(f*1.5+.35-u.y*.35,0.,1.); vec3 c=mix(vec3(1.,.10,.0),mix(vec3(1.,.42,.06),vec3(1.,.90,.52),smoothstep(.62,1.,h)),smoothstep(.15,.62,h))*(1.2+h*h*7.)*uKind.y;
-    c=mix(c,vec3(.03,.16,.24),uLook.x*.96); c*=max(0.,1.-uLook.y*-1.); c+=uLook.z*2.;
+    c=mix(c,vec3(.012,.055,.10)*(.4+2.2*f*f),min(1.,uLook.x*1.15)); c*=max(0.,1.-uLook.y*-1.); c+=uLook.z*2.;
     gl_FragColor=vec4(fogged(c,vP),1.); }`;
 
 // The crystal of the staff: cut ice with light in it.
@@ -83,7 +140,8 @@ const CRYSTAL = /* glsl */ `${HEAD}${LIGHT}${GONE}
 const flat = (r, g, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
 let WHITE, FLAT, ORM;
 
-// o: { snow: how much settles on top, bump: strength of the relief, emit: strength of the glow, crystal: colour }
+// o: { snow: how much settles on top, bump: strength of the relief, emit: strength of the glow, crystal: colour,
+//      frost: it can freeze over, and one picture of ferns is this many metres wide }
 export class Actor {
   constructor(engine, gltf, o = {}) {
     WHITE = WHITE || flat(255, 255, 255, true); FLAT = FLAT || flat(128, 128, 255); ORM = ORM || flat(255, 255, 255);
@@ -114,6 +172,7 @@ export class Actor {
       Object.assign(own, { uBase: { value: new THREE.Vector3(s.color.r, s.color.g, s.color.b) }, uRM: { value: new THREE.Vector2(s.roughness, s.metalness) }, uEmC: { value: new THREE.Vector3(s.emissive.r, s.emissive.g, s.emissive.b).multiplyScalar(s.emissiveIntensity ?? 1) } });
       if (s.normalMap) defines.BUMP = 1;
       if (own.uEmC.value.lengthSq() > 0) defines.EMIT = 1;
+      if (this.o.frost) { defines.FROST = 1; own.uSize = { value: this.o.frost }; }
     }
     m.material = mat({ vs: VS, fs, uniforms: own, defines, side: s?.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide });
     this.meshes.push(m); this.parts.set(m.name, m);

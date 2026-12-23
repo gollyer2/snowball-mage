@@ -23,7 +23,7 @@ const LOOP = { Idle: 1, Walk: 1, KneelLoop: 1 };
 export class Boss {
   constructor(game, gltf) {
     this.g = game;
-    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5 });
+    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5, frost: 3.4 });
     this.root = this.a.root; this.a.show(false);
     this.play = {};
     for (const [n] of this.a.clips) { const x = this.a.action(n, !!LOOP[n]); x.play(); x.setEffectiveWeight(0); this.play[n] = { a: x, w: 0, len: this.a.clips.get(n).duration }; }
@@ -31,6 +31,8 @@ export class Boss {
     for (const n of names(this.root)) if (/^Plate\d+$/.test(n.name)) this.plates.push({ n, home: n.parent, p0: n.position.clone(), q0: n.quaternion.clone(), hp: PLATE, on: true });
     this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.waiting = []; this.fallen = new Map();
     this.on = false; this.size = 1;
+    this.ice = game.icicles.hang('boss', this.a, { T: 1.8, thick: 1.25 }); this.beard = game.icicles.hang('dead', this.a, { T: 3.2, thick: 1.3, long: 1.1 }); // those he carries about, and those that grow on him once he lies still
+    this.off = (part) => { const q = this.plates.find((x) => x.n.name === part); return q && !q.on; };
   }
 
   // The bone behind part k, the middle of that part in the world, and how far out its iron is.
@@ -47,7 +49,7 @@ export class Boss {
     for (const p of this.plates) { p.home.add(p.n); p.n.position.copy(p.p0); p.n.quaternion.copy(p.q0); p.n.scale.setScalar(1); p.n.visible = true; p.on = true; p.hp = PLATE; }
     this.fallen.clear(); this.waiting.length = 0;
     for (const n in this.play) { this.play[n].w = 0; this.play[n].a.setEffectiveWeight(0); this.play[n].a.time = 0; }
-    this.a.u.uLook.value.set(0, 0, 0, 1); this.root.visible = true;
+    this.a.u.uLook.value.set(0, 0, 0, 1); this.root.visible = true; this.g.icicles.bare(this.ice); this.g.icicles.bare(this.beard);
     this.do('Climb', { then: 'roar' });
     this.play.Climb.w = 1;
     this.a.show(true);
@@ -118,7 +120,7 @@ export class Boss {
 
   // A blow of iron on the ground.
   pound(p, r, k) {
-    const g = this.g; this.missed(p[0], p[2], r + 1.5);
+    const g = this.g; this.missed(p[0], p[2], r + 1.5); g.icicles.drop(this.ice, { share: 0.3 * k, wait: 0.2 });
     g.physics.send({ t: 'blast', x: p[0], y: p[1] + 0.8, z: p[2], r: r + 1.5, power: 9 * k, kind: 0, boss: 0 });
     this.dust(p, r * 0.9); g.parts.ring_(p[0], p[1], p[2], r * 1.3, { n: 30, speed: 1.3 });
     g.parts.chips(p[0], p[1] + 0.3, p[2], 24, [0.2, 0.14, 0.09], { up: 1.6, speed: 1.6, size: 1.3 });
@@ -140,7 +142,8 @@ export class Boss {
     let d = e.d * 0.62;
     if (e.k === K.ice || e.k === K.glacier) { this.cold = Math.min(1, this.cold + e.d * 0.012); d *= 1.05; }
     const crack = (e.k === K.fire || e.k === K.shock || e.k === K.comet) && this.cold > 0.45;
-    if (crack) { d *= 2.1; this.cold *= 0.35; g.react.steam({ p: e.p, r: 3 }); g.sound.play('ice_break', { p: e.p, v: 1, rate: 0.6, ref: 60 }); }
+    if (crack) { d *= 2.1; this.cold *= 0.35; g.react.steam({ p: e.p, r: 3 }); g.sound.play('ice_break', { p: e.p, v: 1, rate: 0.6, ref: 60 }); g.icicles.drop(this.ice, { p: e.p, out: 5, wait: 0.35 }); }
+    else if (e.d > 8) g.icicles.drop(this.ice, { p: e.p, r: 2.2 + e.d * 0.04, share: 0.85, out: 2.6 });
     if (e.k === K.fire || e.k === K.ember) d *= crack ? 1 : 0.7;
     if (e.k === K.moon) d = clamp(d, 200, 320);
     // The plates take the blow until they are gone.
@@ -178,14 +181,14 @@ export class Boss {
 
   die() {
     const g = this.g;
-    this.hp = 0; this.do('Death', { hits: [[0.05, () => g.slow(0.22, 1.5)], [1.2, () => g.react.steam({ p: this.at('Belly', 0, 2, 4), r: 5 })], [2.3, () => { for (const q of this.plates) if (q.on) this.shed(q, this.at('Belly')); g.camera.boom([this.x, this.y, this.z], 0.8); g.sound.play('boss_slam', { p: [this.x, this.y, this.z], v: 1, ref: 90, wet: 0.6 }); this.dust([this.x, this.y, this.z], 6); }], [4.4, () => { this.gone = true; g.story?.won(); }]] });
+    this.hp = 0; this.do('Death', { hits: [[0.05, () => g.slow(0.22, 1.5)], [1.2, () => g.react.steam({ p: this.at('Belly', 0, 2, 4), r: 5 })], [2.3, () => { g.icicles.drop(this.ice, { p: this.at('Belly'), out: 4 }); for (const q of this.plates) if (q.on) this.shed(q, this.at('Belly')); g.camera.boom([this.x, this.y, this.z], 0.8); g.sound.play('boss_slam', { p: [this.x, this.y, this.z], v: 1, ref: 90, wet: 0.6 }); this.dust([this.x, this.y, this.z], 6); }], [4.4, () => { this.gone = true; g.story?.won(); }]] });
     g.sound.play('boss_death', { v: 1, clear: true }); g.sound.dip(0.15); this.rings = []; this.marks = [];
     g.physics.send({ t: 'clearFoes' });
   }
 
   // One plate comes off and falls as a thing of its own.
   shed(q, from) {
-    q.on = false;
+    q.on = false; this.g.icicles.drop(this.ice, { part: q.n.name, out: 3 });
     const p = q.n.getWorldPosition(new THREE.Vector3()), r = q.n.getWorldQuaternion(new THREE.Quaternion());
     q.n.geometry?.computeBoundingBox?.();
     const box = new THREE.Box3(); const inv = new THREE.Matrix4().copy(q.n.matrixWorld).invert(); q.n.traverse((m) => { if (m.isMesh) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld))); } });
@@ -237,6 +240,8 @@ export class Boss {
     const open = this.act === 'Kneel' || this.act === 'KneelLoop' || this.act === 'Roar' || this.act === 'Spit';
     this.heat = damp(this.heat || 0, this.hp <= 0 ? -1 : open ? 0.9 : 0.15 + this.stage * 0.2, 4, dt); L.y = this.heat;
     this.a.settle();
+    // Icicles hang from him while he is cold. As he warms up again they come off one by one.
+    if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) g.icicles.show(this.beard, L.x, dt); }
 
     // Light out of the door, sparks and smoke out of the pipe.
     const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.6);
@@ -278,7 +283,7 @@ export class Boss {
 
   roar() {
     const g = this.g, p = this.at('Belly', 0, 2, 4.4);
-    g.sound.play('boss_roar', { p, v: 1.1, ref: 110, wet: 0.6 }); g.camera.add(0.6); g.fx.wave(p, 26, 1, 0.9); this.puff(p, 16);
+    g.icicles.drop(this.ice, { share: 0.4, wait: 0.7 }); g.sound.play('boss_roar', { p, v: 1.1, ref: 110, wet: 0.6 }); g.camera.add(0.6); g.fx.wave(p, 26, 1, 0.9); this.puff(p, 16);
     const dx = g.pl.x - this.x, dz = g.pl.z - this.z, d = Math.hypot(dx, dz);
     if (d < 9) g.physics.send({ t: 'hurt', d: 6, dx, dz, force: 15 });
     for (let i = 0; i < 26; i++) { const a = (i / 26) * TAU; g.parts.puff(P.powder, this.x + Math.cos(a) * 5, this.y + 0.3, this.z + Math.sin(a) * 5, Math.cos(a) * 13, 1.4, Math.sin(a) * 13, 1.1, 0.8, 2.6, { a: 0.6, drag: 2.2 }); }

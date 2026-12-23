@@ -67,7 +67,7 @@ export class Powers {
   dive() { const { g } = this; if (!this.has('dive') || g.pl.ground || g.pl.ride || g.pl.down) return; const p = g.spells.aim().p; g.physics.send({ t: 'dive', x: p[0], y: p[1], z: p[2] }); }
   leave() { const { g } = this; if (!this.has('decoy') || g.pl.down) return; if (g.pl.decoyT > 0) { g.ui?.nudge?.('The next snowman is not ready yet.'); return; } g.physics.send({ t: 'decoy', yaw: g.camera.yaw }); }
   // In the air on a ball the keys that steer it turn the mage. True: it has been taken.
-  tap(k) { const { pl } = this.g; if (!this.has('trick') || !pl.ride || !(pl.air > 0.1)) return false; this.g.physics.send({ t: 'trick', k }); return true; }
+  tap(k) { const { pl, clock } = this.g, since = clock - this.jumped; if (!this.has('trick') || !pl.ride || !(pl.air > 0.1 || (since > -0.1 && since < 0.2))) return false; this.g.physics.send({ t: 'trick', k }); return true; }
 
   // A click: throws back what has been caught, or catches what is about to hit.
   click() {

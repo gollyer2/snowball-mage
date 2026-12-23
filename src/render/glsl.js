@@ -28,7 +28,7 @@ export const U = {
   uSee: { value: new THREE.Vector4(0, 0, 0, 0) },
 };
 
-export const TILES = ['stone', 'brick', 'wood', 'plaster', 'clay', 'slate', 'iron', 'hay', 'cloth', 'ice', 'snow', 'rock', 'grass', 'dirt'];
+export const TILES = ['stone', 'brick', 'wood', 'plaster', 'clay', 'slate', 'iron', 'hay', 'cloth', 'ice', 'snow', 'rock', 'grass', 'dirt', 'frost'];
 
 export const HEAD = /* glsl */ `
 #define PI 3.14159265

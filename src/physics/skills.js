@@ -8,7 +8,8 @@ const ID = { x: 0, y: 0, z: 0, w: 1 };
 const WALLS = grp(B.player, B.held | B.chunk);
 const FOOT = B.ground | B.held | B.foe | B.boss | B.chunk | B.tree | B.loose;
 const HOLD = 1.6;                                  // seconds a wall carries
-export const TRICK = 0.5;                          // seconds one trick takes
+export const TRICK = 0.5;                          // seconds the first trick of a jump takes; each one after it is quicker, so three fit into a good jump
+const trickTime = (n) => TRICK * Math.max(0.62, 1 - 0.14 * n);
 const HAND = 1.45;                                 // height of the hand that holds the scarf
 
 export class Skills {
@@ -16,7 +17,7 @@ export class Skills {
 
   reset() {
     this.wall = null; this.wallN = null; this.wallT = 0; this.wallNo = -9; this.hook = null; this.hookT = -9; this.dive = null; this.top = -1e9;
-    this.rode = false; this.coat = 1; this.decoy = null; this.decoyT = 0; this.guard = 1; this.trick = null;
+    this.rode = false; this.coat = 1; this.decoy = null; this.decoyT = 0; this.guard = 1; this.trick = null; this.early = []; this.tapped = -9;
   }
 
   // -------------------------------------------------------------------------------------------- orders
@@ -29,7 +30,7 @@ export class Skills {
       case 'dive': this.drop(c); return true;
       case 'decoy': if (p.up.decoy && this.decoyT <= 0 && !p.down) this.leave(c.yaw || 0); return true;
       case 'catch': this.caught(c.id); return true;
-      case 'trick': if (p.up.trick && p.ride && !p.ride.dead && p.ride.air > 0.12) this.turn(c.k); return true;
+      case 'trick': if (p.up.trick && p.ride && !p.ride.dead && (p.ride.air > 0.12 || p.ride.leapt)) this.turn(c.k); return true;
       default: return false;
     }
   }
@@ -45,7 +46,7 @@ export class Skills {
     if (p.ground || p.ride) { this.top = p.y; if (p.ground) { this.wallT = 0; this.wallN = null; } } else this.top = Math.max(this.top, p.y);
     if (this.decoy) this.stand();
     if (this.hook?.k === 'foe') this.reel();
-    if (p.ride && !p.ride.dead) { this.shield(p.ride); this.spin(p.ride); } else this.trick = null;
+    if (p.ride && !p.ride.dead) { this.shield(p.ride); this.spin(p.ride); } else { this.trick = null; this.early = []; }
     if (p.down) { this.wall = null; this.dive = null; this.letGo(); }
   }
 
@@ -306,23 +307,29 @@ export class Skills {
   leap(b) {
     const { s } = this, p = s.pl; if (!p.up.hop) return false;
     const v = b.body.linvel(s.v3); if (b.air > 0.1 && !(Math.abs(v.y) < 0.8 && b.air > 0.3)) return false;
-    const u = 8.6 + b.r * 0.5; b.body.setLinvel({ x: v.x, y: Math.max(v.y, 0) * 0.4 + u, z: v.z }, true); b.air = 0.02; b.leapt = true; b.flips = 0; this.trick = null;
+    const u = 8.6 + b.r * 0.5; b.body.setLinvel({ x: v.x, y: Math.max(v.y, 0) * 0.4 + u, z: v.z }, true); b.air = 0.02; b.leapt = true; b.flips = 0; this.trick = null; this.early = [];
     s.ev.push({ e: 'ballHop', p: [b.x, b.y - b.r, b.z], r: b.r, d: [v.x, v.z] }); return true;
   }
 
+  // Tapped in the air. Two keys at once are one trick; whatever is tapped at the jump itself or while the mage still turns waits its turn, up to two of them.
   turn(k) {
-    const t = this.trick; if (t) { if (t.t > TRICK * 0.3) t.next = k; return; }
-    this.trick = { k, t: 0 }; this.s.ev.push({ e: 'trick', k });
+    const t = this.trick, now = this.s.time; if (Math.abs(now - this.tapped) < 0.045) return; this.tapped = now;
+    if (!t && !this.early.length && this.s.pl.ride.air > 0.12) { this.begin(k, []); return; }
+    const q = t ? t.q : this.early; if (q.length < 2) q.push(k);
+  }
+  begin(k, q) {
+    this.trick = { k, t: 0, T: trickTime(this.s.pl.ride?.flips || 0), q }; this.s.ev.push({ e: 'trick', k });
   }
 
   spin(b) {
-    const t = this.trick; if (!t) return; t.t += DT; if (t.t < TRICK) return;
-    b.flips = (b.flips || 0) + 1; this.s.ev.push({ e: 'tricked', k: t.k, n: b.flips }); this.trick = null; if (t.next) this.turn(t.next);
+    if (this.early.length) { const q = this.early; if (b.air > 0.12) { this.early = []; this.begin(q.shift(), q); } else if (Math.abs(this.s.time - this.tapped) > 0.3) this.early = []; }
+    const t = this.trick; if (!t) return; t.t += DT; if (t.t < t.T) return;
+    b.flips = (b.flips || 0) + 1; this.s.ev.push({ e: 'tricked', k: t.k, n: b.flips }); this.trick = null; if (t.q.length) this.begin(t.q.shift(), t.q);
   }
 
   // The ball is down again with the mage on it.
   landed(b, v) {
-    const { s } = this, p = s.pl, t = this.trick, n = (b.flips || 0) + (t && t.t > TRICK * 0.72 ? 1 : 0), bad = t && t.t <= TRICK * 0.72; b.flips = 0; this.trick = null;
+    const { s } = this, p = s.pl, t = this.trick, n = (b.flips || 0) + (t && t.t > t.T * 0.72 ? 1 : 0), bad = t && t.t <= t.T * 0.72; b.flips = 0; this.trick = null; this.early = [];
     if (b.leapt) { const k = clamp01(v / 16); s.blast(b.x, b.y - b.r + 0.3, b.z, b.r * 1.7 + 1.2, (0.5 + b.r * 0.55) * (0.5 + k), { up: 1.2, boss: 0 }); }
     b.leapt = false; if (!t && !n) return;
     if (bad) { p.ride = null; p.vx = b.vx * 0.8 + (s.r() - 0.5) * 3; p.vz = b.vz * 0.8 + (s.r() - 0.5) * 3; p.lift = 6.5; b.born = s.time; s.ev.push({ e: 'trickFail', p: [p.x, p.y, p.z] }); return; }
@@ -382,6 +389,6 @@ export class Skills {
   pack() {
     const w = this.wall, h = this.hook, d = this.dive, c = this.decoy, t = this.trick;
     return [w ? (w.up ? 2 : 1) : 0, w ? Math.atan2(w.n.x, w.n.z) : 0, h ? (h.k === 'foe' ? 3 : h.k === 'ball' ? 4 : h.zip ? 2 : 1) : 0, h ? h.x : 0, h ? h.y : 0, h ? h.z : 0, d ? (d.go ? 2 : 1) : 0,
-      this.coat, this.decoyT / 14, this.guard, t ? t.k : 0, t ? clamp01(t.t / TRICK) : 0, c ? Math.max(1, c.hp) : 0, c ? c.x : 0, c ? c.y : 0, c ? c.z : 0, c ? c.yaw : 0];
+      this.coat, this.decoyT / 14, this.guard, t ? t.k : 0, t ? clamp01(t.t / t.T) : 0, c ? Math.max(1, c.hp) : 0, c ? c.x : 0, c ? c.y : 0, c ? c.z : 0, c ? c.yaw : 0];
   }
 }

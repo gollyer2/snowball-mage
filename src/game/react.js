@@ -258,7 +258,7 @@ export class React {
   timeGo() { this.s.play('time_go', { v: 1, clear: true, spread: 0 }); const p = this.g.pl; this.fx.wave([p.x, p.y + 1, p.z], 60, 2.2, 0.8); this.g.stopped = false; this.fx.fall.still = false; this.cam.add(0.25); }
   rewind(e) { this.s.play('rewind', { v: 1, clear: true, spread: 0, rate: 1.25 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 1.8, 1.2); this.g.reversed = true; this.wells = []; this.burning.clear(); while (this.sky.length) this.dropSky(this.sky[0].k); }
   rewound(e) {
-    const { g } = this, c = g.clock; this.snowBack(c); g.splats.back(c); for (const q of [g.blast, g.shells, g.leaps.flowers, g.moves.ghosts, g.moves.streaks, g.moves.ribbon]) q.after(c); g.impacts.reset();
+    const { g } = this, c = g.clock; this.snowBack(c); g.splats.back(c); for (const q of [g.blast, g.shells, g.icicles, g.leaps.flowers, g.moves.ghosts, g.moves.streaks, g.moves.ribbon]) q.after(c); g.impacts.reset();
     g.reversed = false; this.p.after(c); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8);
   }
   join(e) { const m = STUFF[e.m] || STUFF[0]; this.s.play(m[2], { p: e.p, v: 0.35, rate: 1.5, gap: 0.02 }); this.fx.flash(e.p, [2.2, 3, 4], 3, 0.25); }
@@ -282,7 +282,7 @@ export class React {
 
   // --------------------------------------------------------------------------------------- cinderlings
 
-  foe(e) { const [x, y, z] = e.p; this.fx.boom([x, y + 0.3, z], 1.2, 0, 0.7); this.p.sparks(x, y, z, 14, [10, 4, 1], { speed: 6 }); this.s.play('cinder_hop', { p: e.p, v: 0.7 }); this.snow.mark(2, x, z, 1.2, 0.8); }
+  foe(e) { const [x, y, z] = e.p; this.fx.boom([x, y + 0.3, z], 1.2, 0, 0.7); this.p.sparks(x, y, z, 14, [10, 4, 1], { speed: 6 }); this.s.play('cinder_hop', { p: e.p, v: 0.7 }); this.snow.soot(x, z, 1.5, 0.75, 0.3); }
   foeLeap(e) { this.s.play('cinder_hop', { p: e.p, v: 0.7, rate: 1.15 }); }
   foeClimb(e) { this.s.play('cinder_hop', { p: e.p, v: 0.9, rate: 0.8 }); this.g.ui?.climbed(); }
   foeAim(e) { this.s.play('cinder_hop', { p: e.p, v: 0.55, rate: 0.62 }); }
@@ -294,11 +294,28 @@ export class React {
   }
   foeHit(e) { this.s.play('metal', { p: e.p, v: 0.7, rate: 1.3 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 9, [9, 4, 1.2], { speed: 7 }); }
   foeStuck(e) { this.s.play('cinder_die', { p: e.p, v: 0.7, rate: 1.2 }); this.steam({ p: e.p, r: 0.6 }); }
+  // It breaks into its own pieces. Frozen ones go like glass; out of the others flies what burned in them.
   foeDead(e) {
-    const [x, y, z] = e.p; this.s.play('cinder_die', { p: e.p, v: 0.9 });
-    this.p.sparks(x, y, z, 16, [9, 4, 1.2], { speed: 7 }); this.p.chips(x, y, z, 7, [0.08, 0.08, 0.1], { speed: 1.4, size: 1 });
-    for (let i = 0; i < 4; i++) this.p.puff(P.steam, x, y, z, (Math.random() - 0.5) * 2, 1 + Math.random() * 2, (Math.random() - 0.5) * 2, 1.4, 0.25, 1, { a: 0.6, pull: -0.7 });
-    this.fx.flash(e.p, mul(FIRE, 9), 6, 0.3); this.g.story?.foeDown(e);
+    const g = this.g, f = g.foes?.by.get(e.i), p = f ? [f.x, f.y, f.z] : [e.p[0], e.p[1] - 0.4, e.p[2]], [x, , z] = p, y = p[1] + 0.42, n = this.few(), q = this.p, [dx, dz, d] = e.d || [0, 0, 0], k = clamp(0.75 + d / 60, 0.8, 1.7), l = Math.hypot(dx, dz) || 1, D = d ? [dx / l, dz / l] : [0, 0], rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
+    g.story?.foeDown(e); if (p[1] < -20) return;
+    g.wrecks.fall(p, f ? f.yaw : e.yaw || 0, { cold: e.cold, push: D, k, v: e.v });
+    if (e.cold) {
+      if (f) g.icicles.drop(f.ice, { p: [x, y, z], out: 4.5 * k, push: [D[0] * 2, 1.6, D[1] * 2], floor: p[1] - 0.05, wait: 0.02 });
+      for (let i = 0; i < 9 * n; i++) { const a = Math.random() * TAU, u = Math.random() * 1.1 - 0.1, c = Math.cos(u), v = (2.6 + Math.random() * 3.4) * k, L = 0.10 + Math.random() * 0.22; g.blast.crystal([x + Math.cos(a) * c * 0.22, y + Math.sin(u) * 0.24, z + Math.sin(a) * c * 0.22], [Math.cos(a) * c * L, Math.sin(u) * L, Math.sin(a) * c * L], L, 0.018 + Math.random() * 0.022, { v: [Math.cos(a) * c * v + D[0] * 2, Math.sin(u) * v + 1.8, Math.sin(a) * c * v + D[1] * 2], life: 1.5 + Math.random() * 2 }); }
+      for (let i = 0; i < 14 * n; i++) q.bit(q.chip, C.ice, x + rnd(0.24), y + rnd(0.26), z + rnd(0.24), rnd(3.6) + D[0] * 2, 0.8 + Math.random() * 3.6, rnd(3.6) + D[1] * 2, 0.02 + Math.random() * 0.055, 1.8 + Math.random() * 1.6);
+      for (let i = 0; i < 12 * n; i++) q.dot(S.crystal, x, y, z, rnd(3.4), 0.6 + Math.random() * 3.6, rnd(3.4), 0.6 + Math.random(), 0.075, 0.02, [2.2, 2.8, 3.2], { drag: 1.5, pull: 2.6, swirl: 2 });
+      if (this.room > 0) { for (let i = 0; i < 3; i++) q.puff(P.mist, x, y, z, rnd(2.2) + D[0], 0.4 + Math.random(), rnd(2.2) + D[1], 0.55 + Math.random() * 0.3, 0.16, 0.95, { c: [0.82, 0.92, 1], a: 0.42, drag: 3, pull: 0.3 }); this.puffs(3); }
+      this.fx.flash([x, y, z], mul(COLD, 5), 5, 0.22); if (y - heightAt(this.g.world.H, x, z) < 1.4) this.snow.mark(1, x, z, 1.1, 0.7, 0.45);
+      this.s.play('ice_break', { p: [x, y, z], v: 0.95, rate: 1.05, ref: 22, gap: 0.03 }); this.s.play('glass', { p: [x, y, z], v: 0.7, rate: 0.95, ref: 22, gap: 0.03 }); this.s.play('metal', { p: [x, y, z], v: 0.3, rate: 1.7, gap: 0.05 });
+      if (this.near(p) < 22) { this.cam.boom(p, 0.12); g.hitch(0.03); }
+      return;
+    }
+    // The fire that lived in it: a burst, coals that melt their way into the snow, a last wisp of smoke.
+    q.sparks(x, y, z, 26 * n, [10, 4.2, 1.1], { speed: 7.5 * k, size: 0.04, dir: [D[0] * 0.5, 0.25, D[1] * 0.5] });
+    for (let i = 0; i < 7 * n; i++) q.bit(q.chip, C.ember, x + rnd(0.14), y + rnd(0.14), z + rnd(0.14), rnd(2.8) + D[0] * 2.4 * k, 1.6 + Math.random() * 3.2, rnd(2.8) + D[1] * 2.4 * k, 0.025 + Math.random() * 0.045, 2.6 + Math.random() * 2.4);
+    if (this.room > 0) { for (let i = 0; i < 5; i++) q.puff(P.flame, x + rnd(0.1), y, z + rnd(0.1), rnd(1.6) + D[0] * 1.4, 0.8 + Math.random() * 2.2, rnd(1.6) + D[1] * 1.4, 0.18 + Math.random() * 0.16, 0.14, 0.52, { a: 0.8, drag: 2.4 }); for (let i = 0; i < 3; i++) q.puff(P.dark, x, y + 0.1, z, rnd(0.6), 1.2 + Math.random() * 1.2, rnd(0.6), 1.1 + Math.random() * 0.5, 0.16, 0.8, { c: [0.13, 0.12, 0.13], a: 0.34, pull: -1.1, drag: 1.2, swirl: 1 }); this.puffs(6); }
+    this.fx.flash([x, y, z], mul(FIRE, 6), 7, 0.28); if (y - heightAt(this.g.world.H, x, z) < 1.4) { this.snow.soot(x + D[0] * 0.3, z + D[1] * 0.3, 0.95 + k * 0.35, 0.72, 0.3); this.snow.mark(3, x, z, 0.42, 0.8, 0.3); }
+    this.s.play('cinder_die', { p: [x, y, z], v: 0.9, gap: 0.03 }); this.s.play('metal', { p: [x, y, z], v: 0.75, rate: 0.8, gap: 0.03 }); if (this.near(p) < 22) this.cam.boom(p, 0.1);
   }
   bossHit(e) { this.g.traces.boss(e, this.g.boss?.where(e.part)); this.g.boss?.hit(e); }
   tree() {}

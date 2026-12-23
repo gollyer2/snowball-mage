@@ -10,6 +10,7 @@ import { Shells } from '../render/shell.js';
 import { Blocks } from '../render/blocks.js';
 import { Engine } from '../render/engine.js';
 import { Fx } from '../render/fx.js';
+import { Icicles } from '../render/icicles.js';
 import { U } from '../render/glsl.js';
 import { AimLine } from '../render/aimline.js';
 import { Particles } from '../render/particles.js';
@@ -19,6 +20,7 @@ import { Splats } from '../render/splats.js';
 import { Stumps } from '../render/stumps.js';
 import { makeFall, makeIce, setHearths, SnowMap, Terrain } from '../render/terrain.js';
 import { tileArrays } from '../render/textures.js';
+import { Wrecks } from '../render/wreck.js';
 import { MAT } from '../world/build.js';
 import { buildWorld } from '../world/layout.js';
 import { Boss } from './boss.js';
@@ -94,8 +96,8 @@ export class Game {
     this.spells = new Spells(this);
     this.traces = new Traces(this);
     this.react = new React(this); this.impacts = new Impacts(this); this.flight = new Flight(this);
-    const [mage, cinder, boss] = await figures;
-    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.echo = new Echo(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
+    const [mage, cinder, boss] = await figures; this.icicles = new Icicles(e, w.H, this.parts, this.sound);
+    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.echo = new Echo(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.wrecks = new Wrecks(this, cinder, this.foes.pool[0].a.parts.get('Cinderling_Body').material.uniforms); this.boss = new Boss(this, boss);
     this.story = new Story(this);
     this.sound.load();
     step(0.8); performance.mark('built');
@@ -201,7 +203,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Map(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
+    this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.icicles.clear(); this.wrecks.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Map(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -258,7 +260,7 @@ export class Game {
     this.portrait?.light(L); this.mage?.update(this.portrait?.on ? dt : dt * rate, L); this.moves?.update(dt * rate); this.powers?.update(dt * rate, L); this.leaps?.update(dt * rate); this.deeds?.update(dt * rate);
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
-    this.story?.update(dt, L);
+    this.story?.update(dt, L); this.icicles.update(now); this.wrecks.update(this.paused || this.stopped ? 0 : dt * rate);
     this.impacts.update(L); this.react.update(dt, L); this.traces.update(this.paused ? 0 : dt * rate); this.splats.update(now);
     this.fx.flakes.update(this.paused ? 0 : dt, pl, this.stopped ? 0.15 : 1);
     const G = this.aims || (this.aims = []); G.length = 0;
