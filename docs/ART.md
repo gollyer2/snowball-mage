@@ -274,7 +274,7 @@ Rich and physical: layered transients, bodies and tails, never a bare beep.
 of growing ice), `ice_break_a..d` (bright shatter), `freeze_a..b` (fast frosting), `fire_whoosh_a..c`, `explode_a..c` (deep, warm, round boom with
 debris), `comet` (4 s: falling roar, stops dead at the end), `steam_a..b` (hiss burst), `gravity_open` (1.5 s, inverted swell, deep), `gravity_burst`,
 `time_stop` (1.2 s: the world winding down, tick), `time_go`, `rewind` (2.5 s, glassy reversed shimmer), `jump_a..b`, `land_a..b`, `dash_a..b`,
-`step_snow_a..f` (single crunchy footsteps), `step_wood_a..c`, `step_ice_a..c`, `flake_a..e` (tiny crystal pings, pentatonic: C6 D6 E6 G6 A6), `point`
+`step_snow_a..f` (single crunchy footsteps), `step_turf_a..f` and `land_turf_a..b` (soft wet ground where a fire has thawed the snow: a dull thud, torn roots, crumbs), `step_wood_a..c`, `step_ice_a..c`, `flake_a..e` (tiny crystal pings, pentatonic: C6 D6 E6 G6 A6), `point`
 (rewarding rising sparkle chord), `unlock` (a branch of the snowflake growing: crystalline swell into a chord), `ui_move`, `ui_ok`,
 `ui_back`, `hearth_out` (a fire drowned: hiss, sigh, then a warm wintry chord), `cinder_hop_a..c`, `cinder_die_a..c` (little clank and puff), `boss_step_a..c`
 (huge iron foot), `boss_roar` (furnace bellow), `boss_slam`, `boss_spit_a..b`, `boss_hit_a..c` (gong-like iron), `boss_plate_a..b` (plate torn off), `boss_death` (6 s),

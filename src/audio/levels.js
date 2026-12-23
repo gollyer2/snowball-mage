@@ -11,7 +11,7 @@ export const LEVEL = {
   ice_grow_b: 0.9, ice_grow_c: 0.91, jump_a: 0.79, jump_b: 0.76, land_a: 1.05, land_b: 1.06, memory: 0.79, metal_b: 1.23, metal_c: 1.05, metal_d: 1.12,
   music_boss: 0.72, music_title: 0.88, music_valley: 0.86, pack_a: 0.75, pack_b: 0.65, pack_c: 0.73, pack_d: 0.68, perfect: 0.81, point: 0.65, poof_a: 1.28,
   poof_b: 1.29, rewind: 0.63, roll_loop: 0.59, skate_loop: 0.5, skate_push_a: 0.92, skate_push_b: 0.92, skate_push_c: 0.9, skate_push_d: 0.93, skid_a: 0.95,
-  skid_b: 0.94, slide_loop: 0.68, steam_a: 0.89, steam_b: 0.93, step_in_a: 1.16, step_in_b: 1.17, step_out_a: 0.83, step_out_b: 0.82, stomp_a: 1.07,
+  skid_b: 0.94, slide_loop: 0.68, steam_a: 0.89, steam_b: 0.93, step_in_a: 1.16, step_in_b: 1.17, step_out_a: 0.83, step_out_b: 0.82, step_turf_a: 0.85, step_turf_b: 0.93, step_turf_c: 0.84, step_turf_d: 0.91, step_turf_e: 0.87, step_turf_f: 0.95, stomp_a: 1.07,
   stomp_b: 1.12, stone_a: 1.15, stone_b: 1.17, stone_d: 1.2, stone_e: 1.27, throw_b: 1.05, throw_d: 1.07, tile_a: 1.11, tile_b: 1.45, tile_c: 1.27,
   tile_d: 1.17, time_go: 0.68, time_stop: 0.81, trick1: 0.72, trick2: 0.73, trick3: 0.71, trick4: 0.71, twirl_a: 0.92, twirl_b: 0.94, ui_back: 1.24,
   ui_ok: 1.22, unlock: 0.79, victory: 0.65, well_loop: 0.44, wind1: 1.22, wind2: 1.18, wind3: 1.18, wind4: 1.2, wind5: 1.2, wind_loop: 0.64, wood_a: 1.3,

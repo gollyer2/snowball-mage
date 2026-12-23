@@ -26,8 +26,8 @@ bool cut(int k){ return k==1; } // cut like a stone: straight seams, flat faces
 float bump(vec3 l,float r,float s){ float f=.17+.05*min(r,3.); return (vol(l*f+s).r-.5)*.17+(vol(l*f*2.6+s*1.7).g-.55)*.075; }
 // How far the surface stands out in this direction. raw: how unfinished it still is.
 float skin(int k,vec3 l,float r,float s,float raw){
-  if(k==1){ float m=-1.; for(int i=0;i<${CELLS};i++) m=max(m,dot(l,uCell[i])); return .955/m-1.; }
-  float d=bump(l,r,s)*(k==6?.2:k==5?0.:k==10?.22:k==0||k==9||k==11?1.:1.7); if(k==9) d-=.17;
+  float d=0.; if(k==1){ float m=-1.; for(int i=0;i<${CELLS};i++) m=max(m,dot(l,uCell[i])); d=.955/m-1.; }
+  else { d=bump(l,r,s)*(k==6?.2:k==5?0.:k==10?.22:k==0||k==9||k==11?1.:1.7); if(k==9) d-=.17; }
   if(k==6){ vec3 q=l*1.9+4.; float c=0.; for(int i=0;i<3;i++){ vec3 g=floor(q),f=fract(q)-.5; vec3 h=h33(g); float e=length(f-(h-.5)*.5), on=smoothstep(h.z*.8+.2,h.z*.8,raw); float R=.16+.26*h.x; c-=on*smoothstep(R,R*.55,e)*.030/float(i+1); c+=on*smoothstep(R*1.4,R,e)*smoothstep(R*.75,R,e)*.018/float(i+1); q=q*2.1+3.3; } d+=c; }
   return d; }
 `;

@@ -145,6 +145,20 @@ light, lumps with glowing seams that swell and roll, a breath of soot, and flame
 and burn down from the top, tips upwards. It never ends as a fading ball, a brown haze or a curtain that
 hangs from above. Blue fire is the same fire. Nothing of it exists before the snowball has landed.
 
+## What stays behind
+
+Whatever a snowball does to the valley stays done, and every kind leaves something of its own.
+
+- **Craters** are cut into the snow with cracks, slabs, soot or frost round them. The moon's crater is a real
+  hole: the mage and the enemies run down into it and climb out again (`carveCrater` in `src/world/height.js`).
+- **Trees** break where they are hit. The torn end is wood, the stump stays, and the snow comes off in one
+  cloud (`src/render/stumps.js`). **Walls** keep snow splashes until the stones they stick to fall.
+- **Where a fire has thawed the ground** there is grass, not snow: steps and landings throw turf and earth and
+  sound soft, snowballs leave white splashes on top of it, ice leaves hoarfrost.
+- **The lake** keeps the scratches of the skates and of everything that slides over it.
+- The Rewind Snowball takes all of it back, down to the snow on the branches. Nothing may play a second time
+  by itself afterwards (`rewound` in `src/game/react.js`).
+
 ## Look
 
 Low winter sun, warm light and saturated blue shadow. Painted, not photographic: big readable
@@ -167,6 +181,11 @@ ice `#9fe6ff`, pine `#24453f`, timber `#6b4327`, stone `#8d8a94`.
 - The ground is a height field (craters) plus a snow map on the GPU (prints, trails, melt, ice).
 - A tree between the eye and the mage steps aside as a whole within a moment, and comes back the same way.
   Walls thin out where they are in the way (`aside` in `blocks.js`, `SEE` in `glsl.js`).
+- Every shader is prepared before the title, so that nothing stutters when it first shows up. Firefox works them
+  off one after another, so none may grow fat: a kind of snowball only says what its surface is like, and the
+  light is worked out once, at the end, for all of them (`BALL_FS` in `balls.js`). `tools/firefox.mjs` with
+  `load` shows which one takes long. Pictures without smaller copies are read with `textureLod`: only then can a
+  branch that reads them really be skipped.
 - Sound is synthesised offline to files and mixed live.
 
 ```
