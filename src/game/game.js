@@ -37,7 +37,7 @@ export class Game {
     this.hold = 0; this.slowT = 0; this.slowTo = 1; this.white = 0; this.hurtK = 0; this.warmth = 0;
     this.stopped = false; this.reversed = false;
     this.stats = { thrown: 0, broken: 0, rides: 0 };
-    this.lamps = []; this.shakes = [];
+    this.lamps = []; this.shakes = []; this.pits = [];
     this.playing = false;
     this.sound = new Sound();
   }
@@ -179,7 +179,7 @@ export class Game {
     await this.physics.reset();
     this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.react.reset(); this.react.shed = new Set(); this.spells.reset();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
-    this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0;
+    this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
     for (const h of this.hearths) { h.out = h.counted = false; h.t0 = undefined; h.v.z = h.r; }
   }

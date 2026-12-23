@@ -173,6 +173,23 @@ export class Sim {
     this.sent[i] = 1;
   }
 
+  // The valley the way it was left: pits in the ground, pieces where they lay, fires that are out. Nothing of it is news.
+  load(c) {
+    for (const [x, z, r, d] of c.pits) carveCrater(this.H, x, z, r, d, 1);
+    if (c.pits.length) for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) this.groundTile(i, j);
+    const S = new Int16Array(c.at.buffer, c.at.byteOffset, c.at.length), p = this.pos;
+    const off = (i) => { const s = this.w.struct[i]; this.dropCollider(i); this.alive[i] = 0; this.paid[i] = 1; this.relT[i] = this.time; if (s >= 0) this.structState[s].down++; };
+    for (const i of c.gone) if (this.st[i] === ST.HELD) { off(i); this.st[i] = ST.GONE; this.sent[i] = 1; }
+    for (let k = 0; k < c.at.length; k += 8) {
+      const i = c.at[k], o = i * 7; if (this.st[i] !== ST.HELD) continue;
+      const q = [S[k + 4], S[k + 5], S[k + 6], S[k + 7]], l = Math.hypot(...q); if (!l) continue;
+      off(i); for (let n = 0; n < 3; n++) p[o + n] = S[k + 1 + n] / 100; for (let n = 0; n < 4; n++) p[o + 3 + n] = q[n] / l;
+      this.makeLoose(i, 0, 0, 0, 0); this.body[i].sleep();
+    }
+    for (const i of c.black) { this.char[i] = 1; this.lookDirty[i] = 1; }
+    this.w.structs.forEach((s, k) => { if (c.out.includes(s.name)) { this.structState[k].out = true; this.structState[k].weak = 0.34; } });
+  }
+
   dropCollider(i) {
     if (this.col[i]) { this.tags.delete(this.col[i].handle); this.world.removeCollider(this.col[i], false); this.col[i] = null; }
   }
@@ -1541,6 +1558,7 @@ export class Sim {
       case 'heal': p.hp = Math.min(100, p.hp + c.n); break;
       case 'revive': p.hp = 100; p.down = false; p.inv = 2; if (c.x !== undefined) { p.x = c.x; p.z = c.z; p.y = floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; } break;
       case 'put': p.x = c.x; p.z = c.z; p.y = c.y ?? floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; p.ride = null; break;
+      case 'load': this.load(c); break;
       case 'max': this.maxLoose = c.n; break;
       case 'reset': this.reset(); break;
       case 'plate': { // a boss plate or a cinderling part drops as a body of its own

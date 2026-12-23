@@ -51,6 +51,7 @@ export class Ui {
     const page = (n, cls, html) => { const p = el('div', `page ${cls}`, html); r.append(p); this.pages[n] = p; return p; };
     page('load', 'load', `<div class="col">${LOGO}<div class="track"><svg viewBox="0 0 520 80"><path d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#2c3b78" stroke-width="7" stroke-linecap="round"/><path class="tr" d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#f4f6ff" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200"/><g class="bl"><circle r="13" fill="#f4f6ff" stroke="#131b3c" stroke-width="3"/><path d="M-6-4l4-3M4 5l4-3M-3 7l3 1" stroke="#8fa4dc" stroke-width="2.6" stroke-linecap="round"/></g></svg></div></div>`);
     page('title', 'shade', `<div class="col">${LOGO}<p class="sub">You only ever learned one spell. You learned it very, very well.</p><div class="menu">
+      <button data-do="cont" style="display:none">Go on<small></small></button>
       <button data-do="long">The Long Winter<small>Put out five fires, grow your snowflake, face the stove. About ten minutes.</small></button>
       <button data-do="free">Free Snow<small>Every spell unlocked and a whole valley to knock over.</small></button>
       <button data-do="bossrun">Cinderbelly<small>Pick twelve powers and go straight to the boss.</small></button>
@@ -163,9 +164,16 @@ export class Ui {
     if (v === 'tree') { this.showTree(); this.cx = innerWidth * 0.36; this.cy = innerHeight * 0.5; this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; this.seen.tab = true; }
     if (v === 'end') this.ending();
     if (v === 'title') { const b = g.story.best; this.pages.title.querySelector('.note').textContent = [b.long && `Best winter ${clock(b.long)}`, b.boss && `Best Cinderbelly ${clock(b.boss)}`].filter(Boolean).join('   '); }
+    if (v === 'title') this.left();
     if (v === 'settings' || v === 'help') this.from = was === 'settings' || was === 'help' ? this.from : was;
     if (v === 'settings') this.mark();
-    const first = this.pages[v]?.querySelector('.menu button'); if (first && this.byKey) this.choose(first, true);
+    const first = [...(this.pages[v]?.querySelectorAll('.menu button') || [])].find((b) => b.style.display !== 'none'); if (first && this.byKey) this.choose(first, true);
+  }
+  // A winter that was left waits at the top of the title.
+  left() {
+    const w = (this.winter = this.g.story.saved()), P = this.pages.title, a = P.querySelector('[data-do="cont"]'), b = P.querySelector('[data-do="long"] small');
+    a.style.display = w ? '' : 'none'; this.sure = false; this.longText ??= b.textContent; b.textContent = this.longText;
+    if (w) { const n = w.out.length; a.querySelector('small').textContent = `The Long Winter, ${n ? `${['', 'one fire', 'two fires', 'three fires', 'four fires', 'all five fires'][n]} out, ` : ''}${clock(w.time)} in`; }
   }
   // One marker for the whole menu: it goes where the mouse or the keys went last.
   choose(b, quiet) {
@@ -177,6 +185,8 @@ export class Ui {
     const g = this.g; g.sound.wake();
     if (what.startsWith('q-') || what.startsWith('i-')) { const q = what[0] === 'q'; if (q) this.set.quality = what.slice(2); else this.set.invert = what === 'i-1'; g.sound.play('ui_ok', { v: 0.4, clear: true }); this.mark(); write(this.set); this.apply(q); return; }
     g.sound.play(what === 'back' || what === 'title' ? 'ui_back' : 'ui_ok', { v: 0.5, clear: true });
+    if (what === 'cont') { if (this.winter) this.start('long', this.winter); return; }
+    if (what === 'long' && this.winter && !this.sure) { this.sure = true; this.pages.title.querySelector('[data-do="long"] small').textContent = 'This starts over, and the winter you left is gone. Press again to do it.'; return; }
     if (what === 'long' || what === 'free') { this.start(what); return; }
     if (what === 'bossrun') { this.start('boss'); return; }
     if (what === 'resume') { this.open('play'); return; }
@@ -185,7 +195,7 @@ export class Ui {
     if (what === 'title') { this.fade(1, 0.35); setTimeout(async () => { await g.story.title(); this.open('title'); this.fade(0, 0.6); }, 380); return; }
     this.open(what);
   }
-  async start(mode) { const g = this.g; g.input.active = true; g.input.lock(); this.starting = true; await g.story.begin(mode); this.starting = false; }
+  async start(mode, left) { const g = this.g; g.input.active = true; g.input.lock(); this.starting = true; await g.story.begin(mode, left); this.starting = false; }
 
   // The story says that play has begun.
   begin(mode) {
@@ -213,7 +223,7 @@ export class Ui {
       if (k === 'KeyV') { g.camera.far = !g.camera.far; return true; }
       return false;
     }
-    if (['ArrowDown', 'ArrowUp', 'KeyS', 'KeyW'].includes(k) && this.pages[this.view]) { const b = [...this.pages[this.view].querySelectorAll('.menu button')], i = b.indexOf(this.hov), d = k === 'ArrowDown' || k === 'KeyS' ? 1 : -1, n = i < 0 && d < 0 ? b.length - 1 : (i + d + b.length) % b.length; if (b.length && !(document.activeElement instanceof HTMLInputElement)) this.choose(b[n]); }
+    if (['ArrowDown', 'ArrowUp', 'KeyS', 'KeyW'].includes(k) && this.pages[this.view]) { const b = [...this.pages[this.view].querySelectorAll('.menu button')].filter((q) => q.style.display !== 'none'), i = b.indexOf(this.hov), d = k === 'ArrowDown' || k === 'KeyS' ? 1 : -1, n = i < 0 && d < 0 ? b.length - 1 : (i + d + b.length) % b.length; if (b.length && !(document.activeElement instanceof HTMLInputElement)) this.choose(b[n]); }
     return true;
   }
   async reset() { const g = this.g; if (this.busy) return; this.busy = true; this.fade(1, 0.2); g.sound.play('rewind', { v: 0.4, rate: 1.5 }); await new Promise((ok) => setTimeout(ok, 230)); const p = { x: g.pl.x, z: g.pl.z }, inside = g.world.structs.some((s) => s.count > 60 && Math.hypot(s.x - p.x, s.z - p.z) < 15); await g.restart(); g.physics.send({ t: 'put', x: inside ? -6 : p.x, z: inside ? 82 : p.z }); g.physics.send({ t: 'god', on: true }); g.spells.apply(); this.fade(0, 0.5); this.busy = false; }

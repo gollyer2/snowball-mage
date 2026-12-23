@@ -5,6 +5,8 @@ import { setMood } from '../render/sky.js';
 import { heightAt, LAKE, overLake, SITES } from '../world/height.js';
 import { LATE_AT, NODES } from './spells.js';
 import { MOST } from './foes.js';
+import * as winter from './save.js';
+import { carveCrater } from '../world/height.js';
 
 const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'];
 const COLD = { cottage: 'The cottage has gone cold', mill: 'The mill has gone cold', tower: 'The tower has gone cold', abbey: 'The abbey has gone cold', keep: 'The keep has gone cold' };
@@ -18,6 +20,7 @@ export class Story {
     this.goal = ''; this.time = 0; this.falls = 0; this.over = false; this.best = load();
     game.fx.flakes.onGet = (n) => this.gain(n);
     this.spots = null;
+    addEventListener('pagehide', () => this.keep()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep(); });
   }
 
   later(t, f) { this.wait.push({ t, f }); }
@@ -26,13 +29,42 @@ export class Story {
 
   async title() {
     const g = this.g;
-    this.mode = 'title'; this.wait.length = 0; this.waitTree = false; g.playing = false; g.paused = false; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false; this.out = 0; this.mood = this.night = 0;
+    this.keep(); this.mode = 'title'; this.wait.length = 0; this.waitTree = false; g.playing = false; g.paused = false; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false; this.out = 0; this.mood = this.night = 0;
     await this.fresh(); g.spells.forget();
     g.physics.send({ t: 'god', on: true }); this.place(-6, 82, 0.1);
     this.t = 0; g.fly = true; g.sound.score({ title: 1 });
   }
 
-  async begin(mode) {
+  // ---------------------------------------------------------------------------------- leaving and coming back
+
+  // Kept every few seconds, after every fire, and when the page is left.
+  keep() {
+    const g = this.g, s = g.spells;
+    if (this.mode !== 'long' || this.over || g.reversed || g.stopped || !g.blocks || !g.cur) return;
+    this.keptAt = this.t;
+    const air = g.fx.flakes.list.reduce((n, f) => n + f.pay, 0) + (this.owed || 0), p = g.pl;
+    this.kept = winter.write({
+      world: winter.world(g), out: g.hearths.filter((h) => h.counted).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
+      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, at: [p.x, p.z], yaw: g.camera.yaw,
+    });
+  }
+  // The winter that was left, if there is one.
+  saved() { return winter.read(this.g.world.firstExtra); }
+
+  resume(w) {
+    const g = this.g, s = g.spells;
+    for (const [x, z, r, d] of w.world.pits) { carveCrater(g.world.H, x, z, r, d, 1); g.snow.press(2, x, z, r * 1.05, 0.13, 0.16); }
+    g.pits = w.world.pits.slice(); g.terrain.touched(); g.physics.send({ t: 'load', ...w.world, out: w.out });
+    for (const h of g.hearths) if (w.out.includes(h.s.name)) { h.out = h.counted = true; h.v.z = 0; }
+    for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k))); s.pick = 0;
+    Object.assign(this, { out: w.out.length, flakes: 0, points: w.points, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
+    this.place(w.at[0], w.at[1], w.yaw); this.gain(w.flakes);
+    // Where rubble lies is known once the valley has been put together.
+    g.ui.fade(1, 0); this.later(0.5, () => { const [x, z] = this.clear(w.at[0], w.at[1]); this.place(x, z, w.yaw); }); this.later(0.8, () => g.ui.fade(0, 0.9));
+    if (this.out >= 5) { this.goal = ''; this.later(4, () => this.wake()); }
+  }
+
+  async begin(mode, left = null) {
     const g = this.g, s = g.spells, first = this.mode === 'title' && !this.dirty;
     this.mode = mode; this.wait.length = 0; this.waitTree = false; this.dirty = true; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false;
     if (!first) await this.fresh();
@@ -45,11 +77,13 @@ export class Story {
     // From the title view down into the mage's back.
     const c = g.engine.cam, d = [0, 0, -1]; c.updateMatrixWorld(); const e = c.matrixWorld.elements; d[0] = -e[8]; d[1] = -e[9]; d[2] = -e[10];
     const cam = g.camera; cam.yaw = 0.05; cam.pitch = -0.1; cam.last = { p: c.position.toArray(), look: [c.position.x + d[0] * 9, c.position.y + d[1] * 9, c.position.z + d[2] * 9], fov: c.fov }; cam.mix = first ? 1 : 0; cam.free = null; cam.trauma = 0;
-    g.fly = false; g.playing = true; g.paused = false;
+    g.fly = false; g.playing = true; g.paused = false; this.owed = 0; if (left) { cam.last = null; cam.mix = 0; }
     this.goal = mode === 'long' ? 'Knock each house down onto the stove burning inside it' : '';
-    if (mode === 'long') this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
+    if (left) this.later(1.8, () => g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out ? `${COUNT[5 - this.out]} left` : 'Five fires left'));
+    else if (mode === 'long') this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
     if (mode === 'free') this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press R to put it back'));
     if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } this.later(0.5, () => { g.ui.open('tree'); this.waitTree = true; }); }
+    if (left) this.resume(left);
     g.ui.begin(mode);
   }
 
@@ -84,7 +118,8 @@ export class Story {
     this.later(both ? 1.6 : 0.7, () => g.ui.say(both ? 'Two with one snowball' : COLD[name], 4.5, left ? `${COUNT[left]} left` : 'That was the last one'));
     g.sound.dip(0.35); g.ui.fires();
     // A fire put out is worth one whole snowflake.
-    this.later(0.9, () => g.fx.flakes.drop([h.x, heightAt(g.world.H, h.x, h.z) + 1.4, h.z], priceOf(this.earned), 14));
+    this.owed = priceOf(this.earned); this.later(3, () => this.keep());
+    this.later(0.9, () => { this.owed = 0; g.fx.flakes.drop([h.x, heightAt(g.world.H, h.x, h.z) + 1.4, h.z], priceOf(this.earned), 14); });
     g.physics.send({ t: 'heal', n: 45 });
     if (left) this.later(2.2, () => this.pour(h, 4 + this.out * 2));
     if (!left) { this.goal = ''; this.later(4.5, () => this.wake()); }
@@ -142,7 +177,7 @@ export class Story {
   }
 
   won() {
-    const g = this.g; this.over = true; g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
+    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
     const p = [g.boss.x, g.boss.y + 3, g.boss.z]; g.react.nova({ x: p[0], y: p[1] - 3, z: p[2] }); g.flash(0.85); g.camera.add(0.9); g.sound.play('collapse', { v: 1, clear: true, rate: 0.7 });
     for (let i = 0; i < 40; i++) this.later(Math.random() * 1.4, () => { const a = Math.random() * 6.283, r = 2 + Math.random() * 7; g.parts.burst(p[0] + Math.cos(a) * r, p[1] + Math.random() * 5, p[2] + Math.sin(a) * r, 1 + Math.random(), { n: 5, lumps: 4, glints: 12 }); });
     this.later(1.5, () => g.ui.say('Winter stays', 6, ''));
@@ -217,6 +252,7 @@ export class Story {
     if (this.mode === 'title') { this.view(); this.light(dt); return; }
     if (g.paused) return;
     if (g.playing && !this.over) this.time += dt;
+    if (this.mode === 'long' && this.t - (this.keptAt || 0) > 15 && !g.pl.down) this.keep();
     // Now and then a few cinderlings come out of what still burns.
     if (this.mode === 'long' && this.out < 5 && !g.pl.down) {
       this.brood -= dt * (g.stopped ? 0 : 1);

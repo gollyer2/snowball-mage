@@ -298,7 +298,7 @@ export class React {
 
   crater(e) {
     const [x, z] = e.p, H = this.g.world.H;
-    carveCrater(H, x, z, e.r, e.d, 1); this.g.terrain.touched();
+    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3)]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), 1); this.g.terrain.touched();
     this.snow.press(2, x, z, e.r * 1.05, 0.13, 0.16);
     const y = heightAt(H, x, z), a = this.few();
     for (let i = 0; i < clamp(e.r * 9, 6, 60) * a; i++) { const q = Math.random() * TAU, v = 1.5 + Math.random() * e.r * 1.6; this.p.bit(this.p.lump, C.snow, x + Math.cos(q) * e.r * 0.4, y + 0.3, z + Math.sin(q) * e.r * 0.4, Math.cos(q) * v, 2.5 + Math.random() * e.r * 1.5, Math.sin(q) * v, 0.07 + Math.random() * 0.06 * (2 + e.r), 2.4); }
