@@ -193,6 +193,24 @@ const scenes = {
     show('rewind', c);
     console.log('  ' + down('cottage'), 'loose', sim.loose.length, 'gone', sim.st.slice(0, sim.w.nBlocks).filter((q) => q === ST.GONE).length);
   },
+  onball() { // riding is no armour: eight cinderlings against somebody who sits still, rolls in circles, or swerves
+    for (const [name, steer] of [['sits', () => [0, 0]], ['circles', (t) => [Math.cos(t * 0.8), Math.sin(t * 0.8)]], ['swerves', (t) => (t % 1.6 < 0.8 ? [1, 0.25] : [-1, 0.25])]]) for (const r0 of [1.2, 2.8]) {
+      sim.reset(); sim.pl.god = false; order({ t: 'put', x: -6, z: 70 }); run(0.1);
+      order({ t: 'ball', kind: 0, r: r0, x: -6, y: heightAt(sim.H, -6, 70) + r0 + 0.1, z: 70, ride: true });
+      for (let k = 0; k < 8; k++) order({ t: 'foe', x: -6 + Math.cos(k * 0.785) * 13, z: 70 + Math.sin(k * 0.785) * 13 });
+      let off = 0, gone = 0, last = r0, log = [];
+      const b0 = () => sim.balls[0], R0 = run(14, (k) => { const [x, z] = steer(k / 60); sim.input.mx = x; sim.input.mz = z; const b = b0(); if (b) last = b.r; else if (!gone && k > 5) gone = k / 60; if (!sim.pl.ride && !off && k > 5) off = k / 60; if (k % 120 === 0) log.push(`${sim.pl.hp.toFixed(0)}/${b ? b.r.toFixed(1) : '-'}`); });
+      sim.input.mx = sim.input.mz = 0; const e = R0.ev;
+      console.log(`${name}, ball ${r0}: health/ball every 2 s ${log.join(' ')} | off after ${off.toFixed(1)} s, ball gone ${gone.toFixed(1)} s, climbed ${e.foeClimb || 0}, spat ${e.foeSpit || 0}, hurt ${e.hurt || 0}, rolled up ${e.foeStuck || 0}`);
+    }
+  },
+  debris() { const max0 = sim.maxLoose; // nothing that can be seen may be without a body
+    const s = at('cottage');
+    for (let k = 0; k < 3; k++) order({ t: 'ball', kind: 0, r: 2, x: s.x + (k - 1) * 4, y: s.y + 4, z: s.z + 17, vx: 0, vy: 0, vz: -20, max: 6 });
+    const bad = () => { let n = 0; const sink = new Set(sim.sinking.map((q) => q.i)); for (let i = 0; i < sim.n; i++) { const st = sim.st[i]; if ((st === ST.SINK && !sink.has(i)) || (st === ST.LOOSE && !sim.body[i]) || (!sim.back && st === ST.GHOST)) n++; } return n; };
+    const seen = []; for (const sec of [5, 9]) { run(3); order({ t: 'max', n: 40 }); let k = 0; while (k++ < 80 && sim.sinking.length < 20) run(0.1); const n = sim.sinking.length; order({ t: 'rewind', sec }); run(6); order({ t: 'max', n: 900 }); seen.push(`${n} sinking, then ${bad()} without a body`); order({ t: 'blast', x: s.x, y: s.y + 2, z: s.z, r: 9, power: 9 }); }
+    sim.maxLoose = max0; console.log((bad() ? '!! ' : '') + 'rewound twice: ' + seen.join('; '));
+  },
   foes() {
     for (let k = 0; k < 12; k++) order({ t: 'foe', x: -6 + Math.cos(k) * 12, z: 82 + Math.sin(k) * 12 });
     const r = run(6);

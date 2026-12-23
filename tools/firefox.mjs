@@ -1,5 +1,5 @@
 // Plays the test build in the Firefox that is installed here: no window, a profile of its own.
-//   node tools/firefox.mjs PROFILE_FOLDER [boss|long|free|load|look|release] [seconds]
+//   node tools/firefox.mjs PROFILE_FOLDER [boss|long|free|load|look|lost|release] [seconds]
 // "load" only times the loading; "look" takes pictures with a fir right behind the mage (shots/bot/ff_fir_*.jpg);
 // "release" opens the finished build in dist/ and starts Free Snow in it.
 import { spawn, execFileSync } from 'node:child_process';
@@ -47,6 +47,14 @@ function inPage(mode, sec) {
     tell('title after', (performance.now() / 1000).toFixed(1), 's;', performance.getEntriesByType('mark').map((m) => `${m.name} ${(m.startTime / 1000).toFixed(1)}`).join(', '), ';', x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), ';', innerWidth, innerHeight);
     if (mode === 'load') { tell('END'); return; }
     g.input.free = true;
+    if (mode === 'lost') { // the graphics card drops everything in the middle of play
+      await g.ui.start('free'); await wait(1500); const w = gl.getExtension('WEBGL_lose_context');
+      for (let k = 0; k < 2; k++) {
+        await g.shot(`ff_lost_${k}`, null, null, 60, { size: [960, 540], frames: 2 }); g.fly = false; w.loseContext(); await wait(800); const dark = g.dark, t = performance.now(); w.restoreContext(); while (g.dark && performance.now() - t < 60000) await wait(50);
+        tell('picture gone:', dark, '; back after', ((performance.now() - t) / 1000).toFixed(1), 's; still lost:', gl.isContextLost(), '; quality', g.engine.level); await wait(1500);
+      }
+      await g.shot('ff_lost_2', null, null, 60, { size: [960, 540], frames: 2 }); tell('END'); return;
+    }
     if (mode === 'look') {
       await g.ui.start('free'); await wait(1500); const l = g.world.trees.filter((t) => Math.hypot(t.x, t.z) < 100), near = (t) => l.filter((o) => Math.hypot(o.x - t.x, o.z - t.z) < 9).length; let n = 0;
       for (const k of [0, 1, 2]) { const t = l.filter((o) => o.kind === k).sort((a, b) => near(a) - near(b))[0], a = 0.7 + k * 1.3; for (const [d, turn] of [[1.3, 0], [2.2, 0.9]]) { const yaw = a + Math.PI + turn; g.story.place(t.x + Math.sin(a) * d, t.z + Math.cos(a) * d, yaw); g.camera.yaw = yaw; g.camera.pitch = -0.06; await wait(1200); await g.shot(`ff_fir_${n++}`, null, null, 60, { size: [1280, 720], frames: 2 }); g.fly = false; } }
