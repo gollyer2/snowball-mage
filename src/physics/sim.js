@@ -1,9 +1,9 @@
 // The whole physical world: buildings that hold together until they cannot, snowballs that roll and
 // grow, frost, fire, gravity, stopped time, time run backwards, the mage's body and the cinderlings.
 // Runs inside a worker in the game and straight in Node for the checks.
-import { clamp, clamp01, lerp, quatInv, quatMul, quatRot, rng, TAU } from '../core/util.js';
+import { clamp, clamp01, lerp, quatInv, quatMul, quatRot, rng, smooth, TAU } from '../core/util.js';
 import { MAT, MATS, SHAPE } from '../world/build.js';
-import { carveCrater, FALL, floorAt, GRID, HALF, heightAt, LAKE, normalAt, overLake, PLAY_RADIUS, SITES, streamDistance, streamX } from '../world/height.js';
+import { carveCrater, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, normalAt, overLake, PLAY_RADIUS, putGround, SITES, streamDistance, streamX } from '../world/height.js';
 import { buildWorld } from '../world/layout.js';
 import { HARD } from '../game/hard.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
@@ -14,7 +14,10 @@ export const BLOCK_STRIDE = 9;   // index, position, rotation, state
 export const LOOK_STRIDE = 6;    // index, frost, heat, char, scale, time it began
 export const BALL_STRIDE = 16;   // id, position, rotation, radius, velocity, kind, state, glow, stuck
 export const FOE_STRIDE = 10;    // id, position, yaw, state, time in state, health, speed, tilt
-export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9 };
+export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9, zero: 10 };
+// Spin like that of a bullet, round the way it flies.
+const bore = (x, y, z, w) => { const l = Math.hypot(x, y, z) || 1; return { x: (x / l) * w, y: (y / l) * w, z: (z / l) * w }; };
+const BURSTS = new Set([KIND.fire, KIND.shock, KIND.frostfire, KIND.hole, KIND.glacier, KIND.zero]); // these do what they do the moment they touch something
 
 const HIST_EVERY = 3, HIST_LEN = 200;            // ten seconds of memory
 const STEP = 0.24;                               // seconds a snow step lasts
@@ -91,7 +94,7 @@ export class Sim {
     this.spread = []; this.fuses = []; this.chain = []; this.sinking = []; this.rains = [];
     this.boss = null; this.stopT = 0; this.back = null; this.nextId = 1; this.lost = 0;
     this.dirty = new Map(); this.ev = [];
-    this.hist = new Array(HIST_LEN).fill(null); this.histN = 0; this.goneLog = [];
+    this.hist = new Array(HIST_LEN).fill(null); this.histN = 0; this.goneLog = []; this.dug = [];
     this.structState = w.structs.map((s) => ({ total: s.count, down: 0, out: false, weak: 1 }));
     this.freeSpare = [];
     for (let i = w.count - 1; i >= w.firstExtra; i--) this.freeSpare.push(i);
@@ -439,21 +442,26 @@ export class Sim {
       for (const b of this.balls) { const q = Math.hypot(b.x - x, b.y - y, b.z - z) - b.r; if (q < R) this.melt(b, 0.5 * (1 - Math.max(0, q) / R), [x, y, z]); }
     }
     if (this.boss && o.boss !== 0) this.bossBlast(x, y, z, R, power, o.kind || 0);
-    if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24);
+    if (o.crater) this.crater(x, z, o.crater, o.depth ?? o.crater * 0.24, o.ignite ? 1 : 0);
     return n;
   }
 
-  crater(x, z, radius, depth) {
+  crater(x, z, radius, depth, hot = 0) {
     if (heightAt(this.H, x, z) < LAKE.level + 0.2 && (overLake(x, z) || streamDistance(x, z) < 7)) { this.ev.push({ e: 'icecrack', p: [x, LAKE.level, z], r: radius }); return; }
     // Buildings that still stand keep the ground they stand on.
     let hold = 0;
     for (const k in SITES) { const s = SITES[k]; if (k !== 'start' && Math.hypot(x - s.x, z - s.z) < s.flat * 0.9) hold = 0.45; }
     depth *= 1 - hold;
-    const t = carveCrater(this.H, x, z, radius, depth, 1);
+    this.dug.push({ t: this.time, ...groundAt(this.H, x, z, radius * 1.75 + 1) }); if (this.dug.length > 40) this.dug.shift();
+    this.remould(carveCrater(this.H, x, z, radius, depth, 1), x, z, radius);
+    this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth, hot });
+  }
+
+  // The ground has another shape: its pieces are made anew, and what lay on it falls or is lifted.
+  remould(t, x, z, radius) {
     for (let j = Math.max(0, Math.floor((t.j0 - 1) / CS)); j <= Math.min(CH - 1, Math.floor((t.j1 + 1) / CS)); j++)
       for (let i = Math.max(0, Math.floor((t.i0 - 1) / CS)); i <= Math.min(CH - 1, Math.floor((t.i1 + 1) / CS)); i++) this.groundTile(i, j);
     for (const i of this.loose) if ((this.pos[i * 7] - x) ** 2 + (this.pos[i * 7 + 2] - z) ** 2 < radius * radius * 4) { this.body[i].wakeUp(); this.restT[i] = 0; }
-    this.ev.push({ e: 'crater', p: [x, z], r: radius, d: depth });
   }
 
   setFrost(i, v) {
@@ -465,13 +473,20 @@ export class Sim {
 
   steam(i) { const o = i * 7; this.ev.push({ e: 'steam', p: [this.pos[o], this.pos[o + 1], this.pos[o + 2]], r: 0.8 }); }
 
-  freeze(x, y, z, R) {
+  // A breath of silence, then the cold runs outwards faster than anything can flee it.
+  deepFreeze(p, R, dmg = 1) {
+    this.ev.push({ e: 'zero', p, r: R });
+    this.fuses.push({ t: this.time + 2.03, f: () => { this.ev.push({ e: 'zeroEnd', p, r: R }); this.chainSet.clear(); this.blast(p[0], p[1] + 1, p[2], R * 1.02, 5 * dmg, { kind: KIND.zero, up: 0.3 }); } });
+    for (let k = 1; k <= 9; k++) this.fuses.push({ t: this.time + 0.34 + 0.5 * (k / 9), f: () => this.freeze(p[0], p[1], p[2], R * (1 - (1 - k / 9) ** 1.7), true) });
+  }
+
+  freeze(x, y, z, R, quiet) {
     const f = (i) => { const o = i * 7; if ((this.pos[o] - x) ** 2 + (this.pos[o + 1] - y) ** 2 + (this.pos[o + 2] - z) ** 2 < R * R) this.setFrost(i, 1); };
     this.near(x, y, z, R, f);
     for (const i of this.loose) f(i);
     for (const c of this.chunks) if (!c.dead) for (const i of c.ids) f(i);
     for (const q of this.foes) if (Math.hypot(q.x - x, q.y - y, q.z - z) < R + 0.5) this.freezeFoe(q, 5);
-    this.ev.push({ e: 'freeze', p: [x, y, z], r: R });
+    if (!quiet) this.ev.push({ e: 'freeze', p: [x, y, z], r: R });
   }
 
   // A frozen block bursts into splinters, and the frost carries the crack to its neighbours.
@@ -635,6 +650,7 @@ export class Sim {
       case KIND.frostfire: this.frostfire(p, tag, 40 + s.r * 130 * s.dmg); return true;
       case KIND.glacier: this.glacier(p, s.r, s.dmg); return true;
       case KIND.hole: this.openWell(p, 8 + s.r * 7, s.dmg); return true;
+      case KIND.zero: this.deepFreeze(p, 7 + s.r * 6, s.dmg); return true;
       case KIND.ice: {
         if (!isBlock) { this.ev.push({ e: 'hit', p, r: s.r, k: s.kind, v: sp, on: mat, i: -1, d }); this.freeze(p[0], p[1], p[2], 1.5); return true; }
         // Goes straight through, freezing as it goes.
@@ -699,7 +715,7 @@ export class Sim {
 
   // Cold and heat at once: first everything freezes, then the steam wants out.
   shock(p, R, dmg = 1) {
-    this.freeze(p[0], p[1], p[2], R);
+    this.ev.push({ e: 'chill', p, r: R }); this.freeze(p[0], p[1], p[2], R, true);
     this.fuses.push({ t: this.time + 0.62, f: () => {
       this.ev.push({ e: 'shock', p, r: R });
       this.chainSet.clear();
@@ -728,7 +744,7 @@ export class Sim {
         s.left--;
         this.heat[i] = 2; this.frost[i] = 0.4; this.since[i] = this.time; this.lookDirty[i] = 1; // 2: the blue flame
         this.chain.push({ i, t: this.time + 1.25 + this.r() * 0.9, e: 1.5, depth: 99 });
-        for (const j of this.g.adj[i]) if (!s.seen.has(j)) { s.seen.add(j); s.q.push([j, 0]); }
+        for (const j of this.g.adj[i]) if (!s.seen.has(j)) { s.seen.add(j); s.q.push([j, 0]); if (this.r() < 0.3) this.ev.push({ e: 'leap', a: [this.pos[i * 7], this.pos[i * 7 + 1], this.pos[i * 7 + 2]], b: [this.pos[j * 7], this.pos[j * 7 + 1], this.pos[j * 7 + 2]] }); }
       }
       if (!s.q.length || s.left <= 0) this.spread.splice(k, 1);
     }
@@ -737,21 +753,20 @@ export class Sim {
   // Ice grows out of the ground and through whatever stands on it.
   glacier(p, r, dmg = 1) {
     const R = 3.4 + r * 3.6, n = Math.round(9 + r * 11);
-    this.freeze(p[0], p[1], p[2], R * 1.25);
+    this.ev.push({ e: 'glacier', p, r: R }); this.freeze(p[0], p[1], p[2], R * 1.25, true);
     this.blast(p[0], p[1], p[2], R * 0.55, 1.6 * dmg, { up: 1.2, kind: KIND.ice });
-    this.ev.push({ e: 'glacier', p, r: R });
     for (let k = 0; k < n; k++) {
       const a = k * 2.4 + this.r() * 0.5, q = Math.sqrt((k + 0.4) / n), d = q * R, x = p[0] + Math.cos(a) * d, z = p[2] + Math.sin(a) * d;
       const y = floorAt(this.H, x, z);
-      if (Math.abs(y - p[1]) > 6) continue;
-      const h = (1.15 - q * 0.7) * (2.2 + r * 3.4) * (0.75 + this.r() * 0.5), wd = h * (0.16 + this.r() * 0.06);
+      const me = Math.hypot(x - this.pl.x, z - this.pl.z); if (Math.abs(y - p[1]) > 6 || me < 2.4) continue; // nobody is walled in by the own spell
+      const h = (1.15 - q * 0.7) * (2.2 + r * 3.4) * (0.75 + this.r() * 0.5) * (0.3 + 0.7 * smooth(2.4, 9, me)), wd = h * (0.16 + this.r() * 0.06);
       const tilt = 0.12 + q * 0.62, i = this.spare(MAT.ice, SHAPE.shard, [wd, h / 2, wd]);
       if (i < 0) break;
       // Leaning outwards.
       const ax = Math.sin(a), az = -Math.cos(a), s = Math.sin(tilt / 2), yaw = this.r() * TAU;
       const rot = quatMul([ax * s, 0, az * s, Math.cos(tilt / 2)], [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)]);
       const up = quatRot(rot, 0, h / 2 - 0.35, 0);
-      this.placeIce(i, x + up[0], y + up[1], z + up[2], rot, 0.05 + q * 0.28 + this.r() * 0.06);
+      const wait = 0.05 + q * 0.28 + this.r() * 0.06; this.placeIce(i, x + up[0], y + up[1], z + up[2], rot, wait); this.fuses.push({ t: this.time + wait, f: () => this.ev.push({ e: 'spike', p: [x, y, z], h }) });
     }
   }
 
@@ -833,12 +848,12 @@ export class Sim {
     const { R } = this, r = o.r, kind = o.kind || 0;
     // Never starts inside a slope.
     if (r > 0.3) for (let i = 0; i < 17; i++) { const d = i ? r * (i > 8 ? 0.85 : 0.5) : 0, a = i * 0.785; o.y = Math.max(o.y, floorAt(this.H, o.x + Math.cos(a) * d, o.z + Math.sin(a) * d) + Math.sqrt(r * r - d * d) + 0.03); }
-    const dens = kind === KIND.ice || kind === KIND.glacier ? 0.75 : kind === KIND.moon ? 0.6 : 0.42;
+    const dens = kind === KIND.ice || kind === KIND.glacier || kind === KIND.zero ? 0.75 : kind === KIND.moon ? 0.6 : 0.42;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(o.x, o.y, o.z).setLinvel(o.vx || 0, o.vy || 0, o.vz || 0)
-      .setAngvel({ x: (o.vz || 0) / r, y: 0, z: -(o.vx || 0) / r }).setLinearDamping(0.03).setAngularDamping(0.05).setCcdEnabled(true).setCanSleep(true));
+      .setAngvel(o.kind === KIND.shock ? bore(o.vx || 0, o.vy || 0, o.vz || 0, 8.5) : { x: (o.vz || 0) / r, y: 0, z: -(o.vx || 0) / r }).setLinearDamping(0.03).setAngularDamping(0.05).setCcdEnabled(true).setCanSleep(true));
     // In contacts it is five times as heavy as snow is, so that rubble does not push it about.
     const col = this.world.createCollider(R.ColliderDesc.ball(r).setDensity(dens * 5 * (o.heavy ? 1.7 : 1)).setFriction(kind === KIND.ice ? 0.35 : 1.1).setRestitution(0).setCollisionGroups(grp(B.ball)), body);
-    const b = { id: this.nextId++, r, r0: r, kind, body, col, born: this.time, made: this.time, stuck: [], still: 0, dmg: 1, grow: 1, own: 0, max: 5, life: 26, heft: dens * (o.heavy ? 1.7 : 1) * 4.19, tear: -9, x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, air: 1, ...o, dead: false };
+    const b = { id: this.nextId++, r, r0: r, kind, body, col, born: this.time, made: this.time, stuck: [], still: 0, dmg: 1, grow: 1, own: 0, max: 5, life: 26, heft: dens * (o.heavy ? 1.7 : 1) * 4.19, tear: -9, x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, vx0: o.vx || 0, vy0: o.vy || 0, vz0: o.vz || 0, air: 1, ...o, dead: false };
     this.tags.set(col.handle, T_BALL + b.id);
     this.balls.push(b);
     const mine = this.balls.filter((q) => !q.dead && !q.wave);
@@ -853,16 +868,28 @@ export class Sim {
       const v = b.body.linvel(this.v3), p = b.body.translation(this.q3);
       b.x = p.x; b.y = p.y; b.z = p.z; b.vx = v.x; b.vy = v.y; b.vz = v.z;
       let sp = Math.hypot(v.x, v.y, v.z);
-      const age = this.time - b.born, ground = floorAt(this.H, b.x, b.z), touching = b.y - b.r < ground + 0.12;
+      // On a slope it is the side of the ball that touches, not its lowest point.
+      const age = this.time - b.born, ground = floorAt(this.H, b.x, b.z), gx = (floorAt(this.H, b.x + 0.6, b.z) - floorAt(this.H, b.x - 0.6, b.z)) / 1.2, gz = (floorAt(this.H, b.x, b.z + 0.6) - floorAt(this.H, b.x, b.z - 0.6)) / 1.2, cs = 1 / Math.hypot(gx, 1, gz), touching = (b.y - ground) * cs - b.r < 0.12, hit = (b.vx0 * gx - b.vy0 + b.vz0 * gz) * cs;
       const onIce = heightAt(this.H, b.x, b.z) < LAKE.level;
-      if (touching && b.air > 0.35 && b.vy0 < -5) {
-        const k = -b.vy0;
+      if (touching && b.air > 0.35 && hit > (b.kind === KIND.ice ? 3.2 : 5)) {
+        const k = hit;
         this.ev.push({ e: 'thump', p: [b.x, ground, b.z], r: b.r, v: k, k: b.kind });
         if (b.heavy) this.blast(b.x, ground, b.z, b.r * 2.6, 0.9 + b.r * 0.7, { up: 1.3, boss: 0 });
-        if (b.r > 1.3 && k > 8 && !onIce) this.crater(b.x, b.z, b.r * 1.1, b.r * 0.16);
+        if (b.r > 1.3 && k > 8 && !onIce && b.kind !== KIND.ice) this.crater(b.x, b.z, b.r * 1.1, b.r * 0.16);
+        // Ice does not roll out: it leaps on, twice, and a crown of crystals stands where it struck. The third time it shatters and its splinters fly on.
+        if (b.kind === KIND.ice && b.r > 0.75 && !b.wave && this.pl.ride !== b && this.stopT <= 0) {
+          const f = Math.hypot(v.x, v.z), dx = v.x / (f + 1e-3), dz = v.z / (f + 1e-3), at = [b.x, ground, b.z]; b.hops = (b.hops || 0) + 1;
+          if (b.hops > 2 || f < 3) {
+            this.burst(b, Math.max(15, k)); this.ev.push({ e: 'hail', p: [b.x, b.y, b.z], d: [dx, dz], r: b.r });
+            [4.5, 8.5, 12.5].forEach((q, j) => { const x = at[0] + dx * q, z = at[2] + dz * q; this.fuses.push({ t: this.time + 0.1 + j * 0.09, f: () => this.blast(x, floorAt(this.H, x, z) + 0.4, z, 2.6 + b.r * 0.7, (0.7 + b.r * 0.6) * b.dmg, { freeze: true, up: 0.4 }) }); });
+            continue;
+          }
+          const s = Math.max(f * 1.04, 9) / (f + 1e-3); v.x *= s; v.z *= s; v.y = 10.4 - b.hops * 1.5 + Math.max(v.x * gx + v.z * gz, -4); b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true); b.vx = v.x; b.vy = v.y; b.vz = v.z;
+          this.ev.push({ e: 'iceHop', p: at, d: [dx, dz], r: b.r, n: b.hops }); this.blast(at[0], ground + 0.5, at[2], b.r * 2.1 + 1.4, (0.6 + b.r * 0.7) * b.dmg, { freeze: true, up: 0.6 });
+        }
       }
       b.air = touching ? 0 : b.air + DT;
-      b.vy0 = v.y;
+      b.vx0 = v.x; b.vy0 = v.y; b.vz0 = v.z;
       if (b.wave && b.air > 0.05) { v.y -= 28 * DT; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true); }
 
       if (this.pl.ride === b) {
@@ -884,7 +911,7 @@ export class Sim {
       }
 
       if (sp > 1.2) this.plow(b, v, sp);
-      if (b.kind === KIND.fire || b.kind === KIND.shock || b.kind === KIND.frostfire || b.kind === KIND.hole || b.kind === KIND.glacier) {
+      if (BURSTS.has(b.kind)) {
         if (b.touched || (touching && age > 0.08)) this.detonate(b);
       } else if (this.pl.ride !== b) {
         b.still = sp < 1.1 ? b.still + DT : 0;
@@ -919,7 +946,7 @@ export class Sim {
       const i = t, st = this.st[i];
       if (st === ST.HELD || st === ST.CHUNK || st === ST.ICE) {
         b.touched = true;
-        if (b.kind === KIND.fire || b.kind === KIND.shock || b.kind === KIND.frostfire || b.kind === KIND.hole || b.kind === KIND.glacier) { b.on = i; continue; }
+        if (BURSTS.has(b.kind)) { b.on = i; continue; }
         const need = this.tough(i) * 1.15;
         if (need > e) continue;
         e -= need; lost += Math.min(this.g.mass[i], mass * 0.2); if (s0 === undefined) { s0 = this.time - b.tear > 0.7; first = s0; }
@@ -977,6 +1004,7 @@ export class Sim {
     else if (b.kind === KIND.frostfire) this.frostfire(p, b.on ?? 1e9, (70 + r * 230) * b.dmg);
     else if (b.kind === KIND.hole) this.openWell(p, 9 + r * 6.5, b.dmg * (1 + r * 0.4));
     else if (b.kind === KIND.glacier) this.glacier(p, 0.45 + r * 0.8, b.dmg);
+    else if (b.kind === KIND.zero) this.deepFreeze(p, 10 + r * 3.5, b.dmg * (1 + r * 0.3));
   }
 
   burst(b, v = 0, quiet = false) {
@@ -1012,7 +1040,8 @@ export class Sim {
       if (this.stopT <= 0 && this.time - b.tear < 0.05) {
         const s = Math.hypot(b.kx, b.ky, b.kz) + 1e-6, a = (v.x * b.kx + v.y * b.ky + v.z * b.kz) / s, k = (s * 0.985 - a) * 0.92;
         if (k > 0) b.body.setLinvel({ x: v.x + (b.kx / s) * k, y: v.y + (b.ky / s) * k, z: v.z + (b.kz / s) * k }, true);
-      } else if (this.stopT <= 0 && dv > 9 + b.r * 1.4 && sp0 > 9 && this.time - b.made > 0.35 && b.kind !== KIND.moon) {
+        if (b.kind === KIND.ice && s < 7 && this.pl.ride !== b) { this.burst(b, 15); continue; }
+      } else if (this.stopT <= 0 && (b.kind === KIND.ice && this.pl.ride !== b ? dv > 5 && sp0 > 6 : dv > 9 + b.r * 1.4 && sp0 > 9) && this.time - b.made > 0.35 && b.kind !== KIND.moon) {
         // The ground only makes it bounce and roll on; a wall that holds is the end of it.
         const low = p.y - b.r < floorAt(this.H, p.x, p.z) + 0.3 && Math.hypot(v.x - b.vx, v.z - b.vz) < 13 + b.r * 1.4;
         if (!low && (b.kind === KIND.snow || b.kind === KIND.ice)) { this.burst(b, sp0); continue; }
@@ -1035,8 +1064,8 @@ export class Sim {
   // A sky-fall: moon or comet, straight at a point.
   skyfall(kind, x, z, o = {}) {
     const y = floorAt(this.H, x, z);
-    this.rains.push({ kind, x, y, z, t: 0, life: o.life || (kind === KIND.moon ? 3.4 : 1.7), r: o.r || (kind === KIND.moon ? 7.5 : 2.6), dmg: o.dmg || 1, dx: o.dx || 0, dz: o.dz || 0, id: this.nextId++ });
-    this.ev.push({ e: 'skyfall', k: kind, p: [x, y, z], r: o.r || (kind === KIND.moon ? 7.5 : 2.6), life: o.life || (kind === KIND.moon ? 3.4 : 1.7), id: this.nextId - 1, d: [o.dx || 0, o.dz || 0] });
+    this.rains.push({ kind, x, y, z, t: 0, life: o.life || (kind === KIND.moon ? 3.4 : 1.7), r: o.r || (kind === KIND.moon ? 11 : 5), dmg: o.dmg || 1, dx: o.dx || 0, dz: o.dz || 0, id: this.nextId++ });
+    this.ev.push({ e: 'skyfall', k: kind, p: [x, y, z], r: o.r || (kind === KIND.moon ? 11 : 5), life: o.life || (kind === KIND.moon ? 3.4 : 1.7), id: this.nextId - 1, d: [o.dx || 0, o.dz || 0] });
   }
 
   stepSky() {
@@ -1056,15 +1085,19 @@ export class Sim {
       this.rains.splice(k, 1);
       const p = [q.x, q.y, q.z];
       if (q.kind === KIND.moon) {
-        this.ev.push({ e: 'moonfall', p, r: q.r });
-        this.blast(q.x, q.y + 1, q.z, 21, 17 * q.dmg, { crater: 12, depth: 3.1, up: 0.7, kind: KIND.moon, dust: true });
-        for (let i = 0; i < 9; i++) {
-          const a = (i / 9) * TAU + this.r() * 0.4, r = 1.1 + this.r() * 1.1, v = 11 + this.r() * 5;
-          this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 4, y: q.y + 3 + r, z: q.z + Math.sin(a) * 4, vx: Math.cos(a) * v, vy: 5 + this.r() * 3, vz: Math.sin(a) * v, wave: true, life: 6, heavy: true });
-        }
+        this.ev.push({ e: 'moonHit', p, r: q.r });
+        this.blast(q.x, q.y + 1, q.z, 13, 15 * q.dmg, { crater: 15, depth: 3.6, up: 0.5, kind: KIND.moon, dust: true });
+        this.fuses.push({ t: this.time + 0.7, f: () => {
+          this.ev.push({ e: 'moonfall', p, r: q.r });
+          this.blast(q.x, q.y + 1, q.z, 25, 17 * q.dmg, { up: 0.7, kind: KIND.moon, dust: true });
+          for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * TAU + this.r() * 0.4, r = 1.1 + this.r() * 1.1, v = 11 + this.r() * 5;
+            this.ball({ kind: 0, r, x: q.x + Math.cos(a) * 8, y: q.y + 3 + r, z: q.z + Math.sin(a) * 8, vx: Math.cos(a) * v, vy: 5 + this.r() * 3, vz: Math.sin(a) * v, wave: true, life: 6, heavy: true });
+          }
+        } });
       } else {
         this.ev.push({ e: 'boom', p, r: 15, k: KIND.comet });
-        this.blast(q.x, q.y + 1, q.z, 15.5, 15 * q.dmg, { ignite: true, crater: 8, depth: 2.4, up: 0.6, kind: KIND.fire, dust: true });
+        this.blast(q.x, q.y + 1, q.z, 18, 15 * q.dmg, { ignite: true, crater: 10, depth: 2.8, up: 0.6, kind: KIND.fire, dust: true });
       }
     }
   }
@@ -1143,7 +1176,7 @@ export class Sim {
     for (const c of this.chunks) if (!c.dead) { const ids = c.ids; c.ids = []; this.killChunk(c); for (const i of ids) { this.owner[i] = null; this.col[i] = null; this.st[i] = ST.GHOST; live.add(i); } }
     // What was already sinking into the snow has no body any more: it comes along too.
     for (const s of this.sinking) { this.st[s.i] = ST.GHOST; live.add(s.i); }
-    this.chunks = []; this.sinking = []; this.chain = []; this.spread = [];
+    this.chunks = []; this.sinking = []; this.chain = []; this.spread = []; this.rains = []; this.wells = []; this.shots = []; this.fuses = this.fuses.filter((f) => f.t > this.time + 4);
     for (const [i] of this.fires) { this.heat[i] = 0; this.lookDirty[i] = 1; }
     this.fires.clear();
     const gone = this.goneLog.filter((g) => g.t > target && g.i < this.w.firstExtra);
@@ -1172,6 +1205,7 @@ export class Sim {
       for (const e of f) if (Math.abs(e.x - this.pos[o]) < 0.9 && Math.abs(e.z - this.pos[o + 2]) < 0.9 && Math.abs(e.y - this.pos[o + 1]) < 1.2) this.hurtFoe(e, 30, 0, 0);
     }
     for (const i of b.live) if (this.relT[i] > s.t) { b.live.delete(i); this.rejoin(i); }
+    while (this.dug.length && this.dug[this.dug.length - 1].t > s.t) { const h = this.dug.pop(), x = (h.i0 + h.i1) / 2 - HALF, z = (h.j0 + h.j1) / 2 - HALF; putGround(this.H, h); this.remould(h, x, z, (h.i1 - h.i0) / 3.5); this.ev.push({ e: 'uncrater', p: [x, z], r: (h.i1 - h.i0) / 3.5 }); }
     if (k <= b.k0) {
       for (const i of b.live) { this.looseAt[i] = -1; this.makeLoose(i, 0, 0, 0, 0.1); }
       this.histN = b.k0 + 1;

@@ -32,7 +32,7 @@ export class Post {
       uCol: { value: null }, uDepth: { value: null }, uHalf: { value: null }, uAO: { value: null }, uSoft: { value: null }, uVol: { value: null }, uBloom: { value: null },
       uTan: { value: new THREE.Vector2() }, uZ: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uHalfPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() },
       uCamM: { value: new THREE.Matrix4() },
-      uWave: { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, 0, 0)) }, uAspect: { value: 1 }, uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) },
+      uWave: { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, 0, 0)) }, uAspect: { value: 1 }, uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLensZ: { value: new THREE.Vector3() },
       uGrade: { value: new THREE.Vector4(1, 0, 0, 0) }, uCold: { value: 0 }, uHurt: { value: 0 }, uWhite: { value: 0 }, uFade: { value: 0 }, uSharp: { value: 0.35 }, uVolK: { value: 1 }, uAOk: { value: 1 }, uGlowK: { value: 1 }, uRewind: { value: 0 },
     };
     const u = { ...U, ...this.u };
@@ -67,11 +67,11 @@ export class Post {
         for(int y=0;y<2;y++) for(int x=0;x<2;x++){ vec2 o=vec2(x,y); vec2 uv=(b+o+.5)*uHalfPx; float k=(x==0?1.-f.x:f.x)*(y==0?1.-f.y:f.y)+.02; k/=1e-3+abs(texture2D(uHalf,uv).r-z)/(.2+z*.02)+.05; s+=texture2D(uSoft,uv)*k; w+=k; }
         s/=w; gl_FragColor=vec4(s.rgb+texture2D(uVol,vUv).rgb*uVolK*(1.-s.a*.6),s.a); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, transparent: true });
     this.mDown = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform vec4 uGrade; uniform float uFirst;
-      vec3 g(vec2 o){ vec3 c=texture2D(uCol,vUv+o*uPx).rgb; if(uFirst>.5){ c=min(c*uGrade.x,vec3(40.)); float l=max(c.r,max(c.g,c.b)); c*=smoothstep(1.02,2.7,l)*.8; c/=1.+l*.06; } return c; }
+      vec3 g(vec2 o){ vec3 c=texture2D(uCol,vUv+o*uPx).rgb; if(uFirst>.5){ c=min(c*uGrade.x,vec3(40.)); float l=max(c.r,max(c.g,c.b)); if(!(c.r+c.g+c.b>=0.)){ c=vec3(0.); l=0.; } c*=smoothstep(1.02,2.7,l)*.8; c/=1.+l*.06; } return c; }
       void main(){ vec3 a=g(vec2(-2.,2.)),b=g(vec2(0.,2.)),c=g(vec2(2.,2.)),d=g(vec2(-2.,0.)),e=g(vec2(0.)),f=g(vec2(2.,0.)),h=g(vec2(-2.,-2.)),i=g(vec2(0.,-2.)),j=g(vec2(2.,-2.)),k=g(vec2(-1.,1.)),l=g(vec2(1.,1.)),m=g(vec2(-1.,-1.)),n=g(vec2(1.,-1.));
         gl_FragColor=vec4(e*.125+(a+c+h+j)*.03125+(b+d+f+i)*.0625+(k+l+m+n)*.125,1.); }`, { ...u, uFirst: { value: 0 } });
     this.mUp = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform float uK; void main(){ vec3 c=texture2D(uCol,vUv).rgb*4.; for(int i=0;i<4;i++){ vec2 o=vec2(i<2?1.:-1.,(i&1)==0?1.:-1.); c+=texture2D(uCol,vUv+o*uPx).rgb; c+=2.*texture2D(uCol,vUv+(i<2?vec2(o.y,0.):vec2(0.,o.y))*uPx).rgb; } gl_FragColor=vec4(c/16.*uK,1.); }`, { ...u, uK: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
-    this.mGrade = pass(`${HEAD} varying vec2 vUv; uniform sampler2D uCol,uBloom; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uRewind; uniform vec4 uGrade; uniform vec4 uLens[3];
+    this.mGrade = pass(`${HEAD} varying vec2 vUv; uniform sampler2D uCol,uBloom; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uRewind; uniform vec4 uGrade; uniform vec4 uLens[3]; uniform vec3 uLensZ; uniform highp sampler2D uDepth; ${LIN}
       // Straight through the middle, a soft toe, a long shoulder; bright colours lean to white late.
       vec3 film(vec3 x){ float pk=max(x.r,max(x.g,x.b)); x=mix(x,vec3(dot(x,vec3(.3,.55,.15))),smoothstep(1.4,9.,pk)*.55);
         const float m=.22,S0=.532,S1=.532,C2=1./(1.-.532); vec3 w0=1.-smoothstep(vec3(0.),vec3(m),x),w2=step(vec3(S0),x),w1=1.-w0-w2; vec3 T=m*pow(max(x,vec3(1e-6))/m,vec3(1.30)),S=1.-(1.-S1)*exp(-C2*(x-S0)); x=T*w0+x*w1+S*w2;
@@ -79,8 +79,10 @@ export class Post {
       void main(){ vec2 uv=vUv,d=vec2(0.); float edge=0.;
         for(int i=0;i<${WAVES};i++){ vec4 w=uWave[i]; if(w.w<=.001) continue; vec2 v=(vUv-w.xy)*vec2(uAspect,1.); float l=length(v),q=(l-w.z)/(.03+w.z*.16); float k=exp(-q*q)*w.w; d-=v/(l+1e-4)*k*.035/vec2(uAspect,1.); edge+=k; }
         // light bends round the hole
-        for(int i=0;i<3;i++){ vec4 w=uLens[i]; if(w.w<=.001) continue; vec2 v=(vUv-w.xy)*vec2(uAspect,1.); float l=length(v)+1e-4,q=w.z*1.05; float k=q*q/(l*l)*smoothstep(q*1.2,q*1.9,l)*smoothstep(q*9.,q*2.2,l)*w.w; float an=k*2.4; vec2 u=mat2(cos(an),sin(an),-sin(an),cos(an))*v; d+=(u*(1.+k*.95)-v)/vec2(uAspect,1.); } // everything leans in and turns, the black middle stays black
-        uv+=d; float ca=uHurt*.004+uRewind*.004+edge*.003; vec2 cv=(vUv-.5)*ca*2.;
+        vec2 bent=vec2(0.); float zb=1e9,zp=uLens[0].w+uLens[1].w+uLens[2].w>.001?lin(textureLod(uDepth,vUv,0.).r):0.;
+        for(int i=0;i<3;i++){ vec4 w=uLens[i]; if(w.w<=.001) continue; float hz=uLensZ[i]; w.w*=smoothstep(hz+.4,hz+3.5,zp); if(w.w<=.001) continue; zb=min(zb,hz); vec2 v=(vUv-w.xy)*vec2(uAspect,1.); float l=length(v)+1e-4,q=w.z*1.05; float far=min(q*9.,.26+q*1.5); float k=q*q/(l*l)*smoothstep(q*1.2,q*1.9,l)*smoothstep(far,min(q*2.2,far*.75),l)*w.w; float an=k*2.4; vec2 u=mat2(cos(an),sin(an),-sin(an),cos(an))*v; bent+=(u*(1.+k*.95)-v)/vec2(uAspect,1.); } // everything leans in and turns, the black middle stays black
+        if(zb<1e8&&lin(textureLod(uDepth,vUv+bent,0.).r)<zb+.4) bent=vec2(0.); // what stands in front of it is not bent, and not seen twice
+        uv+=d+bent; float ca=uHurt*.004+uRewind*.004+edge*.003; vec2 cv=(vUv-.5)*ca*2.;
         vec3 c; c.r=texture2D(uCol,uv+cv).r; c.g=texture2D(uCol,uv).g; c.b=texture2D(uCol,uv-cv).b;
         c*=uGrade.x; c+=texture2D(uBloom,uv).rgb*uGlowK;
         vec2 e=(vUv-.5)*vec2(min(uAspect/1.6,1.),1.); float vg=1.-dot(e,e)*.62; c*=vg;

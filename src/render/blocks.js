@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { quatRot } from '../core/util.js';
 import { MAT, SHAPE } from '../world/build.js';
-import { HEAD, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
+import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
 
@@ -354,7 +354,7 @@ function blockMaterial(uni, depth) {
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, defines: { DEPTH: 1 }, extra: { vertexColors: true, colorWrite: false } });
   return mat({
     vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true },
-    fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${SEE}${TABLES}
+    fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${ICE}${SEE}${TABLES}
     uniform highp sampler2DArray uTileN, uTileC;
     varying vec3 vP, vL, vN; varying vec3 vC; flat varying vec4 vQ; flat varying vec4 vA; flat varying vec4 vF; flat varying vec4 vS; flat varying vec3 vH;
     vec3 qrot(vec4 q, vec3 v){ vec3 t=2.*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }
@@ -397,12 +397,9 @@ function blockMaterial(uni, depth) {
         if(vF.z>.01||vF.y>.5){ float cr=smoothstep(.0,.8,vF.z+tC.r*.35-.1); alb*=mix(1.,.09,cr); rough=mix(rough,.95,cr); }
         c=lit(alb,N,V,vP,rough,metal,ao,sh,m==13?.4:.06,m==13?vec3(.2,.5,.7):vec3(0.));
         if(m==13){ // cut ice: deep blue where it is thick, white along the edges, with cracks that lie inside it
-          float nv=sat(dot(N,V)), y=sat((vL.y-vA.y*3.1)/(2.*vS.z)+.5), cr=0., w=1.; vec3 R=reflect(-V,N), vl=normalize(qrot(vec4(-vQ.xyz,vQ.w),-V)-nl*.5);
+          float y=sat((vL.y-vA.y*3.1)/(2.*vS.z)+.5), cr=0., w=1.; vec3 vl=normalize(qrot(vec4(-vQ.xyz,vQ.w),-V)-nl*.5);
           for(int k=1;k<4;k++){ vec3 q=vL+vl*vS.w*.55*float(k); float a1=abs(nz(q.xy*vec2(1.3,.55)+q.z*.9+float(k)*3.7)), b1=nz(q.zy*2.1-q.x*1.3); cr+=w*(smoothstep(.07,0.,a1)*.8+smoothstep(.35,.9,b1)*.35); w*=.62; }
-          vec3 deep=mix(vec3(.030,.135,.270),vec3(.17,.47,.66),sat(y*.85+.25*s2+pow(1.-nv,2.)*.3)), sky=skyLight(vec3(0.,1.,0.)); float thru=pow(sat(dot(-V,uSun)),3.);
-          vec3 in2=deep*(sky*1.25+uSunCol*(.25+.75*sh)*(.50+1.3*thru)); in2+=vec3(.50,.74,.90)*cr*(sky*.34+uSunCol*.16*(.3+.7*sh));
-          vec3 rime=vec3(.82,.91,1.)*(uSunCol*sat(dot(N,uSun))*sh*.32+skyLight(N)*.85); float e=smoothstep(.5,.95,vC.r+(tC.r-.5)*.3);
-          c=mix(in2,rime,sat(e*.5+smoothstep(.72,1.05,y+(tC.r-.5)*.35)*.55)); c=mix(c,skyLight(R)*1.15,(.05+.95*pow(1.-nv,5.))*.8)+uSunCol*sh*(pow(sat(dot(R,uSun)),260.)*7.+pow(sat(dot(R,uSun)),28.)*.30); }
+          float e=smoothstep(.45,.95,vC.r+(tC.r-.5)*.25); c=iceLit(N,V,vP,clamp(vS.w*(2.3-1.5*y),.12,2.2),sat(cr)*(.55+.45*y),e,smoothstep(.34,.0,y+(tC.r-.5)*.30)*.75+smoothstep(.90,1.12,y+(tC.r-.5)*.4)*.4,sh); }
         if(cling>.01) c=mix(c,snowLit(vec3(.88,.91,.97),normalize(mix(Ng,N,.4)),V,vP,1.,sh,.5),smoothstep(.2,.7,cling));
       }
       // burning: embers in the cracks, brighter where the char is thin

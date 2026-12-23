@@ -86,7 +86,7 @@ export class SnowMap {
           dep=pow(sat(1.-q1*q1),.6)*(.86+.14*sin(vU.x*13.+nz(vec2(vU.y*vR*1.3,vS*7.))*3.)); rim=smoothstep(.80,.98,q1)*smoothstep(1.26,1.02,q1)*(.72+nz(vU*vR*vec2(11.,7.)+vS*5.)*.75);
         } else if(vK.x<5.5){ // a snowball has burst here: a hollow with tongues, thrown forwards, and crumbs all round
           vec2 q=vU; q.y/=1.+vK.w/vR; float r=length(q), a=atan(q.x,q.y), f=q.y/(r+.02); float ray=nz(vec2(a*2.6+vS*40.,vS*17.))*.55+nz(vec2(a*7.+vS*11.,vS*5.+3.))*.45; float R=.56+ray*.34+max(f,0.)*.20; far=max(abs(q.x),abs(q.y));
-          dep=smoothstep(R,R*.30,r)*(1.-.35*smoothstep(.0,.8,nz(vU*vR*13.+vS*7.))); rim=smoothstep(R*.72,R*.98,r)*smoothstep(R*1.36,R*1.02,r)*(.85+ray*.7+nz(vU*vR*15.)*.5);
+          dep=smoothstep(R,R*.30,r)*(1.-.10*smoothstep(.0,.8,nz(vU*vR*7.+vS*7.))); rim=smoothstep(R*.72,R*.98,r)*smoothstep(R*1.36,R*1.02,r)*(.85+ray*.7+nz(vU*vR*min(15.,.2/tx)+vS*3.)*(vR>1.6?.30:.5));
           for(int i=0;i<2;i++){ float g=i==0?3.4:6.6; vec2 c=vU*g+vS*31.+float(i)*7., o=floor(c); float h=h21(o+vS*13.); vec2 m=vec2(h21(o+3.7),h21(o+9.1))-.5; float e=length(fract(c)-.5-m*.55), s=.16+.16*h21(o+5.3); rim=max(rim,smoothstep(s,s*.35,e)*step(.58,h)*smoothstep(1.24,.8,r)*(i==0?.85:.6)); }
         } else if(vK.x<6.5){ // turned: arms that run in towards the middle
           // a1.w: how many arms. All in metres, so that a deeper and wider stamp falls into the same grooves.
@@ -272,7 +272,7 @@ export class Terrain {
           vec2 sd=normalize(uSun.xz); float tn=uSun.y/length(uSun.xz); for(int i=1;i<4;i++){ float m=.045*float(i); fs=min(fs,1.-smoothstep(.0,.03,fin(fu+sd*m*uSnowFo.z)-fd-m*tn)); } fs=mix(1.,fs,fw); fd=max(-fd,0.)*fw; }
         // The low sun lays the shade of every heap and edge across the snow beside it.
         if(D<95.){ vec2 sd=normalize(uSun.xz); float tl=uSun.y/length(uSun.xz), s0=0.; for(int i=0;i<7;i++){ float m=.09+float(i)*(.085+.018*float(i)); s0=max(s0,(hgt(uv+sd*m*uSnowPx.z)-hc-m*tl)/(.030+m*.075)); } fs*=1.-smoothstep(-.10,1.,s0)*.92*smoothstep(95.,60.,D); }
-        float bare=max(melted(xz),mk.r);
+        float bare=max(melted(xz),mk.r); fs=mix(fs,1.,sat(mk.b*1.6)*.9); gs*=1.-.55*sat(mk.b*1.3); // what fire has gone over lies smooth
         // the edge of the melt is a soft step down
         float n1=nz(xz*.35), n2=nz(xz*1.7+3.);
         float steep=1.-1./sqrt(1.+dot(vG,vG));
@@ -330,7 +330,7 @@ export class Terrain {
     }
     // A plain sheet is enough to throw the hills' shadows.
     const sn = 192, sg = new THREE.PlaneGeometry(384, 384, sn, sn).rotateX(-Math.PI / 2);
-    const sm = new THREE.Mesh(sg, mat({ defines: { DEPTH: 1 }, vs: /* glsl */ `${HEIGHT} void main(){ vec3 h=ground(position.xz); gl_Position=projectionMatrix*viewMatrix*vec4(position.x,h.x-.12,position.z,1.); }`, fs: 'void main(){}', uniforms: { uH: this.uH }, side: THREE.DoubleSide, extra: { colorWrite: false } }));
+    const sm = new THREE.Mesh(sg, mat({ defines: { DEPTH: 1 }, vs: /* glsl */ `${HEIGHT} float H(ivec2 i){ return texelFetch(uH,clamp(i,ivec2(0),ivec2(${GRID - 1})),0).r; } void main(){ vec3 h=ground(position.xz); ivec2 i=ivec2(position.xz+${HALF}.5); float c=H(i)*2.; vec2 b=abs(vec2(H(i+ivec2(1,0))+H(i-ivec2(1,0)),H(i+ivec2(0,1))+H(i-ivec2(0,1)))-c); gl_Position=projectionMatrix*viewMatrix*vec4(position.x,h.x-.17-1.6*max(b.x,b.y),position.z,1.); }`, fs: 'void main(){}', uniforms: { uH: this.uH }, side: THREE.DoubleSide, extra: { colorWrite: false } }));
     sm.frustumCulled = false;
     shadows.add(sm);
   }

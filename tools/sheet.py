@@ -1,12 +1,20 @@
-# Puts several pictures from shots/game on one sheet: python tools/sheet.py out.jpg cols width name1 name2 ...
+# Puts pictures side by side: sheet.py OUT COLUMNS WIDTH name name:FROM-TO[:STEP] ...  (names inside shots/game)
+import os
 import sys
 from PIL import Image
-out, cols, w, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
-im = [Image.open(f"shots/game/{n}.jpg") for n in names]
-h = round(im[0].height * w / im[0].width)
-rows = -(-len(im) // cols)
-s = Image.new('RGB', (cols * w, rows * h))
-for k, i in enumerate(im):
-    s.paste(i.resize((w, h), Image.LANCZOS), (k % cols * w, k // cols * h))
-s.save(f'shots/game/{out}', quality=90)
-print(s.size)
+
+out, cols, width, asked = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), []
+for n in sys.argv[4:]:
+    if ':' in n:
+        n, span, *step = n.split(':')
+        a, b = (int(v) for v in (span.split('-') * 2)[:2])
+        asked += [f'{n}_{i:02d}' for i in range(a, b + 1, int(step[0]) if step else 1)]
+    else:
+        asked.append(n)
+im = [Image.open(f'shots/game/{n}.jpg') for n in asked if os.path.exists(f'shots/game/{n}.jpg')]
+h = round(width * im[0].height / im[0].width)
+sheet = Image.new('RGB', (cols * width, -(-len(im) // cols) * h))
+for i, p in enumerate(im):
+    sheet.paste(p.convert('RGB').resize((width, h), Image.LANCZOS), (i % cols * width, i // cols * h))
+sheet.save('shots/game/' + out, quality=90)
+print(out, sheet.size, len(im), 'pictures')

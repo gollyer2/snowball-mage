@@ -146,13 +146,29 @@ vec3 snowLit(vec3 alb, vec3 N, vec3 V, vec3 P, float ao, float sh, float glintAm
 }
 `;
 
+// Ice, for everything that is made of it: clear within, dyed blue by the way the light has to go, white along its edges
+// and where it is broken inside; the sky stands in it and a low sun shines through.
+export const ICE = /* glsl */ `
+// What a clear thing mirrors and bends: sky, sun, the lit snow below.
+vec3 around(vec3 d){ vec3 f=normalize(vec3(d.x,max(d.y,.0)+.02,d.z)); vec3 up=mix(haze(f),uZen*1.15+uFogCol*.10,smoothstep(.02,.65,d.y)), dn=vec3(.80,.87,.96)*(uSunCol*.34+uZen*.52); return mix(dn*mix(1.,.55,sat(-d.y)),up,smoothstep(-.10,.05,d.y)); }
+// way: metres of ice behind this spot · flaw: how broken it is in there · edge: on an edge · rime: covered with frost
+vec3 iceLit(vec3 N, vec3 V, vec3 P, float way, float flaw, float edge, float rime, float sh){
+  float nv=sat(dot(N,V)), F=.045+.955*pow(1.-nv,5.), thru=pow(sat(dot(-V,uSun)*.5+.5),5.); vec3 R=reflect(-V,N), X=normalize(refract(-V,N,.76)-N*.42), sky=skyLight(vec3(0.,1.,0.)), dye=exp(-way*vec3(1.55,.50,.20));
+  vec3 c=around(X)*dye*.82+uSunCol*pow(sat(dot(X,uSun)),14.)*sh*dye*1.5;
+  c+=vec3(.10,.42,.66)*(1.-dye.r)*(sky*.40+uSunCol*(.25+.75*sh)*(.06+.40*thru)); // light that has lost its way in it
+  c+=vec3(.80,.94,1.)*(sky*.46+uSunCol*(.3+.7*sh)*(.10+.32*thru))*flaw;
+  c=mix(c,around(R)*1.05,F)+uSunCol*sh*(pow(sat(dot(R,uSun)),320.)*18.+pow(sat(dot(R,uSun)),28.)*.5);
+  vec3 w=vec3(.84,.93,1.)*(uSunCol*sat(dot(N,uSun)*.75+.25)*sh*.62+skyLight(N)*.95)+uSunCol*thru*.12*sh;
+  return mix(c,w,sat(edge*.72+rime))+lamps(P,N,vec3(.5,.75,.95),.45); }
+`;
+
 // Two-channel map of what happened to the snow (depth of prints, ridges) and one of marks (bare,
 // frost, soot, wet), 288 m square around the middle of the valley.
 export const GROUND = /* glsl */ `
 uniform sampler2D uSnowA, uSnowB; uniform vec3 uSnowPx; uniform vec4 uHearth[5];
 vec2 snowUv(vec2 xz){ return xz*uSnowPx.z+.5; }
 // Whatever has been pressed down deep keeps no heap: a new track cuts through the edge of an older one.
-float heaped(vec2 a){ return a.g*(1.-.92*smoothstep(.075,.125,a.r)); }
+float heaped(vec2 a){ return a.g*(1.-.92*smoothstep(.030,.125,a.r)); }
 float melted(vec2 xz){
   float m=0.; float n=nz(xz*.55)*.9+nz(xz*1.9+7.)*.45;
   for(int i=0;i<5;i++){ float d=distance(xz,uHearth[i].xy); if(uHearth[i].z>.05) m=max(m,1.-smoothstep(uHearth[i].z-2.6,uHearth[i].z+.4,d+n*1.3)); }

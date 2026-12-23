@@ -12,7 +12,7 @@ const BOOMS = 12;
 export class Fx {
   constructor(engine, vol, H, uH) {
     this.e = engine; this.H = H; this.now = 0; this.t = 0;
-    this.booms = []; this.flashes = []; this.waves = []; this.holes = []; this.steady = [];
+    this.booms = []; this.flashes = []; this.waves = []; this.holes = []; this.lens = [];
     const box = new THREE.BoxGeometry(2, 2, 2);
     const m = mat({
       uniforms: { uVolT: { value: vol }, uHalf: engine.post.u.uHalf, uHalfPx: engine.post.u.uHalfPx }, transparent: true, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending,
@@ -26,9 +26,9 @@ export class Fx {
           float grow=1.-pow(1.-min(f*2.1,1.),3.5), cool=f; vec3 S=(k==2?vec3(.86,.90,.98):k==1?vec3(.30,.38,.52):vec3(.17,.145,.145));
           vec3 amb=skyLight(vec3(0.,1.,0.)), sunk=uSunCol, up=vec3(0.,R*.3,0.), so=vA.xyz+uSun*R*.5, Sh=vec3(sunQuick(so-up*.6),sunQuick(so),sunQuick(so+up)); if(k==2){ f=min(f*1.18,1.); sunk=mix(sunk,vec3(dot(sunk,vec3(.3,.55,.15))),.55); } // steam whitens what falls on it
           float Q=.46+R*.017; // big clouds are made of more billows, not of bigger ones
-          #define DENS(P,DD,NN) { float L0=length(P); vec3 q=(P)*Q+seed*7.; q-=(P)/(L0+.05)*grow*.16; q.y-=f*.14; vec4 n=texture(uVolT,q); vec4 m=texture(uVolT,q*2.4+.31-vec3(0.,f*.2,0.)); NN=n.g*.55+m.g*.45; float ed=(.24+.60*grow)*(.34+.62*n.g+.50*m.g); DD=smoothstep(ed,ed-.13,L0); float hole=smoothstep(.12,.95,f)*1.05; DD*=smoothstep(hole-.22,hole+.10,NN*.95+L0*.22); E0=ed-L0; }
+          #define DENS(P,DD,NN) { float L0=length(P); vec3 q=(P)*Q+seed*7.; q-=(P)/(L0+.05)*grow*.16; q.y-=f*.14; vec4 n=texture(uVolT,q); vec4 m=texture(uVolT,q*2.4+.31-vec3(0.,f*.2,0.)); NN=n.g*.55+m.g*.45; float ed=(.24+.60*grow)*(.34+.62*n.g+.50*m.g); DD=smoothstep(ed,ed-.13,L0); float hole=smoothstep(.10,.95,f)*1.12; DD*=smoothstep(hole-.16,hole+.07,NN*.86+L0*.34); E0=ed-L0; }
           for(int i=0;i<N;i++){ vec3 p=(ro+rd*(t0+(float(i)+j)*ds))/R; float d,nn,E0; DENS(p,d,nn); d*=smoothstep(1.,.80,f)*smoothstep(0.,.11*R,sc-(t0+(float(i)+j)*ds)); if(d<.004) continue;
-            float heat=clamp(E0*1.7+(1.-nn)*1.55-cool*2.5+.10,0.,1.6); vec3 em;
+            float heat=clamp(E0*mix(1.7,.35,smoothstep(.1,.5,f))+(1.-nn)*1.75-cool*2.1+.10,0.,1.6); vec3 em; if(k<2){ d*=mix(1.,smoothstep(.08,.42,heat),smoothstep(.05,.30,f)); if(d<.004) continue; } // fire burns away, it does not turn into a brown cloud
             if(k==1) em=mix(vec3(.01,.06,.7),mix(vec3(.08,.5,1.),vec3(.85,1.,1.),smoothstep(.6,1.2,heat)),smoothstep(.08,.6,heat))*heat*heat*13.;
             else if(k==2) em=vec3(.55,.75,1.)*heat*heat*3.*smoothstep(.20,.03,vB.x);
             else em=mix(vec3(.60,.035,.0),mix(vec3(1.,.27,.03),vec3(1.,.80,.42),smoothstep(.66,1.3,heat)),smoothstep(.06,.55,heat))*heat*heat*mix(2.6,7.,smoothstep(0.,.12,f));
@@ -52,12 +52,12 @@ export class Fx {
       const u = { uC: { value: new THREE.Vector4() }, uK: { value: new THREE.Vector4() } };
       const q = new THREE.Mesh(quad, mat({
         uniforms: u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
-        vs: 'uniform vec4 uC; varying vec2 vU; void main(){ vec4 mv=viewMatrix*vec4(uC.xyz,1.); mv.xy+=position.xy*uC.w*3.4; mv.z+=uC.w; vU=position.xy*3.4; gl_Position=projectionMatrix*mv; }',
+        vs: 'uniform vec4 uC; varying vec2 vU; void main(){ vec4 mv=viewMatrix*vec4(uC.xyz,1.); float z=length(mv.xyz), r=uC.w, n=max(z-r*1.2,.2), k=n/sqrt(max(z*z-r*r,1e-3)); vec3 d=mv.xyz/z, x=normalize(cross(vec3(0.,1.,0.),d)), y=cross(d,x); mv.xyz=d*n+(y*position.y-x*position.x)*r*3.4*k; vU=position.xy*3.4; gl_Position=projectionMatrix*mv; }',
         fs: /* glsl */ `${HEAD} varying vec2 vU; uniform vec4 uK; void main(){ float r=length(vU), a=atan(vU.y,vU.x), k=uK.x; float core=smoothstep(1.03,.97,r);
           float ring=exp(-pow((r-1.05)*17.,2.))*4.2+exp(-pow((r-1.15)*5.5,2.))*.95;
           vec2 d=vec2(vU.x,vU.y*2.9+vU.x*.35); float dr=length(d), da=atan(d.y,d.x); float sw=nz(vec2(da*3.+uTime*4.5-dr*1.6+uK.y,dr*3.5))*.5+.5; float disc=smoothstep(1.1,1.35,dr)*smoothstep(3.3,1.4,dr)*(sw*sw*1.9+.15)*(d.y>0.&&r<1.?0.:1.);
           float arms=pow(nz(vec2(a*2.+r*2.4+uTime*6.,uK.y))*.5+.5,2.)*smoothstep(3.3,1.1,r)*smoothstep(1.,1.3,r)*.55;
-          vec3 c=(mix(vec3(.50,.26,1.),vec3(.93,.86,1.),sat(ring*.25-.1))*ring+mix(vec3(.38,.18,1.),vec3(.85,.88,1.),sw)*disc*3.2+vec3(.35,.25,.95)*arms)*k; float al=max(core,sat(disc*.4))*k; gl_FragColor=vec4(c*(1.-core*.0),al); }`,
+          vec3 c=(mix(vec3(.50,.26,1.),vec3(.93,.86,1.),sat(ring*.25-.1))*ring+mix(vec3(.38,.18,1.),vec3(.85,.88,1.),sw)*disc*3.2+vec3(.35,.25,.95)*arms)*k*uK.w; float al=max(core,sat(disc*.4))*k; gl_FragColor=vec4(c*(1.-core*.0),al); }`,
       }));
       q.frustumCulled = false; q.renderOrder = 12; q.visible = false; engine.over.add(q);
       return { q, u };
@@ -110,18 +110,22 @@ export class Fx {
       W[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, R / (z * t) / 2, w.k * (1 - f) ** 1.6 * clamp(14 / z, 0.15, 1.2) * clamp01((R - 0.5) / 1.1));
     }
 
-    const lens = this.e.post.u.uLens.value;
+    const lens = this.e.post.u.uLens.value, lensZ = this.e.post.u.uLensZ.value;
     this.holes = this.holes.filter((h) => now - h.t < h.life && now >= h.t - 0.01);
+    // lens: holes that are still snowballs, told anew every frame: { p, r, a how much of it, f, seed }
+    const all = this.holes.map((h) => { const f = clamp01((now - h.t) / h.life), a = smooth(0, 0.08, f); return { p: h.p, f, a, seed: h.seed, r: (h.r * 0.080 + 0.38) * a * (1 + f * 0.7) * (f > 0.94 ? 1 - smooth(0.94, 1, f) * 0.85 : 1) }; }).concat(this.lens); this.lens.length = 0;
     this.holeM.forEach((m, i) => {
-      const h = this.holes[i];
+      const h = all[i];
       m.q.visible = !!h;
       if (!h) { lens[i].w = 0; return; }
-      const f = clamp01((now - h.t) / h.life), a = smooth(0, 0.08, f), r = (h.r * 0.075 + 0.35) * a * (1 + f * 0.7) * (f > 0.94 ? 1 - smooth(0.94, 1, f) * 0.85 : 1);
-      m.u.uC.value.set(h.p[0], h.p[1], h.p[2], r); m.u.uK.value.set(a, h.seed, f, 0);
+      const { f, a, r } = h;
+      m.u.uC.value.set(h.p[0], h.p[1], h.p[2], r);
       this.v.set(...h.p).applyMatrix4(cam.matrixWorldInverse);
       const z = -this.v.z;
-      if (z < 0.5) { lens[i].w = 0; return; }
-      lens[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, r / (z * t) / 2, a);
+      if (z < r + 0.5) { lens[i].w = 0; m.q.visible = false; return; }
+      lensZ.setComponent(i, z); const q = r / Math.sqrt(Math.max(z * z - r * r, 0.1)) / t / 2; // as large as it is seen; one right before the eye is dimmer and bends less
+      m.u.uK.value.set(a, h.seed, f, 1.1 - clamp01((q - 0.05) * 3) * 0.62);
+      lens[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, q, a * (h.bend ? Math.max(0.26, h.bend * (1 - clamp01((q - 0.05) * 8) * 0.68)) : 1));
     });
     this.fall.update(dt, cam);
   }

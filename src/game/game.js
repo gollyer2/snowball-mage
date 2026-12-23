@@ -5,6 +5,8 @@ import { Physics } from '../physics/client.js';
 import { Sound } from '../audio/sound.js';
 import { loadGeometries, loadGltf } from '../render/assets.js';
 import { Balls } from '../render/balls.js';
+import { Blast } from '../render/blast.js';
+import { Shells } from '../render/shell.js';
 import { Blocks } from '../render/blocks.js';
 import { Engine } from '../render/engine.js';
 import { Fx } from '../render/fx.js';
@@ -20,6 +22,8 @@ import { buildWorld } from '../world/layout.js';
 import { Boss } from './boss.js';
 import { Camera } from './camera.js';
 import { Foes } from './foes.js';
+import { Flight } from './flight.js';
+import { Impacts } from './impacts.js';
 import { Input } from './input.js';
 import { Mage } from './mage.js';
 import { Moves } from './moves.js';
@@ -74,12 +78,13 @@ export class Game {
     this.parts = new Particles(e, w, kit, vol);
     this.fx = new Fx(e, vol, w.H, this.terrain.uH);
     this.balls = new Balls(e, vol);
+    this.shells = new Shells(e, vol, this.terrain.uH); this.blast = new Blast(e, vol, this.terrain.uH, w.H);
     this.sight = new Sight(w, this.blocks);
     this.splats = new Splats(e, this.blocks);
     this.camera = new Camera(e.cam, this.sight, w.H);
     this.spells = new Spells(this);
     this.traces = new Traces(this);
-    this.react = new React(this);
+    this.react = new React(this); this.impacts = new Impacts(this); this.flight = new Flight(this);
     const [mage, cinder, boss] = await figures;
     this.mage = new Mage(this, mage); this.moves = new Moves(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
     this.story = new Story(this);
@@ -172,7 +177,7 @@ export class Game {
   state(m) {
     this.prev = this.cur || m; this.cur = m;
     this.blocks.apply(m); this.balls.state(m);
-    this.parts.now = m.clock; this.clock = m.clock;
+    this.parts.now = this.blast.now = m.clock; this.clock = m.clock;
     if (m.look.length) this.react.look(m.look);
     for (const e of m.ev) { if (e.e === 'spare') this.blocks.spare(e.i, e.m, e.s, e.h); }
     this.react.handle(m.ev);
@@ -182,7 +187,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
+    this.blocks.reset(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -225,7 +230,7 @@ export class Game {
     if (!this.paused) spells.update(dt);
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.charge || (spells.flying ? spells.flying.r : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
+    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.forge.on ? spells.forge.lift : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || camera.free || camera.mix > 0.02 ? 0 : 1);
 
@@ -237,13 +242,14 @@ export class Game {
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L);
-    this.react.update(dt, L); this.traces.update(this.paused ? 0 : dt * rate); this.splats.update(now);
+    this.impacts.update(L); this.react.update(dt, L); this.traces.update(this.paused ? 0 : dt * rate); this.splats.update(now);
     this.fx.flakes.update(this.paused ? 0 : dt, pl, this.stopped ? 0.15 : 1);
     const G = this.aims || (this.aims = []); G.length = 0;
     if (spells.mark) G.push({ k: 'aim', x: spells.mark[0], z: spells.mark[2], r: spells.markR, f: -1, c: spells.casting === 'moon' ? VIOLET : EMBER });
     for (const q of this.react.sky) G.push({ k: q, x: q.p[0], z: q.p[2], r: q.r * (q.k === 6 ? 2.6 : 3.4), f: clamp01((now - q.t) / q.life), c: q.k === 6 ? VIOLET : EMBER });
     if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.t / m.T), c: EMBER });
     this.fx.marks.show(G, dt);
+    this.shells.update(now); this.blast.update(now);
     this.fx.update(dt, now, e.cam, L);
     this.parts.update(now);
 

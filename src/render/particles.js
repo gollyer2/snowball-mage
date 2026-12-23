@@ -16,7 +16,7 @@ vec3 path(float t, out vec3 vel){
 }
 `;
 
-class Ring {
+export class Ring {
   constructor(n, geo, material, scene, order) {
     this.n = n; this.k = 0; this.max = 0;
     const g = new THREE.InstancedBufferGeometry();
@@ -54,6 +54,8 @@ class Ring {
   clear() { this.d.fill(-1e6); this.lo = 0; this.hi = this.n - 1; this.until = -1e9; this.max = 0; this.k = 0; }
 }
 
+// A ribbon: along (0 head .. 1 end), side.
+const stripGeo = (n) => { const g = new THREE.BufferGeometry(), p = [], ix = []; for (let i = 0; i <= n; i++) p.push(i / n, -1, 0, i / n, 1, 0); for (let i = 0; i < n; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); return g; };
 const quadGeo = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; };
 
 // A lump of packed snow: round, dented and smooth, as large as the one it takes the place of.
@@ -76,6 +78,7 @@ function lumpGeo(like) {
 export const P = { powder: 0, smoke: 1, flame: 2, steam: 3, blue: 4, dark: 5, mist: 6 };
 export const S = { spark: 0, flake: 1, crystal: 2, glow: 3, streak: 4 };
 export const C = { snow: 0, chip: 1, ice: 2, ember: 3 };
+export const T = { fire: 0, blue: 1, ice: 2, snow: 3, violet: 4 };
 
 export class Particles {
   constructor(engine, world, gltf, vol, dens = 1) {
@@ -176,50 +179,84 @@ export class Particles {
           if(k==0){ vec2 t=texture(uTileN,vec3(vO.xy*.55+vO.z*.31+vK.y,${TILES.indexOf('snow')}.)).rg*2.-1.; N=normalize(N+vec3(t.x,t.y*.5,t.y)*.45); }
           if(k==0) c=snowLit(vec3(.88,.91,.97),N,V,vP,1.,sh,.3)+vec3(.88,.91,.97)*(uSunCol*vec3(.80,1.,1.35)*.13+uBounce*.45)*(.75-.45*N.y);
           else if(k==2){ c=lit(vec3(.42,.68,.82),N,V,vP,.16,0.,1.,sh,.4,vec3(.2,.5,.7)); vec3 R=reflect(-V,N); c+=skyLight(R)*.35+uSunCol*pow(max(dot(R,uSun),0.),40.)*sh*1.5; }
-          else { c=lit(vC.rgb,N,V,vP,.85,0.,.9,sh,.1,vec3(0.)); if(k==3) c+=vec3(1.,.27,.04)*4.*pow(1.-vK.z,2.); }
+          else { c=lit(vC.rgb,N,V,vP,.85,0.,.9,sh,.1,vec3(0.)); if(k==3) c+=(vC.b>vC.r?vec3(.07,.34,1.15):vec3(1.,.27,.04))*5.*pow(1.-vK.z,2.)*(.55+.9*sat(1.-dot(N,V))); }
           gl_FragColor=vec4(fogged(c,vP),1.); }`,
     });
     this.lump = new Ring(1500, lumpGeo(clump), bitMat(false), engine.main, 3);
     this.chip = new Ring(1500, chip, bitMat(false), engine.main, 3);
-    this.rings = [this.soft, this.spark, this.lump, this.chip];
+    // The line a flying piece draws behind it: the way it has come, worked out from the same law.
+    // a2: width, how many seconds long, seed, kind · a3 colour, strength · a4: drag, pull, wobble, landing
+    this.tail = new Ring(620, stripGeo(16), mat({
+      uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
+      vs: /* glsl */ `${HEAD}${LIGHT}${MOTION} varying vec4 vU; varying vec4 vC; varying vec3 vL; flat varying float vK;
+        void main(){ float t=uNow-a0.w, tl=a4.w, L=a2.y, u=position.x; if(t<0.||t>min(a1.w,tl+L)){ gl_Position=vec4(2.,2.,2.,1.); return; }
+          float at=clamp(t-u*L,0.,tl); vec3 v,p=path(at,v), s=vec3(sin(at*11.+a2.z*40.),sin(at*8.7+a2.z*17.),cos(at*9.9+a2.z*29.)); p+=s*a4.z*u*(.3+u); vec3 V=uCam-p; float d=length(V); int k=int(a2.w+.5);
+          float w=a2.x*(k==3?(.35+1.1*sqrt(u))*(1.-u*u):(1.-u)*(.5+.5*smoothstep(0.,.08,u))), px=d*.0008, q=max(w,px); vec3 x=normalize(cross(v,V)+1e-5); p+=x*position.y*q;
+          vU=vec4(u,position.y,at,a2.z); vC=vec4(a3.rgb,a3.a*min(w/q,1.)*smoothstep(tl+L,tl+L*.35,t)*(k==3?smoothstep(3.5,9.,d):smoothstep(.4,1.6,d))); vK=a2.w; vL=k==3?(uSunCol*(.30+.62*sunQuick(p))+skyLight(vec3(0.,1.,0.)))*vec3(.84,.95,1.14):vec3(0.); gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
+      fs: /* glsl */ `${HEAD} varying vec4 vU; varying vec4 vC; varying vec3 vL; flat varying float vK;
+        void main(){ int k=int(vK+.5); float u=vU.x, e=1.-abs(vU.y), n=nz(vec2(vU.z*34.+vU.w*90.,vU.y*1.6+vU.w*31.))*.5+.5, n2=nz(vec2(vU.z*95.+vU.w*50.,vU.y*3.+vU.w*7.))*.5+.5;
+          if(k==3){ float a=0.; for(int i=0;i<2;i++){ vec2 g=vec2(vU.z*(i==0?52.:88.)+vU.w*90.,vU.y*(i==0?2.6:4.2)+vU.w*31.+float(i)*9.), c=floor(g), f=fract(g)-.5; vec2 r=h21(c)*.5+vec2(-.25); float s=h11(c.x*7.31+c.y*3.17+vU.w*50.); a=max(a,smoothstep(.40*s+.06,.10*s,length((f-r*.7)*vec2(1.,.9)))*step(u*1.25-.12,s)); } a*=smoothstep(0.,.3,e)*vC.a; gl_FragColor=vec4(vL*vC.rgb*a,a); return; } // crumbs torn off a lump of snow
+          float core=smoothstep(.45,1.,e), h=(1.-u)*(.55+.75*n)*(.5+.5*e)+core*(1.-u)*.7; vec3 c;
+          if(k==0) c=mix(vec3(.9,.07,.0),mix(vec3(1.,.30,.04),vec3(1.,.84,.50),smoothstep(.8,1.5,h)),smoothstep(.12,.75,h))*h*h*4.6;
+          else if(k==1) c=mix(vec3(.02,.10,.9),mix(vec3(.07,.45,1.),vec3(.80,.98,1.),smoothstep(.8,1.5,h)),smoothstep(.12,.75,h))*h*h*4.6;
+          else if(k==4) c=mix(vec3(.18,.06,.9),mix(vec3(.45,.30,1.),vec3(.95,.90,1.),smoothstep(.8,1.5,h)),smoothstep(.12,.75,h))*h*h*4.;
+          else c=vec3(.55,.85,1.)*(core*1.6+.35)*(1.-u)*(.6+.6*n);
+          c*=vC.rgb*vC.a*smoothstep(0.,.35,e)*smoothstep(-.05,.28,n*1.05-u*.55+.12); gl_FragColor=vec4(c,0.); }`,
+    }), engine.over, 18);
+    this.rings = [this.soft, this.spark, this.lump, this.chip, this.tail]; this.wait = 0; this.hots = []; // wait: seconds until what is thrown now begins · hots: glowing ground, where snow does not stay
   }
 
   floor(x, z) { return heightAt(this.H, x, z) + 0.05; }
+  hot(x, z, r, T) { this.hots = this.hots.filter((h) => this.now < h.end && this.now > h.end - 40); this.hots.push({ x, z, r2: r * r, end: this.now + T }); }
   r(a, b) { return a + (b - a) * this.rnd(); }
 
   // ----------------------------------------------------------------------------------------- one each
 
   puff(kind, x, y, z, vx, vy, vz, life, s0, s1, o = {}) {
     const c = o.c || WHITE;
-    this.soft.put(this.now, x, y, z, vx, vy, vz, life, s0, s1, this.rnd(), kind, c[0], c[1], c[2], o.a ?? 0.8, o.drag ?? 2.2, o.pull ?? 0.6, o.swirl ?? 1, o.floor ?? this.floor(x, z));
+    this.soft.put(this.now + this.wait, x, y, z, vx, vy, vz, life, s0, s1, this.rnd(), kind, c[0], c[1], c[2], o.a ?? 0.8, o.drag ?? 2.2, o.pull ?? 0.6, o.swirl ?? 1, o.floor ?? this.floor(x, z));
   }
   dot(kind, x, y, z, vx, vy, vz, life, s0, s1, c, o = {}) {
-    this.spark.put(this.now, x, y, z, vx, vy, vz, life, s0, s1, this.rnd(), kind, c[0], c[1], c[2], o.a ?? 1, o.drag ?? 0.8, o.pull ?? 9, o.swirl ?? 0, o.floor ?? this.floor(x, z));
+    this.spark.put(this.now + this.wait, x, y, z, vx, vy, vz, life, s0, s1, this.rnd(), kind, c[0], c[1], c[2], o.a ?? 1, o.drag ?? 0.8, o.pull ?? 9, o.swirl ?? 0, o.floor ?? this.floor(x, z));
   }
-  // A solid bit: finds out beforehand when it will reach the ground.
+  // A solid bit: finds out beforehand when it will reach the ground, and returns it.
   bit(ring, kind, x, y, z, vx, vy, vz, size, life, c = WHITE, spin = 1) {
     const g = 13, k = 0.12;
     let t = 0.05, tl = life;
-    for (let i = 0; i < 26; i++, t += t < 1 ? 0.07 : 0.16) {
+    for (let i = 0; i < 40; i++, t += t < 1 ? 0.07 : 0.16) {
       const e = Math.exp(-k * t), px = x + (vx * (1 - e)) / k, pz = z + (vz * (1 - e)) / k, vt = -g / k, py = y + vt * t + ((vy - vt) * (1 - e)) / k;
-      if (py < heightAt(this.H, px, pz) + 0.06) { tl = t - 0.03; break; }
+      if (py < heightAt(this.H, px, pz) + 0.06) {
+        tl = t - 0.03;
+        if (kind !== C.ember) for (const h of this.hots) if ((px - h.x) ** 2 + (pz - h.z) ** 2 < h.r2 && this.now + tl < h.end) { // it melts on the way down, and hisses
+          if (tl > 0.4 && this.rnd() < 0.4) { const w = this.wait; this.wait = w + tl - 0.05; this.puff(P.steam, px, py + 0.1, pz, 0, 1.6, 0, 0.55, size * 0.8, size * 3.4, { a: 0.28, pull: -0.8 }); this.wait = w; }
+          life = tl + 0.03; break;
+        }
+        break;
+      }
       if (t > life) break;
     }
-    ring.put(this.now, x, y, z, vx, vy, vz, life, size, size, this.rnd(), kind, c[0], c[1], c[2], 1, k, g, spin, tl);
+    ring.put(this.now + this.wait, x, y, z, vx, vy, vz, life, size, size, this.rnd(), kind, c[0], c[1], c[2], 1, k, g, spin, tl);
+    return tl;
+  }
+  // One that draws a line behind it. o: { w width, T seconds, k kind of line, c colour, a strength, wob }. Returns where and when it comes down.
+  streak(ring, kind, x, y, z, vx, vy, vz, size, life, o = {}, c = WHITE) {
+    const k = 0.12, g = 13, tl = ring ? this.bit(ring, kind, x, y, z, vx, vy, vz, size, life, c) : life, e = Math.exp(-k * tl), q = o.c || ONE;
+    this.tail.put(this.now + this.wait, x, y, z, vx, vy, vz, tl + (o.T ?? 0.4) + 0.05, o.w ?? size * 0.9, o.T ?? 0.4, this.rnd(), o.k ?? 0, q[0], q[1], q[2], o.a ?? 1, k, g, o.wob ?? 0.1, tl);
+    return { t: tl, x: x + (vx * (1 - e)) / k, z: z + (vz * (1 - e)) / k, on: tl < life };
   }
 
   // ---------------------------------------------------------------------------------------- bunches
 
   // Snow knocked into the air: lumps, a fast spray and a slow soft cloud.
   burst(x, y, z, size, o = {}) {
-    const d = this.dens, n = Math.round((o.n ?? 6 + size * 9) * d), c = o.c || WHITE, dir = o.dir, up = o.up ?? 1, sp = o.speed ?? 1, fl = this.floor(x, z);
+    const d = this.dens, n = Math.round((o.n ?? 6 + size * 9) * 0.55 * d), c = o.c || WHITE, dir = o.dir, up = o.up ?? 1, sp = o.speed ?? 1, fl = this.floor(x, z);
     for (let i = 0; i < n; i++) {
-      const a = this.rnd() * TAU, e = this.rnd() * 1.3 - 0.15, s = this.r(1.4, 5.4) * Math.sqrt(size + 0.12) * sp, cs = Math.cos(e);
+      const a = this.rnd() * TAU, e = this.rnd() * 1.3 - 0.15, s = this.r(1.8, 6.6) * Math.sqrt(size + 0.12) * sp, cs = Math.cos(e);
       let vx = Math.cos(a) * cs * s, vy = Math.sin(e) * s * up + 0.6, vz = Math.sin(a) * cs * s;
       if (dir) { const k = s * 0.8; vx += dir[0] * k; vy += dir[1] * k; vz += dir[2] * k; }
-      this.puff(o.kind ?? P.powder, x + vx * 0.03, y + vy * 0.03, z + vz * 0.03, vx, vy, vz, this.r(0.55, 1.25) * (0.75 + size * 0.42) * (o.life ?? 1), this.r(0.14, 0.32) * (0.5 + size), this.r(0.65, 1.25) * (0.55 + size * 1.1), { c, a: this.r(0.5, 0.92), drag: this.r(2.2, 4.2), pull: o.pull ?? 1.6, floor: fl });
+      this.puff(o.kind ?? P.powder, x + vx * 0.03, y + vy * 0.03, z + vz * 0.03, vx, vy, vz, this.r(0.26, 0.56) * (0.8 + Math.min(size, 2) * 0.22) * (o.life ?? 1), this.r(0.10, 0.24) * (0.5 + size), this.r(0.45, 0.95) * (0.5 + size * 0.8), { c, a: this.r(0.5, 0.9), drag: this.r(2.2, 4.2), pull: o.pull ?? 4, floor: fl });
     }
-    const m = Math.round((o.lumps ?? 4 + size * 7) * d);
+    const m = Math.round((o.lumps ?? 4 + size * 7) * 1.5 * d);
     for (let i = 0; i < m; i++) {
       const a = this.rnd() * TAU, s = this.r(1.5, 6.5) * Math.sqrt(size + 0.2) * sp;
       let vx = Math.cos(a) * s, vy = this.r(1.4, 6) * Math.sqrt(size + 0.2), vz = Math.sin(a) * s;
@@ -232,10 +269,11 @@ export class Particles {
 
   // Dust rolling outwards along the ground from something heavy.
   ring_(x, y, z, r, o = {}) {
-    const n = Math.round((o.n ?? 14 + r * 5) * this.dens), c = o.c || WHITE;
+    const n = Math.round((o.n ?? 14 + r * 5) * 0.6 * this.dens), c = o.c || WHITE;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + this.rnd() * 0.4, s = this.r(3.2, 6.4) * Math.sqrt(r) * (o.speed ?? 1), px = x + Math.cos(a) * r * 0.5, pz = z + Math.sin(a) * r * 0.5;
-      this.puff(o.kind ?? P.powder, px, y + 0.25, pz, Math.cos(a) * s, this.r(0.4, 2), Math.sin(a) * s, this.r(1.1, 2.3) * (0.7 + r * 0.1), 0.3 + r * 0.10, 0.9 + r * this.r(0.26, 0.46), { c, a: this.r(0.45, 0.85), drag: this.r(1.5, 2.6), pull: 0.25 });
+      this.puff(o.kind ?? P.powder, px, y + 0.25, pz, Math.cos(a) * s, this.r(0.2, 1.1), Math.sin(a) * s, this.r(0.4, 0.8) * (0.75 + r * 0.08), 0.22 + r * 0.08, 0.6 + r * this.r(0.18, 0.34), { c, a: this.r(0.4, 0.75), drag: this.r(1.5, 2.6), pull: 1.6 });
+      if (c === WHITE && o.kind === undefined) for (let j = 0; j < 2; j++) { const w = s * this.r(0.5, 1.15), b = a + this.r(-0.3, 0.3); this.bit(this.lump, C.snow, x + Math.cos(b) * r * 0.6, y + 0.2, z + Math.sin(b) * r * 0.6, Math.cos(b) * w, this.r(0.8, 2.8) * Math.sqrt(r + 0.3), Math.sin(b) * w, this.r(0.02, 0.07) * (0.7 + r * 0.35), this.r(1.2, 2.4)); }
     }
   }
 
@@ -259,10 +297,11 @@ export class Particles {
     this.now = now; this.u.uNow.value = now;
     for (const r of this.rings) r.flush(now);
   }
-  clear() { for (const r of this.rings) r.clear(); }
+  clear() { for (const r of this.rings) r.clear(); this.hots.length = 0; }
   // After time has run backwards: forgets what has not happened yet.
   after(now) { for (const r of this.rings) { const d = r.d; for (let o = 0; o < d.length; o += 20) if (d[o + 3] > now) d[o + 3] = -1e6; r.lo = 0; r.hi = r.n - 1; r.until = Math.min(r.until, now + 8); } }
 }
 
 export const WHITE = [0.90, 0.93, 0.99];
+const ONE = [1, 1, 1];
 export const tileOf = (n) => TILES.indexOf(n);

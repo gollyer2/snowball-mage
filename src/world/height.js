@@ -121,6 +121,14 @@ export function floorAt(H, x, z) {
   return h;
 }
 
+// A piece of the ground as it is now, and putting it back: that is how a crater closes again.
+export function groundAt(H, cx, cz, R) {
+  const i0 = clamp(Math.floor((cx - R + HALF) / CELL), 0, GRID - 1), i1 = clamp(Math.ceil((cx + R + HALF) / CELL), 0, GRID - 1), j0 = clamp(Math.floor((cz - R + HALF) / CELL), 0, GRID - 1), j1 = clamp(Math.ceil((cz + R + HALF) / CELL), 0, GRID - 1), w = i1 - i0 + 1, d = new Float32Array(w * (j1 - j0 + 1));
+  for (let j = j0; j <= j1; j++) d.set(H.subarray(j * GRID + i0, j * GRID + i1 + 1), (j - j0) * w);
+  return { i0, i1, j0, j1, d };
+}
+export function putGround(H, g) { const w = g.i1 - g.i0 + 1; for (let j = g.j0; j <= g.j1; j++) H.set(g.d.subarray((j - g.j0) * w, (j - g.j0 + 1) * w), j * GRID + g.i0); }
+
 // A crater: bowl with a raised lip. Returns the touched rectangle in samples.
 export function carveCrater(H, cx, cz, radius, depth, amount = 1) {
   const R = radius * 1.75;
@@ -134,7 +142,9 @@ export function carveCrater(H, cx, cz, radius, depth, amount = 1) {
       if (d < 1) dh = -depth * (1 - d * d) ** 1.5;
       const lip = (d - 1.08) / 0.3;
       dh += depth * 0.3 * Math.exp(-lip * lip);
-      H[j * GRID + i] += dh * amount * clamp01((1.75 - d) * 3);
+      const at = j * GRID + i, h = H[at], dry = LAKE.level + 0.16; let to = h + dh * amount * clamp01((1.75 - d) * 3);
+      if (to < dry && dh < 0) to = Math.min(h, dry); // dry land stays dry: no hole reaches down to the lake
+      H[at] = to;
     }
   }
   return { i0, i1, j0, j1 };

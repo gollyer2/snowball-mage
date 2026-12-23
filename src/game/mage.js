@@ -20,7 +20,7 @@ const SHORT = {
   Hurl: { in: 0.02, out: 0.24, legs: 0.7 }, Summon: { in: 0.08, out: 0.25, legs: 0.7 }, Halt: { in: 0.06, out: 0.2, legs: 0.7 }, Unwind: { in: 0.08, out: 0.25, legs: 0.7 }, Sweep: { in: 0.06, out: 0.22, legs: 0.5 }, Catch: { in: 0.03, out: 0.18, legs: 0 },
 };
 const SELF = new Set(['Land', 'Hit', 'Dash', 'Whirl', 'Skid', 'Twirl', 'Stomp', 'Vault']); // these turn nobody towards the aim
-const TINT = { [K.snow]: [0.35, 1.1, 1.7], [K.ice]: [0.2, 1.2, 2.1], [K.fire]: [2.4, 0.8, 0.16], [K.shock]: [1.8, 1.2, 1.5], [K.frostfire]: [0.15, 0.7, 2.6], [K.hole]: [1.2, 0.5, 2.6], [K.glacier]: [0.2, 1.3, 1.9] };
+const TINT = { [K.snow]: [0.35, 1.1, 1.7], [K.ice]: [0.2, 1.2, 2.1], [K.fire]: [2.4, 0.8, 0.16], [K.shock]: [1.8, 1.2, 1.5], [K.frostfire]: [0.15, 0.7, 2.6], [K.hole]: [1.2, 0.5, 2.6], [K.glacier]: [0.2, 1.3, 1.9], [K.zero]: [0.4, 1.5, 2.3] };
 const ARMS = { gravity: [1.2, 0.5, 2.6], time: [2.0, 1.5, 0.5], fire: TINT[K.fire], ice: TINT[K.ice], mix: TINT[K.shock] };
 
 export class Mage {

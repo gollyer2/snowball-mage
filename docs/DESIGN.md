@@ -58,12 +58,12 @@ merges.
 
 | Arm | Nodes (tier 1 / 2 / 3) |
 |---|---|
-| Snow | Big Hands (bigger, faster) / **Flurry** / **Avalanche** |
-| Ice | **Hailstone** / **Glacier** / **Absolute Zero** |
-| Fire | **Cinderball** / Powder Keg (it splits) / **Comet** |
-| Ice + Fire | **Thermal Shock** (needs both tier 1) / **Frostfire** (needs both tier 2) |
-| Gravity (opens at 6 points spent) | **Snowhole** / Heavy Snow / **Moonfall** |
-| Time (opens at 6 points spent) | **Held Breath** / **Yesterday's Snow** / **Echo** |
+| Snow | Bigger Snowballs (bigger, faster) / **Snowball Storm** / **Snowball Avalanche** |
+| Ice | **Ice Snowball** / **Ice Spike Snowball** / **Deep Freeze Snowball** |
+| Fire | **Fire Snowball** / Splitting Fire Snowball / **Comet Snowball** |
+| Ice + Fire | **Fire and Ice Snowball** (needs both tier 1) / **Frostfire Snowball** (needs both tier 2) |
+| Gravity (opens at 6 points spent) | **Black Hole Snowball** / Heavy Snowballs / **Moon Snowball** |
+| Time (opens at 6 points spent) | **Time Stop Snowball** / **Rewind Snowball** / Echo Snowballs |
 | Mage | Second Wind (more dashes) / Long Scarf (glide) / Snow Heart (life back) |
 
 Spells in bold sit on number keys in the order they are learned.

@@ -113,7 +113,7 @@ export class Traces {
   scorch(x, z, r, blue) {
     if (!this.open(x, z)) return;
     if (blue) { this.snow.press(8, x, z, r * 1.25, 0.10, 0.06, R() * TAU); this.flowers(x, z, r * 1.1, 6); this.snow.mark(1, x, z, r * 1.2, 1, 0.5); return; }
-    this.snow.mark(0, x, z, r * 0.72, 1, 0.5); this.snow.mark(3, x, z, r * 1.12, 0.95, 0.5); this.snow.press(5, x, z, r * 0.92, 0.12, 0.08 + Math.min(r, 8) * 0.025, R() * TAU, 0);
+    this.snow.mark(0, x, z, r * 0.72, 1, 0.5); this.snow.mark(3, x, z, r * 1.12, 0.95, 0.5); this.snow.press(0, x, z, r * 0.92, 0.12, 0.02, R() * TAU, 0);
     for (let i = 0; i < 5 + r; i++) { const a = R() * TAU, q = r * (0.75 + R() * 0.55), s = 0.14 + R() * 0.3; this.snow.mark(2, x + Math.cos(a) * q, z + Math.sin(a) * q, s, 0.9, 0.3); if (i % 2) this.snow.mark(0, x + Math.cos(a) * q * 0.95, z + Math.sin(a) * q * 0.95, s * 0.8, 0.9, 0.4); }
     this.vent(x, z, r * 0.7, 5 + Math.min(r, 9) * 0.5, 7 + r * 2.4);
   }

@@ -298,7 +298,7 @@ export class Ui {
     if (this.said > 0) { this.said -= g.paused ? 0 : dt; if (this.said <= 0) E.say.classList.remove('on'); }
     if (this.view !== 'play') return;
     // crosshair: grows with the snowball
-    const k = s.charge > 0 ? s.charge / s.maxR() : 0, dash = `${(k * 100).toFixed(1)} 200`; if (dash !== this.last.dash) { this.last.dash = dash; E.ring.setAttribute('stroke-dasharray', dash); E.ringb.setAttribute('stroke-dasharray', dash); E.ring.style.opacity = E.ringb.style.opacity = k > 0 ? 1 : 0; }
+    const k = s.charge > 0 ? Math.min(1, s.charge / (s.forge.max || s.maxR())) : 0, dash = `${(k * 100).toFixed(1)} 200`; if (dash !== this.last.dash) { this.last.dash = dash; E.ring.setAttribute('stroke-dasharray', dash); E.ringb.setAttribute('stroke-dasharray', dash); E.ring.style.opacity = E.ringb.style.opacity = k > 0 ? 1 : 0; }
     this.hitT = Math.max(0, (this.hitT || 0) - dt * 5); const tk = (1 + this.hitT * 0.55 + (1 - clamp01((g.time - s.lastThrow) / 0.18)) * 0.22).toFixed(3); if (tk !== this.last.tk) { this.last.tk = tk; E.ticks.style.transform = `scale(${tk})`; }
     // health, dashes
     const hp = clamp01(pl.hp / 100); this.hpS = this.hpS === undefined ? hp : hp < this.hpS ? Math.max(hp, this.hpS - dt * 0.45) : hp; bar(E.hpBar, hp, this.hpS); E.health.classList.toggle('low1', hp < 0.3 && hp > 0);

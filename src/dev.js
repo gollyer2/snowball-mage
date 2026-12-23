@@ -69,8 +69,8 @@ export function dev(g) {
     },
     // One spell from the player's own view: cast('moon', 5, 30, [x, z, yaw], pitch, hold)
     async cast(id, sec = 2.4, every = 12, where = [-2, 58, 0], pitch = -0.02, hold = 0.5, size = [800, 450]) {
-      M.cast = () => [sec, every, { 0.1: () => { g.spells.slots = [id]; g.spells.pick = 0; for (const q in g.spells.cd) g.spells.cd[q] = 0; g.spells.right(); look(where[2], pitch); }, [0.1 + hold]: () => g.spells.rightUp() }];
-      const keep = g.spells.slots; look(where[2], pitch); const r = await this.act('cast', size, where); g.spells.slots = keep; return id + ' ' + r;
+      const film = 'c_' + id; M[film] = () => [sec, every, { 0.1: () => { g.spells.slots = [id]; g.spells.pick = 0; for (const q in g.spells.cd) g.spells.cd[q] = 0; g.spells.right(); look(where[2], pitch); }, [0.1 + hold]: () => g.spells.rightUp() }];
+      const keep = g.spells.slots; look(where[2], pitch); const r = await this.act(film, size, where); g.spells.slots = keep; return id + ' ' + r;
     },
     // o: { skip: seconds before the first picture, sec, every }
     async film(name, size = [800, 450], o = {}) {
