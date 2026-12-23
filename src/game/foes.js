@@ -23,7 +23,7 @@ export class Foes {
   }
 
   state(m) { this.prev = this.cur || m.foes; this.cur = m.foes; }
-  clear() { for (const f of this.pool) { f.a.show(false); f.id = 0; } this.by.clear(); this.prev = this.cur = null; this.count = 0; }
+  clear() { for (const f of this.pool) { f.a.show(false); f.sh = undefined; f.idle = false; f.late = 0; f.id = 0; } this.by.clear(); this.prev = this.cur = null; this.count = 0; }
 
   update(dt, lamps) {
     const g = this.g, A = this.cur, B = this.prev;
@@ -52,7 +52,8 @@ export class Foes {
       let sum = 0; for (const n in f.play) { const p = f.play[n]; p.w = damp(p.w, n === f.now ? 1 : 0, 18, dt); sum += p.w; }
       for (const n in f.play) { const p = f.play[n]; p.a.setEffectiveWeight(sum > 0 ? p.w / sum : 0); }
       f.play.Run?.a.setEffectiveTimeScale(clamp(sp / 4.4, 0.5, 2) * wait); for (const n of ['Idle', 'Dizzy', 'Leap', 'Die']) f.play[n]?.a.setEffectiveTimeScale(wait);
-      f.a.mixer.update(dt);
+      // Behind the camera and not close enough to throw a shadow into the picture: the bones wait.
+      if (f.idle) f.late = (f.late || 0) + dt; else { f.a.mixer.update(dt + (f.late || 0)); f.late = 0; }
       // Leans into turns, tumbles when thrown about, sinks away once dead.
       const R = f.a.root, gy = heightAt(H, x, z);
       R.position.set(x, stuck ? y - 0.4 : dead ? y - smooth(0.62, 0.9, age) * 0.7 : Math.max(y, gy - 0.05), z);
@@ -65,8 +66,9 @@ export class Foes {
       // Not drawn when nowhere near the picture.
       let out = false; for (let q = 0; q < 5; q++) if (pl[q * 4] * x + pl[q * 4 + 1] * (y + 0.5) + pl[q * 4 + 2] * z + pl[q * 4 + 3] < -1.4) out = true;
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-      f.a.show(true); f.a.root.visible = !out && d < 150;
-      f.a.settle();
+      f.idle = (out && d > 24) || d > 150; f.a.show(true); f.a.root.visible = !out && d < 150;
+      const sh = !f.idle && d < 70; if (sh !== f.sh) { f.sh = sh; for (const c of f.a.shadows) c.visible = sh; }
+      if (!f.idle) f.a.settle();
       if (!dead && !stuck && st !== 2 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
       // Sparks from the pipe, melted dabs where it has run.
       f.hop -= dt * wait;
@@ -79,6 +81,6 @@ export class Foes {
     }
     // Every lamp is paid for by every point of the picture: only the nearest four shine on the snow.
     glow.sort((a, b) => a[0] - b[0]); for (const l of glow.slice(0, Math.min(4, 12 - lamps.length))) lamps.push(l.slice(1));
-    for (const [id, f] of this.by) if (!seen.has(id)) { f.a.show(false); f.id = 0; this.by.delete(id); }
+    for (const [id, f] of this.by) if (!seen.has(id)) { f.a.show(false); f.sh = undefined; f.idle = false; f.late = 0; f.id = 0; this.by.delete(id); }
   }
 }
