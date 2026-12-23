@@ -7,8 +7,10 @@ import { carveCrater, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, norma
 import { breakOf, buildWorld } from '../world/layout.js';
 import { HARD } from '../game/hard.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
+import { Skills } from './skills.js';
+import { ALL, B, DT, grp, T_BALL, T_BOSS, T_DECOY, T_FOE, T_GROUND, T_PLAYER } from './tags.js';
 
-export const DT = 1 / 60;
+export { DT };
 export const ST = { HELD: 0, LOOSE: 1, CHUNK: 2, STUCK: 3, GONE: 4, SINK: 5, SPARE: 6, GHOST: 7, ICE: 8 };
 export const BLOCK_STRIDE = 9;   // index, position, rotation, state
 export const LOOK_STRIDE = 6;    // index, frost, heat, char, scale, time it began
@@ -22,10 +24,6 @@ const BURSTS = new Set([KIND.fire, KIND.shock, KIND.frostfire, KIND.hole, KIND.g
 const HIST_EVERY = 3, HIST_LEN = 200;            // ten seconds of memory
 const STEP = 0.24;                               // seconds a snow step lasts
 const CH = 8, CS = 48;                           // ground collider: 8 x 8 tiles of 48 cells
-const B = { ground: 1, held: 2, loose: 4, ball: 8, player: 16, foe: 32, boss: 64, chunk: 128, tree: 256, small: 512 };
-const ALL = 0xffff;
-const grp = (member, mask = ALL) => ((member << 16) | mask) >>> 0;
-const T_BALL = 1e6, T_FOE = 2e6, T_GROUND = 3e6, T_BOSS = 4e6, T_PLAYER = 5e6;
 const FLAMMABLE = new Set([MAT.timber, MAT.plank, MAT.door, MAT.hay, MAT.cloth]);
 const FRAGILE = new Set([MAT.glass, MAT.ice, MAT.snow]);
 
@@ -133,6 +131,7 @@ export class Sim {
     p.body = this.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(p.x, p.y + 0.86, p.z));
     p.col = this.world.createCollider(R.ColliderDesc.capsule(0.47, 0.36).setCollisionGroups(grp(B.player, B.ground | B.held | B.ball | B.foe | B.boss | B.chunk | B.tree | B.loose)), p.body);
     this.tags.set(p.col.handle, T_PLAYER);
+    if (this.skills) this.skills.reset(); else this.skills = new Skills(this);
   }
 
   groundTile(ci, cj) {
@@ -447,8 +446,9 @@ export class Sim {
       if (d < R + 0.6) this.hurtFoe(f, power * (1 - d / (R + 0.6)) * 12 + 6, (f.x - x) / (d + 0.3), (f.z - z) / (d + 0.3), o.freeze);
     }
     if (o.hurt) {
-      const p = this.pl, d = Math.hypot(p.x - x, p.y + 0.8 - y, p.z - z);
+      const p = this.pl, d = Math.hypot(p.x - x, p.y + 0.8 - y, p.z - z), c = this.skills.decoy;
       if (d < R) this.hurt(o.hurt * (1 - (d / R) * 0.6), p.x - x, p.z - z, o.force || 9);
+      if (c && Math.hypot(c.x - x, c.y + 0.8 - y, c.z - z) < R + 0.4) this.skills.hit(o.hurt * 1.5, c.x - x, c.z - z);
       for (const b of this.balls) { const q = Math.hypot(b.x - x, b.y - y, b.z - z) - b.r; if (q < R) this.melt(b, 0.5 * (1 - Math.max(0, q) / R), [x, y, z]); }
     }
     if (this.boss && o.boss !== 0) this.bossBlast(x, y, z, R, power, o.kind || 0);
@@ -620,7 +620,7 @@ export class Sim {
       const s = this.shots[k];
       if (this.stopT > 0) { if (s.own === 2) continue; s.hung += DT; if (s.hung > 0.13) continue; }
       s.age += DT;
-      s.vy -= s.g * DT;
+      s.vy -= s.g * DT; if (s.own !== 2) this.skills.bend(s);
       const sp = Math.hypot(s.vx, s.vy, s.vz);
       let left = DT, dead = false;
       for (let bounce = 0; bounce < 6 && left > 1e-4 && !dead; bounce++) {
@@ -641,6 +641,8 @@ export class Sim {
   // A small ball meets something. Returns true when that is the end of it.
   strike(s, tag, sp, n) {
     const d = [s.vx / sp, s.vy / sp, s.vz / sp], p = [s.x, s.y, s.z], pow = s.dmg * (0.7 + s.r * 2.2);
+    if (tag === T_DECOY) { this.skills.hit(s.coal ? 9 : 20, s.vx, s.vz); if (s.kind === KIND.ember && !s.coal) this.explode(s, 2.2, 1.2); else this.ev.push({ e: 'melt', p, r: 0.5 }); return true; }
+    if (s.seek !== undefined && (tag === T_FOE + s.seek || (s.seek < 0 && tag >= T_BOSS && tag < T_PLAYER))) this.ev.push({ e: 'returned', p });
     if (s.coal) { // spat by a cinderling: melts snow and stings, but breaks nothing
       if (tag === T_PLAYER) this.hurt(7, s.vx, s.vz, 5);
       const b = tag >= T_BALL && tag < T_FOE ? this.balls.find((q) => q.id === tag - T_BALL) : null;
@@ -914,7 +916,8 @@ export class Sim {
           this.ev.push({ e: 'iceHop', p: at, d: [dx, dz], r: b.r, n: b.hops }); this.blast(at[0], ground + 0.5, at[2], b.r * 2.1 + 1.4, (0.6 + b.r * 0.7) * b.dmg, { freeze: true, up: 0.6 });
         }
       }
-      b.air = touching ? 0 : b.air + DT;
+      if (touching && b.air > 0.2 && this.pl.ride === b) this.skills.landed(b, hit);
+      b.air = touching ? 0 : b.air + DT; if (!touching) this.skills.lean(b, v);
       b.vx0 = v.x; b.vy0 = v.y; b.vz0 = v.z;
       if (b.wave && b.air > 0.05) { v.y -= 28 * DT; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true); }
 
@@ -1070,7 +1073,10 @@ export class Sim {
         if (b.kind === KIND.ice && s < 7 && this.pl.ride !== b) { this.burst(b, 15); continue; }
       } else if (this.stopT <= 0 && (b.kind === KIND.ice && this.pl.ride !== b ? dv > 5 && sp0 > 6 : dv > 9 + b.r * 1.4 && sp0 > 9) && this.time - b.made > 0.35 && b.kind !== KIND.moon) {
         // The ground only makes it bounce and roll on; a wall that holds is the end of it.
-        const low = p.y - b.r < floorAt(this.H, p.x, p.z) + 0.3 && Math.hypot(v.x - b.vx, v.z - b.vz) < 13 + b.r * 1.4;
+        // On a slope, or at a bank, a big one touches the ground with its side: so the whole of its underside is asked.
+        let gap = p.y - b.r - floorAt(this.H, p.x, p.z); const mine = this.pl.ride === b;
+        for (let j = 0; j < 24 && gap > 0.3; j++) { const d = b.r * (0.4 + 0.27 * (j >> 3)), a = (j & 7) * 0.7854; gap = Math.min(gap, p.y - Math.sqrt(b.r * b.r - d * d) - floorAt(this.H, p.x + Math.cos(a) * d, p.z + Math.sin(a) * d)); }
+        const low = gap < 0.3 && (mine || Math.hypot(v.x - b.vx, v.z - b.vz) < 13 + b.r * 1.4);
         if (!low && (b.kind === KIND.snow || b.kind === KIND.ice)) { this.burst(b, sp0); continue; }
         if (low && (b.kind === KIND.snow || b.kind === KIND.ice)) { const f = Math.hypot(v.x, v.z), g = Math.hypot(b.vx, b.vz); if (f < g * 0.7 && f > 0.5) b.body.setLinvel({ x: v.x * (g * 0.7 / f), y: v.y, z: v.z * (g * 0.7 / f) }, true); }
         b.touched = true;
@@ -1264,8 +1270,9 @@ export class Sim {
       const b = p.ride;
       if (b.dead) p.ride = null;
       else {
-        p.x = b.x; p.z = b.z; p.y = b.y + b.r; p.vx = b.vx; p.vy = 0; p.vz = b.vz; p.ground = true; p.jumps = 0; p.dashes = p.up.dashes; p.air = 0;
+        p.x = b.x; p.z = b.z; p.y = b.y + b.r; p.vx = b.vx; p.vy = 0; p.vz = b.vz; p.ground = true; p.jumps = 0; p.dashes = p.up.dashes; p.air = b.air;
         p.surge = Math.max(0, (p.surge || 0) - DT); if (p.surge > 0) p.dashes = 0;
+        if (i.jump && this.skills.leap(b)) i.jump = 0; // the ball takes the jump
         if (i.jump || i.ride) { p.ride = null; p.vy = i.jump ? 9.6 : 6; p.ground = false; p.jumps = 1; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z], d: [p.vx, p.vz], off: b.r }); b.born = this.time; }
         else if (i.dash && p.surge <= 0) { // a blast of snow out of the back of the ball
           const l = Math.hypot(i.mx, i.mz), s = Math.hypot(b.vx, b.vz), d = l > 0.1 ? [i.mx / l, i.mz / l] : s > 2 ? [b.vx / s, b.vz / s] : [-Math.sin(i.yaw), -Math.cos(i.yaw)], v = b.body.linvel(this.v3), k = 9 + b.r * 0.8, q = Math.max(0, v.x * d[0] + v.z * d[1]);
@@ -1300,13 +1307,15 @@ export class Sim {
     i.dash = 0;
     if (p.ground && p.dashCd <= 0) p.dashes = p.up.dashes;
     const was0 = p.skate; p.carve *= 0.86; p.skate = false;
+    const own = this.skills.move(i, mx, mz, l); // on a wall, on the scarf, on the way down as a snowball: these have the say
     if (p.dash > 0) {
       p.dash -= DT;
       const u = 1 - clamp01(p.dash / STEP), s = 31 * (u < 0.75 ? 1 : lerp(1, 0.5, (u - 0.75) * 4));
       p.vx = p.dx * s; p.vz = p.dz * s; p.vy = p.high ? Math.max(p.vy, 0) * 0.5 : Math.min(p.vy, 0);
       this.through();
       if (p.dash <= 0) { const o = i.sprint ? 13 : 9; p.vx = p.dx * o; p.vz = p.dz * o; if (p.high) p.vy = 2.4; this.ev.push({ e: 'dashEnd', p: [p.x, p.y, p.z], d: [p.dx, p.dz], air: p.high }); }
-    } else if (i.sprint && p.ground && !p.down && !i.slow && (l > 0.1 || was0)) this.skate(p, i, mx, mz, l);
+    } else if (own) p.ground = false;
+    else if (i.sprint && p.ground && !p.down && !i.slow && (l > 0.1 || was0)) this.skate(p, i, mx, mz, l);
     else {
       const s = Math.hypot(p.vx, p.vz), over = s > top + 0.5;
       if (over && !p.ground && l > 0.1 && p.vx * mx + p.vz * mz > 0) { // speed from the ground is kept in the air, and steered
@@ -1322,32 +1331,32 @@ export class Sim {
     // Jump, second jump, glide.
     if (p.ground) { p.jumps = 0; p.air = 0; } else p.air += DT;
     let snap = p.ground;
-    if (i.jump && !p.down) {
+    if (i.jump && !p.down && !own) {
       if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9 * (1 - 0.07 * i.carry); p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z], d: [p.vx, p.vz], skate: was0 }); }
       else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; if (l > 0.1) { const k = Math.max(top, 7, Math.hypot(p.vx, p.vz) * 0.92); p.vx = mx * k; p.vz = mz * k; } this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z], d: [p.vx, p.vz] }); }
     }
     i.jump = 0;
     const falling = p.vy < 0;
-    p.glide = !!(p.up.glide && i.glide && !p.ground && falling && p.air > 0.15 && !p.down);
+    p.glide = !!(p.up.glide && i.glide && !p.ground && falling && p.air > 0.15 && !p.down && !own);
     if (p.glide) {
       p.vy = lerp(p.vy, -2.0, 0.14);
       const f = 13; if (l > 0.1) { p.vx = lerp(p.vx, mx * f, 0.03); p.vz = lerp(p.vz, mz * f, 0.03); }
-    } else if (p.dash <= 0) p.vy -= (falling ? 27 : 21) * DT;
+    } else if (p.dash <= 0 && !own) p.vy -= (falling ? 27 : 21) * DT;
     if (p.lift) { p.vy = p.lift; p.lift = 0; snap = false; p.ground = false; }
-    p.vy = Math.max(p.vy, -42);
+    p.vy = Math.max(p.vy, this.skills.dive ? -50 : -42);
 
     if (snap && p.vy <= 0) this.ctl.enableSnapToGround(0.5); else this.ctl.disableSnapToGround();
     this.ctl.computeColliderMovement(p.col, { x: p.vx * DT, y: (snap ? Math.min(p.vy, -1.5) : p.vy) * DT, z: p.vz * DT }, undefined,
-      grp(B.player, B.ground | B.held | B.ball | B.boss | B.chunk | B.tree | B.loose));
+      grp(B.player, B.ground | B.held | B.ball | B.boss | B.chunk | B.tree | (this.skills.dive || this.skills.hook?.zip ? 0 : B.loose)));
     const m = this.ctl.computedMovement(), was = p.ground, vy = p.vy;
     p.ground = this.ctl.computedGrounded() && p.vy <= 0.01;
-    p.x += m.x; p.y += m.y; p.z += m.z;
+    p.x += m.x; p.y += m.y; p.z += m.z; const dove = this.skills.moved(m);
     // Lost speed against a wall is lost.
     const ax = m.x / DT, az = m.z / DT;
     if (Math.abs(ax) < Math.abs(p.vx) * 0.8) p.vx = lerp(p.vx, ax, 0.5);
     if (Math.abs(az) < Math.abs(p.vz) * 0.8) p.vz = lerp(p.vz, az, 0.5);
     if (p.vy > 0 && m.y < p.vy * DT * 0.4) p.vy = 0;
-    if (p.ground) { if (!was && vy < -5) { this.ev.push({ e: 'land', p: [p.x, p.y, p.z], v: -vy, d: [p.vx, p.vz] }); if (vy < -14.5) this.stomp(p, clamp01((-vy - 14.5) / 16)); } p.vy = 0; }
+    if (p.ground) { if (!was && vy < -5 && !dove && !own) { this.ev.push({ e: 'land', p: [p.x, p.y, p.z], v: -vy, d: [p.vx, p.vz] }); if (vy < -14.5) this.stomp(p, clamp01((-vy - 14.5) / 16)); } p.vy = 0; }
     const f = floorAt(H, p.x, p.z);
     if (p.y < f - 0.6) { p.y = f + 0.02; p.vy = 0; p.ground = true; }
     const rad = Math.hypot(p.x, p.z);
@@ -1427,6 +1436,7 @@ export class Sim {
     const p = this.pl;
     if (p.dash > 0 || this.time < p.safe) this.perfect();
     if (p.inv > 0 || p.down || p.god) return;
+    if (this.skills.coated(dx, dz)) return;
     d *= this.hard.hurt; p.hp -= d; p.inv = 0.7; p.hit = this.time; // warmth only comes back after a while without a blow
     const l = Math.hypot(dx, dz) + 0.01;
     if (p.ride) { const b = p.ride; p.ride = null; if (b.r > 2.2 && this.time - (p.shook ?? -9) > 4) { p.ride = b; p.shook = this.time; } else { p.shook = -9; this.ev.push({ e: 'dismount' }); } }
@@ -1450,7 +1460,7 @@ export class Sim {
 
   // Only so many go for the mage at a time, the nearest ones; the others circle and spit.
   rankFoes() {
-    const p = this.pl, l = this.foes.filter((f) => f.body && f.state !== 'climb').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+    const l = this.foes.filter((f) => f.body && f.state !== 'climb'); for (const f of l) { const q = this.skills.lure(f); f.away = Math.hypot(f.x - q.x, f.z - q.z); } l.sort((a, b) => a.away - b.away);
     l.forEach((f, k) => { f.rank = k; });
   }
 
@@ -1473,7 +1483,7 @@ export class Sim {
   }
 
   stepFoes() {
-    const p = this.pl;
+    const me = this.pl, K = this.skills;
     if (this.n60 % 12 === 0) this.rankFoes();
     for (let k = this.foes.length - 1; k >= 0; k--) {
       const f = this.foes[k];
@@ -1491,10 +1501,10 @@ export class Sim {
       const b = f.body, t = b.translation(this.q3), v = b.linvel(this.v3);
       f.x = t.x; f.y = t.y - 0.44; f.z = t.z;
       if (f.y < -25) { this.killFoe(f); continue; }
-      const dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) + 0.01, near = d < 95 && !p.down;
+      const p = K.lure(f), fake = p !== me, dx = p.x - f.x, dz = p.z - f.z, d = Math.hypot(dx, dz) + 0.01, near = d < 95 && (fake || !p.down);
       if (f.state === 'frozen') { b.setLinvel({ x: v.x * 0.9, y: v.y, z: v.z * 0.9 }, true); if (f.t > f.until) { f.state = 'run'; f.t = 0; } continue; }
       if (f.state === 'dizzy') { if (f.t > 0.65) { f.state = 'run'; f.t = 0; } continue; }
-      const low = f.y < floorAt(this.H, f.x, f.z) + 0.25 || Math.abs(v.y) < 0.2, rb = p.ride && !p.ride.dead ? p.ride : null;
+      const low = f.y < floorAt(this.H, f.x, f.z) + 0.25 || Math.abs(v.y) < 0.2, rb = !fake && p.ride && !p.ride.dead ? p.ride : null;
       if (rb) {
         // In the air they hold on to the ball; on foot they reach it from behind, or while it is slow.
         const ex = f.x - rb.x, ey = f.y + 0.44 - rb.y, ez = f.z - rb.z, e = Math.hypot(ex, ey, ez), rs = Math.hypot(rb.vx, rb.vz), ahead = (ex * rb.vx + ez * rb.vz) / (e * (rs + 0.01));
@@ -1507,13 +1517,13 @@ export class Sim {
         if (f.t < 0.75) continue;
         f.state = 'run'; f.t = 0; f.spit = 3 + this.r() * 2.4;
         if (!rb && near) { // at the mage, a little ahead of where they run
-          const T = clamp(d / 20, 0.45, 1.3), G = 9, ax = p.x + p.vx * T * 0.7, az = p.z + p.vz * T * 0.7, x = f.x + (dx / d) * 0.7, z = f.z + (dz / d) * 0.7, y = f.y + 0.7;
-          this.shot({ kind: KIND.ember, r: 0.24, coal: 1, own: 2, life: 3, g: G, x, y, z, vx: (ax - x) / T, vy: (p.y + 0.8 - y) / T + G * T * 0.5, vz: (az - z) / T });
+          const T = clamp(d / 20, 0.45, 1.3), G = 9, ax = p.x + (p.vx || 0) * T * 0.7, az = p.z + (p.vz || 0) * T * 0.7, x = f.x + (dx / d) * 0.7, z = f.z + (dz / d) * 0.7, y = f.y + 0.7;
+          this.shot({ kind: KIND.ember, r: 0.24, coal: 1, own: 2, from: f.id, life: 3, g: G, x, y, z, vx: (ax - x) / T, vy: (p.y + 0.8 - y) / T + G * T * 0.5, vz: (az - z) / T });
           this.ev.push({ e: 'foeSpit', p: [x, y, z] });
         }
         if (rb) {
           const T = clamp(d / 19, 0.45, 1.3), G = 9, ax = rb.x + rb.vx * T * 0.85, az = rb.z + rb.vz * T * 0.85, x = f.x + (dx / d) * 0.7, z = f.z + (dz / d) * 0.7, y = f.y + 0.7;
-          this.shot({ kind: KIND.ember, r: 0.24, coal: 1, own: 2, life: 3, g: G, x, y, z, vx: (ax - x) / T, vy: (rb.y + rb.r * 0.4 - y) / T + G * T * 0.5, vz: (az - z) / T });
+          this.shot({ kind: KIND.ember, r: 0.24, coal: 1, own: 2, from: f.id, life: 3, g: G, x, y, z, vx: (ax - x) / T, vy: (rb.y + rb.r * 0.4 - y) / T + G * T * 0.5, vz: (az - z) / T });
           this.ev.push({ e: 'foeSpit', p: [x, y, z] });
         }
         continue;
@@ -1531,11 +1541,11 @@ export class Sim {
           const T = 0.62, ax = rb.x + rb.vx * T - f.x, az = rb.z + rb.vz * T - f.z, k = Math.min(1, 15 / (Math.hypot(ax, az) / T + 0.01));
           f.state = 'leap'; f.t = 0; f.cd = 1.8; b.setLinvel({ x: (ax / T) * k, y: clamp((rb.y + rb.r * 0.5 - f.y) / T + 6.5 * T, 5, 11), z: (az / T) * k }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] });
         } else if (d < 6.4 && f.cd <= 0 && !wait) {
-          const T = 0.6, lx = dx + p.vx * T * 0.6, lz = dz + p.vz * T * 0.6, k = Math.min(1, 12 / (Math.hypot(lx, lz) / T + 0.01));
+          const T = 0.6, lx = dx + (p.vx || 0) * T * 0.6, lz = dz + (p.vz || 0) * T * 0.6, k = Math.min(1, 12 / (Math.hypot(lx, lz) / T + 0.01));
           f.state = 'leap'; f.t = 0; f.cd = 1.1; b.setLinvel({ x: (lx / T) * k, y: 5.4, z: (lz / T) * k }, true); this.ev.push({ e: 'foeLeap', p: [f.x, f.y, f.z] }); }
       } else if (!near) b.setLinvel({ x: v.x * 0.92, y: v.y, z: v.z * 0.92 }, true);
       for (const o of this.foes) if (o !== f && o.state !== 'stuck') { const ex = f.x - o.x, ez = f.z - o.z, e = Math.hypot(ex, ez); if (e < 1.1 && e > 0.01) b.applyImpulse({ x: (ex / e) * 0.06, y: 0, z: (ez / e) * 0.06 }, true); }
-      if (d < 0.95 && Math.abs(p.y - f.y) < 1.5) { this.hurt(9, dx, dz, 7); if (f.state === 'leap' || p.dash > 0) { f.state = 'dizzy'; f.t = 0; b.setLinvel({ x: (-dx / d) * 5, y: 4, z: (-dz / d) * 5 }, true); } }
+      if (d < (fake ? 1.25 : 0.95) && Math.abs(p.y - f.y) < 1.5) { if (fake) K.hit(10, dx, dz); else this.hurt(9, dx, dz, 7); if (f.state === 'leap' || p.dash > 0) { f.state = 'dizzy'; f.t = 0; b.setLinvel({ x: (-dx / d) * 5, y: 4, z: (-dz / d) * 5 }, true); } }
       if (Math.hypot(v.x, v.z) > 0.4) f.yaw = Math.atan2(v.x, v.z);
       f.sp = Math.hypot(v.x, v.z);
     }
@@ -1650,6 +1660,7 @@ export class Sim {
       }
       const p = this.pl, dx = p.x - x, dy = p.y + 0.8 - y, dz = p.z - z, d = Math.hypot(dx, dy, dz);
       if (d < r + 0.55 && sp > 5) this.hurt(16, dx, dz, 13);
+      const c = this.skills.decoy; if (c && sp > 5 && Math.hypot(c.x - x, c.y + 0.8 - y, c.z - z) < r + 0.8) this.skills.hit(60, c.x - x, c.z - z);
       // Iron at that speed goes into a ball and takes a third of it along.
       if (sp > 7) for (const b of this.balls) {
         if (b.dead || (b.smash || 0) > this.time) continue;
@@ -1676,7 +1687,7 @@ export class Sim {
   // ---------------------------------------------------------------------------------------- orders in
 
   command(c) {
-    const p = this.pl;
+    const p = this.pl; if (this.skills.order(c)) return;
     switch (c.t) {
       case 'shot': this.shot(c); break;
       case 'ball': { const b = this.ball(c); if (c.ride) { p.ride = b; this.ev.push({ e: 'ride', r: b.r, from: [p.x, p.y, p.z] }); } break; }
@@ -1720,14 +1731,14 @@ export class Sim {
     this.n60++;
     if (this.queue) { const q = this.queue; this.queue = null; for (const c of q) this.command(c); }
     if (this.back) {
-      this.stepPlayer(); this.stepFoes(); this.stepBack();
+      this.stepPlayer(); this.skills.step(); this.stepFoes(); this.stepBack();
       this.world.step(this.events);
       this.events.clear();
       return this.finish();
     }
     const stopped = this.stopT > 0;
     if (stopped) { this.stopT -= DT; if (this.stopT <= 0) this.goTime(); } else this.time += DT;
-    this.stepPlayer();
+    this.stepPlayer(); this.skills.step();
     this.stepShots();
     if (!stopped) {
       for (let k = this.fuses.length - 1; k >= 0; k--) if (this.fuses[k].t <= this.time) { const f = this.fuses[k]; this.fuses.splice(k, 1); f.f(); }
@@ -1893,7 +1904,7 @@ export class Sim {
     return {
       n: this.n60, time: this.time, clock: (this.back ? this.back.now : this.time) - this.lost,
       blocks: B9.slice(0, b * BLOCK_STRIDE), look: L6.slice(0, l * LOOK_STRIDE), balls: balls.slice(0, k * BALL_STRIDE), foes,
-      pl: new Float32Array([p.x, p.y, p.z, p.vx, p.vy, p.vz, p.ground ? 1 : 0, p.ride ? p.ride.r : 0, p.glide ? 1 : 0, p.dash > 0 ? 1 : 0, p.hp, p.ice ? 1 : 0, p.down ? 1 : 0, p.dashes, p.air, p.ride ? p.ride.id : 0, p.skate ? 1 : 0, p.dash > 0 ? p.dash / STEP : 0, p.carve]),
+      pl: new Float32Array([p.x, p.y, p.z, p.vx, p.vy, p.vz, p.ground ? 1 : 0, p.ride ? p.ride.r : 0, p.glide ? 1 : 0, p.dash > 0 ? 1 : 0, p.hp, p.ice ? 1 : 0, p.down ? 1 : 0, p.dashes, p.air, p.ride ? p.ride.id : 0, p.skate ? 1 : 0, p.dash > 0 ? p.dash / STEP : 0, p.carve, ...this.skills.pack()]),
       ev: this.ev, stop: this.stopT, back: this.back ? 1 : 0, loose: this.loose.length, chunks: this.chunks.length,
     };
   }
