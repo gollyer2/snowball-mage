@@ -85,7 +85,7 @@ const GHOST_FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}
 export class Ghosts {
   constructor(engine, actor) {
     const src = actor.meshes.filter((m) => m.isSkinnedMesh), sk = src[0].skeleton, { g, pieces } = shards(src);
-    this.pieces = pieces; this.src = sk; this.life = 2.3; this.k = 0;
+    this.pieces = pieces; this.geo = g; this.src = sk; this.life = 2.3; this.k = 0;
     this.pool = [0, 1, 2].map(() => {
       const s = new THREE.Skeleton(sk.bones, sk.boneInverses); s.update = () => {}; s.computeBoneTexture();
       const u = { uT: { value: new THREE.Vector4(0, 0, this.life, 0) }, uK: { value: new THREE.Vector4() }, uAt: { value: new THREE.Vector3() }, uDir: { value: new THREE.Vector3() }, uPl: { value: new THREE.Vector4() } };

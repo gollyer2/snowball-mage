@@ -231,7 +231,7 @@ export class Powers {
     const live = g.portrait.on, w0 = live ? g.mage.yaw + Math.PI : c.yaw, rx = Math.cos(w0), rz = -Math.sin(w0), fx = -Math.sin(w0), fz = -Math.cos(w0), a = g.time * 2.1, out = (live ? 0.74 : 0.60) + 0.03 * Math.sin(a * 0.7), in_ = live ? -0.12 : 0.24, tx = pl.x - rx * out - fx * in_, ty = pl.y + (live ? 1.02 : 1.26) + 0.06 * Math.sin(a), tz = pl.z - rz * out - fz * in_;
     if (h.x === undefined || Math.hypot(tx - h.x, ty - h.y, tz - h.z) > 4) { h.x = tx; h.y = ty; h.z = tz; } const k = 1 - Math.exp(-dt * 17); h.x += (tx - h.x) * k; h.y += (ty - h.y) * k; h.z += (tz - h.z) * k; { const X_ = h.x - tx, Y_ = h.y - ty, Z_ = h.z - tz, l = Math.hypot(X_, Y_, Z_); if (l > 0.26) { const s = 0.26 / l; h.x = tx + X_ * s; h.y = ty + Y_ * s; h.z = tz + Z_ * s; } }
     if (h.go && now >= h.go) {
-      const from = [h.x, h.y, h.z], w = g.spells.arc(from, h.to, 44, 9); g.balls.heir = { p: from, r: 0.2, q: b.q, seed: b.seed, kind: 0 }; g.spells.fire({ t: 'shot', kind: 0, r: 0.18, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 0.7, g: 9, pierce: 0, split: 0, echo: 1 });
+      const from = [h.x, h.y, h.z], w = g.spells.arc(from, h.to, 44, 9); g.balls.heir = { p: from, r: 0.2, q: b.q, seed: b.seed, kind: 0 }; g.spells.fire({ t: 'shot', kind: 0, r: 0.18, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 0.7, g: 9, pierce: 0, split: 0 });
       g.react.puffAt(from, 0, w); this.s.play('throw', { v: 0.35, rate: 1.25, spread: 0.08 }); h.go = 0; h.k = 0; h.back = now + 1.15; b.seed = R(); this.cut(b); return;
     }
     if (now < h.back - 3) h.back = now; if (now >= h.back && h.k < 1) { // snow comes together out of the air

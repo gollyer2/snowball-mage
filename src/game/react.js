@@ -376,7 +376,6 @@ export class React {
     for (let i = 0; i < n; i++) { const a = Math.random() * TAU, w = 1 + Math.random() * 2 * (0.6 + r); this.p.bit(this.p.lump, C.snow, p[0] + Math.cos(a) * r, p[1] - r * 0.5 * Math.random(), p[2] + Math.sin(a) * r, Math.cos(a) * w + (v[0] / l) * 2, Math.random() * 1.6, Math.sin(a) * w + (v[2] / l) * 2, 0.012 + Math.random() * 0.03 * (0.6 + r), 1.2); }
     this.fx.flash(p, mul(c, kind ? 7 : 2.4), 4 + r * 2, 0.16);
   }
-  ghost(c) { const p = [c.x, c.y, c.z]; this.fx.wave(p, 2, 0.7, 0.4); this.fx.flash(p, [2, 4, 7], 5, 0.3); this.s.play('throw', { p, v: 0.4, rate: 0.8 }); for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU; this.p.dot(S.glow, p[0], p[1], p[2], Math.cos(a) * 3, Math.sin(a) * 3, 0, 0.5, 0.1, 0.02, [0.7, 1.4, 2.4], { pull: 0, drag: 3 }); } }
 
   look(L) { for (let k = 0; k < L.length; k += 6) { const i = L[k], h = L[k + 2]; if (h > 0.5) this.burning.set(i, { heat: h, n: Math.random() }); else this.burning.delete(i); } }
 

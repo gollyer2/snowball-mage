@@ -121,7 +121,7 @@ const turned = (q, t) => t ? [q[3] * t[0] + q[0] * t[3] + q[1] * t[2] - q[2] * t
 export class Balls {
   constructor(engine, vol) {
     this.map = new Map();
-    this.gone = [];            // balls that have just ceased to be: what they looked like, for the pieces they leave
+    this.gone = []; this.fold = [];            // balls that have just ceased to be: what they looked like, for the pieces they leave
     this.extra = [];           // drawn by the page alone: the one being rolled overhead, moon, comet
     this.uni = BALL_UNIFORMS(vol);
     const near = new THREE.IcosahedronGeometry(1, 26), far = new THREE.IcosahedronGeometry(1, 6);
@@ -147,7 +147,8 @@ export class Balls {
     return mat({ vs, uniforms: this.uni, fs: BALL_FS });
   }
 
-  state(m) {
+  // back: time runs backwards. What had not been thrown yet folds up where it left the hand.
+  state(m, back) {
     const B = m.balls, seen = new Set();
     for (let k = 0; k < B.length; k += 16) {
       const id = B[k];
@@ -160,7 +161,7 @@ export class Balls {
         if (h && now[12] === h.kind && Math.hypot(now[1] - h.p[0], now[2] - h.p[1], now[3] - h.p[2]) < 2.5 + h.r) { o.seed = h.seed; o.turn = h.q; this.heir = null; }
       } else { o.a = o.b; o.b = now; }
     }
-    for (const [id, o] of this.map) if (!seen.has(id)) { this.map.delete(id); this.gone.push(o); if (this.gone.length > 24) this.gone.shift(); }
+    for (const [id, o] of this.map) if (!seen.has(id)) { this.map.delete(id); if (back) { this.fold.push({ o, t: 0 }); continue; } this.gone.push(o); if (this.gone.length > 24) this.gone.shift(); }
   }
 
   // The ball that ended here, for whoever breaks it into pieces: { q, seed, r, v, kind } or null.
@@ -173,7 +174,7 @@ export class Balls {
     return { q: turned([b[4] * l, b[5] * l, b[6] * l, b[7] * l], best.turn), seed: best.seed, r: b[8], v: [b[9], b[10], b[11]], kind: b[12] };
   }
 
-  clear() { this.heir = null; this.map.clear(); this.gone.length = 0; this.extra.length = 0; }
+  clear() { this.heir = null; this.map.clear(); this.gone.length = this.fold.length = 0; this.extra.length = 0; }
 
   put(L, x, y, z, r, q, kind, seed, hot, raw = 0) {
     const o = L.n * 12, d = L.d;
@@ -182,7 +183,7 @@ export class Balls {
     L.n++;
   }
 
-  update(al, cam) {
+  update(al, cam, dt = 0) {
     const [A, B] = this.lods;
     A.n = B.n = 0;
     for (const o of this.map.values()) {
@@ -193,6 +194,11 @@ export class Balls {
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
       this.put(r / d > 0.035 && A.n < 26 ? A : B, x, y, z, r, (o.q = turned([q0 * l, q1 * l, q2 * l, q3 * l], o.turn)), b[12], o.seed, 0);
     }
+    for (const f of this.fold) {
+      f.t += dt; const { a, b } = f.o, e = 1 - f.t / 0.2, l = 1 / (Math.hypot(b[4], b[5], b[6], b[7]) || 1), s = 1 + f.t * 8; if (e <= 0) continue;
+      this.put(B, lerp(a[1], b[1], s), lerp(a[2], b[2], s), lerp(a[3], b[3], s), b[8] * e * (2 - e), turned([b[4] * l, b[5] * l, b[6] * l, b[7] * l], f.o.turn), b[12], f.o.seed, 0, 1 - e);
+    }
+    if (this.fold.length && this.fold[0].t > 0.2) this.fold.shift();
     for (const e of this.extra) if (e.r > 0.01) this.put(e.r / Math.hypot(e.x - cam.x, e.y - cam.y, e.z - cam.z) > 0.03 ? A : B, e.x, e.y, e.z, e.r, e.q, e.kind, e.seed || 0.37, e.hot || 0, e.raw || 0);
     for (const L of this.lods) { L.g.instanceCount = L.n; L.m.visible = L.s.visible = L.n > 0; if (L.n) { L.b.clearUpdateRanges(); L.b.addUpdateRange(0, L.n * 12); L.b.needsUpdate = true; } }
   }

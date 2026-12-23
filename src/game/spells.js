@@ -27,12 +27,12 @@ export const NODES = {
   moon: { name: 'Moon Snowball', arm: 'gravity', tier: 3, need: ['heavy'], late: true, form: 'moon', cd: 22, text: 'Throw a snowball into the sky. The moon comes back down.' },
   breath: { name: 'Time Stop Snowball', arm: 'time', tier: 1, late: true, form: 'time', cd: 15, text: 'While it hangs over you, time stands still for all but you. What you throw waits in the air, then lands together.' },
   rewind: { name: 'Rewind Snowball', arm: 'time', tier: 2, need: ['breath'], late: true, form: 'rewind', cd: 13, text: 'It spins backwards and takes the last eight seconds with it. Walls stand up again, and you can knock them down twice.' },
-  echo: { name: 'Echo Snowballs', arm: 'time', tier: 3, need: ['rewind'], late: true, text: 'Every snowball you throw is thrown again a second later.' },
+  echo: { name: 'Echo Snowballs', arm: 'time', tier: 3, need: ['rewind'], late: true, text: 'A golden you from one second ago stands beside you and throws every snowball again.' },
 };
 for (const k in NODES) { NODES[k].id = k; NODES[k].need = NODES[k].need || []; NODES[k].spell = !!NODES[k].cd; }
 export const LATE_AT = 6; // points spent before gravity and time open
 
-const SKY = { comet: { r: 1.2, T: 0.95, mark: 9 }, moon: { r: 1.35, T: 1.25, mark: 12 } }; // hurled up into the sky, to come down again
+const SKY = { comet: { r: 1.2, T: 0.95, mark: 9, next: 10 }, moon: { r: 1.35, T: 1.25, mark: 12, next: 17 } }; // hurled up into the sky, to come down again; next: how much farther its echo falls
 
 export class Spells {
   constructor(game) {
@@ -43,7 +43,7 @@ export class Spells {
   }
 
   reset() {
-    this.tap = 0; this.held = 0; this.charge = 0; this.kind = 0; this.plainT = -9; this.from = null; this.wait = []; this.combo = 0; this.lastThrow = -9; this.aimAt = null; this.mark = null; this.echo = [];
+    this.tap = 0; this.held = 0; this.charge = 0; this.kind = 0; this.plainT = -9; this.from = null; this.wait = []; this.combo = 0; this.lastThrow = -9; this.aimAt = null; this.mark = null; this.g.echo?.clear();
     this.release = 0; this.flying = null; this.carry.on = null; this.spun = -9; this.auto = null; this.rise = []; this.storm = null; this.forge.clear(); this.clock.clear();
     for (const k in this.cd) this.cd[k] = 0;
   }
@@ -132,7 +132,7 @@ export class Spells {
     g.sound.play('throw', { v: 0.55, rate: kind ? 0.85 : 1, spread: 0.09 });
     if (kind === K.fire || kind === K.shock || kind === K.frostfire) g.sound.play('fire_whoosh', { v: 0.5 });
     if (id) this.spend(id);
-    this.later(0.03, () => { const from = this.hand(), to = this.aim().p, w = this.g.powers; this.loose(kind, r, from, to, w ? w.edge(from) : 1, a); w?.follow(to); });
+    this.later(0.03, () => { const from = this.hand(), to = this.aim().p, w = this.g.powers; this.loose(kind, r, from, to, w ? w.edge(from) : 1); w?.follow(to); });
     g.camera.kick = Math.min(1, g.camera.kick + 0.25);
   }
 
@@ -140,19 +140,17 @@ export class Spells {
   hand() { const g = this.g; return g.mage?.tip ? g.mage.tipAt() : [g.pl.x - Math.sin(g.camera.yaw) * 0.6 + Math.cos(g.camera.yaw) * 0.5, g.pl.y + 1.45, g.pl.z - Math.cos(g.camera.yaw) * 0.6 - Math.sin(g.camera.yaw) * 0.5]; }
   over(r) { const g = this.g; return [g.pl.x, g.pl.y + 2.45 + r * 0.98 + (g.pl.ride ? 0 : 0), g.pl.z]; }
 
-  loose(kind, r, from, to, dmg = 1) {
+  // e: what its echo has to know; null when this is the echo
+  loose(kind, r, from, to, dmg = 1, e = {}) {
     const g = this.g, v = kind === K.ice ? 58 : kind === K.hole ? 30 : 44, grav = kind === K.ice ? 4 : 9;
     const w = this.arc(from, to, v, grav), k = this.know;
     const c = { t: 'shot', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg, g: grav, pierce: kind === K.ice ? 5 : 0, split: kind === K.fire && k.has('keg') ? 6 : 0 };
-    this.fire(c);
+    this.fire(c, e && { ...e, kind, r, at: from, go: (at) => this.loose(kind, r, at, to, dmg, null) });
     g.react.puffAt(from, kind, w);
   }
 
-  fire(c) {
-    this.g.physics.send(c);
-    this.g.stats.thrown++;
-    if (this.know.has('echo') && !c.echo) this.echo.push({ t: this.g.clock + 0.95, c: { ...c, echo: 1 } });
-  }
+  // again: how it is thrown once more, a second later; null when this is that
+  fire(c, again) { const g = this.g; if (c) g.physics.send(c); if (again === null) return; g.stats.thrown++; if (again && this.know.has('echo')) g.echo.add(again); }
 
   // Puts the snowball down in front and climbs on.
   mount() {
@@ -177,12 +175,14 @@ export class Spells {
     this.flying = { r, kind: K[id], t: 0, T: 0.16, up: 1 };
     this.later(0.16, () => {
       const f = this.flying, c = this.forge.core; this.flying = null; if (!f) return;
-      const at = [f.x, f.y, f.z]; this.rise.push({ id, t: 0, p, d: [dx / l, dz / l], from: at, o: { q: c.q, seed: c.seed, r, kind: K[id], hot: 1, raw: 0, x: at[0], y: at[1], z: at[2] } }); g.balls.extra.push(this.rise[this.rise.length - 1].o); this.forge.clear();
-      g.camera.add(0.34); g.react.puffAt(at, K.fire, [0, 30, 0], r); g.fx.wave(at, 6, 0.8, 0.4);
-      this.fly_(0.72, id, p, dx / l, dz / l);
+      const at = [f.x, f.y, f.z], d = [dx / l, dz / l], q = [p[0] + d[0] * S.next, p[1], p[2] + d[1] * S.next]; this.star(id, r, at, c, p, d); this.forge.clear(); g.camera.add(0.34);
+      this.fire(null, { form: id, kind: K[id], r, at, go: (a, F) => { this.star(id, r, a, F.core, q, d); F.clear(); } });
     });
   }
-  fly_(sec, id, p, dx, dz) { this.later(sec, () => { this.g.stats.thrown++; this.g.physics.send({ t: 'sky', kind: K[id], x: p[0], z: p[2], dx, dz, dmg: 1 }); }); }
+  star(id, r, at, c, p, d) {
+    const g = this.g, o = { q: c.q, seed: c.seed, r, kind: K[id], hot: 1, raw: 0, x: at[0], y: at[1], z: at[2] }; this.rise.push({ id, t: 0, p, d, from: at, o }); g.balls.extra.push(o);
+    g.react.puffAt(at, K.fire, [0, 30, 0], r); g.fx.wave(at, 6, 0.8, 0.4); this.later(0.72, () => g.physics.send({ t: 'sky', kind: K[id], x: p[0], z: p[2], dx: d[0], dz: d[1], dmg: 1 }));
+  }
 
   // Packs a ball without being held, then hands it to f.
   selfmade(form, r, T, f) { this.forge.begin(form, r, T); this.auto = { f, t: 0, T: T + 0.4 }; }
@@ -200,7 +200,7 @@ export class Spells {
       case 'avalanche': {
         g.mage?.act('Charge', 0.62);
         const dx = -Math.sin(y), dz = -Math.cos(y);
-        this.selfmade('snow', 1.15, 0.24, () => { g.mage?.act('Slam'); this.forge.let(1.15); this.flying = { r: 1.15, kind: 0, t: 0, T: 0.12, down: 1 }; this.later(0.12, () => { const f = this.flying; this.flying = null; g.react.smash([f.x, f.y, f.z], 1.15, this.forge.core, [dx, dz]); this.forge.clear(); g.physics.send({ t: 'avalanche', x: g.pl.x, z: g.pl.z, dx, dz, dmg: 1.2 }); }); });
+        this.selfmade('snow', 1.15, 0.24, () => { g.mage?.act('Slam'); this.forge.let(1.15); this.flying = { r: 1.15, kind: 0, t: 0, T: 0.12, down: 1 }; this.later(0.12, () => { const f = this.flying, at = [f.x, f.y, f.z], roll = (a, F, q) => { g.react.smash(a, 1.15, F.core, [dx, dz]); F.clear(); g.physics.send({ t: 'avalanche', x: q.x, z: q.z, dx, dz, dmg: 1.2 }); }; this.flying = null; roll(at, this.forge, g.pl); this.fire(null, { form: 'snow', kind: 0, r: 1.15, at, go: (a, F) => roll(a, F, g.echo.pl) }); }); });
         break;
       }
       case 'breath':
@@ -225,8 +225,6 @@ export class Spells {
     const g = this.g;
     for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
     for (let i = this.wait.length - 1; i >= 0; i--) { const w = this.wait[i]; w.t -= dt; if (w.t <= 0) { this.wait.splice(i, 1); w.f(); } }
-    while (this.echo.length && this.echo[0].t <= g.clock) { const { c } = this.echo.shift(); g.physics.send(c); g.react.ghost(c); }
-    if (this.echo.length && this.echo[0].t > g.clock + 3) this.echo.length = 0;
     this.release = Math.max(0, this.release - dt);
     this.forge.follow(dt);
     if (this.auto) { const o = this.auto; o.t += dt; this.forge.update(dt); if (this.forge.full || o.t > o.T) { this.auto = null; o.f(); } } else if (this.holding) {
@@ -259,7 +257,7 @@ export class Spells {
         o.x = h[0] + sx; o.z = h[2] + sz; o.y = lerp(g.pl.y - 0.2, h[1] + (b.up ? 0.72 : 0.12) + (sx * Math.cos(y) - sz * Math.sin(y)) * tilt, u); o.r = 0.21 * clamp01(e * 1.6); const q = a * 1.7; o.q = [Math.sin(q) * 0.6, Math.cos(q) * 0.2, Math.sin(q) * 0.3, Math.cos(q)]; const l = Math.hypot(...o.q); for (let i = 0; i < 4; i++) o.q[i] /= l;
         if (S.t > 0.44 + b.i * 0.033) {
           b.gone = true; out(o); const to = this.aim(), s = 0.02 * Math.min(to.t, 70), f = b.i / 19;
-          this.loose(0, 0.21, [o.x, o.y, o.z], [to.p[0] + (Math.random() - 0.5) * s * 2, to.p[1] + (Math.random() - 0.5) * s * 1.6, to.p[2] + (Math.random() - 0.5) * s * 2], 1.15);
+          this.loose(0, 0.21, [o.x, o.y, o.z], [to.p[0] + (Math.random() - 0.5) * s * 2, to.p[1] + (Math.random() - 0.5) * s * 1.6, to.p[2] + (Math.random() - 0.5) * s * 2], 1.15, { ring: w });
           g.sound.play('throw', { v: 0.32, rate: 1 + f * 0.35, gap: 0.02 }); g.camera.kick = Math.min(1, g.camera.kick + 0.06);
         }
       }

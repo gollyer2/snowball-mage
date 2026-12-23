@@ -50,7 +50,7 @@ await page.keyboard.press('Tab'); await wait(1200); say('Tab:', JSON.stringify(a
 const marker = () => f.evaluate(() => [...document.querySelectorAll('.page.on .menu button')].filter((b) => b.matches('.at')).map((b) => b.firstChild.textContent).join(' + ')), bad = [];
 const expect = (what, is, should) => { say(`${what}: ${is}`); if (is !== should) bad.push(`${what} should be ${should}, is ${is}`); };
 await page.keyboard.press('KeyP'); await wait(900); say('P:', JSON.stringify(await state())); await pic('pause'); expect('marker after P', await marker(), 'Back to the snow');
-await page.keyboard.press('ArrowDown'); await wait(200); expect('marker after the down key', await marker(), 'Snowflake');
+await page.keyboard.press('ArrowDown'); await wait(200); expect('marker after the down key', await marker(), 'Snowballs');
 await f.hover('button[data-do="help"]:visible'); await wait(300); expect('marker after the mouse', await marker(), 'How to play');
 await f.click('button[data-do="settings"]:visible'); await wait(700); await pic('settings'); await f.click('button[data-do="back"]:visible'); await wait(400);
 await f.click('button[data-do="resume"]:visible'); await wait(1600); expect('held again', String((await state()).held), 'true');

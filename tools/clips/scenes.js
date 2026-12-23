@@ -28,7 +28,11 @@ const SCENES = {
     const [x, z] = COTTAGE; await at(-14, 52, 0); for (let k = 0; k < 3; k++) { send({ t: 'blast', x, y: G(x, z) + 2, z, r: 9, power: 30 }); await run(0.6); } await run(1.4);
     await shot(1.0, { off: [-3.6, 1.3, 3.8], aim: 2.4, stay: 1, fov: 52 }, { 0.02: () => cast('rewind') }); const q = stand(x, z, 19, 3); await shot(2.6, { eye: q.e, look: [x, 2.8, z], fov: 52 });
   },
-  echo: async () => { await at(...WEST); const [x, z] = COTTAGE; aimOf(x, G(x, z) + 2.4, z); await run(0.2); aimOf(x, G(x, z) + 2.4, z); g.spells.left(); await off(0.6); await shot(3.0, { off: [2.5, 1.5, -4.4], aim: 1.9, stay: 1, fov: 54 }, { 0.2: () => g.spells.leftUp(), 0.26: () => g.spells.carry.toss(2) }); },
+  echo: async () => {
+    const [x, z] = HILL; await at(x, z, 0, { pitch: 0.03 }); g.spells.know.add('echo'); const y = g.pl.y, [bx, bz] = BARN; drop('cinder'); g.spells.right(); await off(1.0);
+    await shot(1.75, (t) => [[x - 2.1 + t * 0.25, y + 1.5, z - 7.0 + t * 0.5], [x - 1.0, y + 2.6, z]], { 0.1: () => g.spells.rightUp(), 0.2: () => g.spells.carry.toss(3) }, 56); g.spells.know.delete('echo');
+    await strike(KIND.fire, 1.2, BARN, { eye: BARN_EYE, sec: 2.4, ax: 1.5, todo: { 0.62: () => come(KIND.fire, 1.2, [bx - 2.5, bz + 1], { from: [4.7, 5, -14.2], v: 30 }) } });
+  },
   // ------------------------------------------------------------------------------------------------- the mage
   wind: async () => { await at(-60, 8, -1.2); await shot(2.1, { off: [-4.6, 1.3, 1.2], aim: 0.95, soft: 0.2, fov: 54 }, { 0: () => key('KeyW'), 0.4: D, 0.9: D, 1.6: () => key() }); },
   wall: async () => { const [x, z, y] = wallAt('tower', Math.PI, 1); await at(x, z, y, { wait: 0.3 }); await shot(2.6, { off: [-5.0, 1.3, 1.3], aim: 1.0, soft: 0.3, fov: 58 }, { 0: () => key('KeyW', 'ShiftLeft'), 0.1: J }); },

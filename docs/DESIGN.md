@@ -95,6 +95,13 @@ Spells in bold sit on number keys in the order they are learned.
 Heavy Snowballs keep most of their speed when they hit a wall and open a wider hole, so they go
 through a house where a plain one stops. They leave everyone near the landing dizzy.
 
+Echo Snowballs bring back the mage of one second ago as a figure of amber, seen through, with snow
+inside that falls upwards. It does what the mage did, bones and all: it packs the same snowball and
+throws it at the same place. It always stands beside the mage as the eye sees it, never in front of a
+snowball and never between the eye and the mage, and when it goes, its gold flows back into the mage.
+Everything comes back that way, a storm, a comet, a moon and an avalanche too. The second comet falls
+10 m farther, the second moon 17 m (`src/game/echo.js`, `src/render/twin.js`).
+
 ## The Mage (a tree of its own)
 
 What the mage can do has nothing to do with the snowball, so it has its own page, its own points and
