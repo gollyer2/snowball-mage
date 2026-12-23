@@ -105,7 +105,8 @@ export class Fx {
       const f = (this.t - w.t) / w.life; this.v.set(w.p[0], w.p[1], w.p[2]).applyMatrix4(cam.matrixWorldInverse);
       const z = -this.v.z;
       if (z < 0.5) { W[i].w = 0; continue; }
-      W[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, ((1 - (1 - f) ** 2.4) * w.r) / (z * t) / 2, w.k * (1 - f) ** 1.6 * clamp(14 / z, 0.15, 1.2));
+      const R = (1 - (1 - f) ** 2.4) * w.r;
+      W[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, R / (z * t) / 2, w.k * (1 - f) ** 1.6 * clamp(14 / z, 0.15, 1.2) * clamp01((R - 0.5) / 1.1));
     }
 
     const lens = this.e.post.u.uLens.value;

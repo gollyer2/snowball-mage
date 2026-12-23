@@ -21,6 +21,7 @@ import { Camera } from './camera.js';
 import { Foes } from './foes.js';
 import { Input } from './input.js';
 import { Mage } from './mage.js';
+import { Moves } from './moves.js';
 import { React } from './react.js';
 import { Sight } from './sight.js';
 import { Spells } from './spells.js';
@@ -31,8 +32,8 @@ export class Game {
     this.canvas = canvas; this.root = ui;
     this.input = new Input(canvas);
     this.time = 0; this.dt = 0;
-    this.pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 1, ride: 0, glide: 0, dash: 0, hp: 100, ice: 0, down: 0, dashes: 1, air: 0, id: 0 };
-    this.move = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0 };
+    this.pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 1, ride: 0, glide: 0, dash: 0, hp: 100, ice: 0, down: 0, dashes: 1, air: 0, id: 0, skate: 0, step: 0, carve: 0 };
+    this.move = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0, carry: 0 };
     this.clock = 0; this.running = false; this.speed = 0;
     this.hold = 0; this.slowT = 0; this.slowTo = 1; this.white = 0; this.hurtK = 0; this.warmth = 0;
     this.stopped = false; this.reversed = false;
@@ -76,7 +77,7 @@ export class Game {
     this.spells = new Spells(this);
     this.react = new React(this);
     const [mage, cinder, boss] = await figures;
-    this.mage = new Mage(this, mage); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
+    this.mage = new Mage(this, mage); this.moves = new Moves(this); this.foes = new Foes(this, cinder); this.boss = new Boss(this, boss);
     this.story = new Story(this);
     this.sound.load();
     step(0.8); performance.mark('built');
@@ -177,7 +178,7 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
-    this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.react.reset(); this.react.shed = new Set(); this.spells.reset();
+    this.blocks.reset(); this.balls.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.react.reset(); this.react.shed = new Set(); this.spells.reset(); this.mage.fresh(); this.moves.fresh();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
     this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.flakes.clear();
@@ -205,13 +206,14 @@ export class Game {
     let rate = 1;
     if (this.hold > 0) { this.hold -= dt; rate = 0.04; } else if (this.slowT > 0) { this.slowT -= dt; rate = lerp(this.slowTo, 1, clamp01(1 - this.slowT / 0.35)); }
     if (this.paused) rate = 0;
+    this.rate = rate;
     const a = rate > 0 ? this.physics.update(dt * rate, M) : this.lastA || 0;
     this.lastA = a;
     if (this.cur) {
       const p = this.prev.pl, q = this.cur.pl, far = Math.hypot(p[0] - q[0], p[2] - q[2]) > 5;
       const k = far ? 1 : a;
       pl.x = lerp(p[0], q[0], k); pl.y = lerp(p[1], q[1], k); pl.z = lerp(p[2], q[2], k); pl.vx = q[3]; pl.vy = q[4]; pl.vz = q[5];
-      pl.ground = q[6]; pl.ride = q[7] ? lerp(p[7] || q[7], q[7], k) : 0; pl.glide = q[8]; pl.dash = q[9]; pl.hp = q[10]; pl.ice = q[11]; pl.down = q[12]; pl.dashes = q[13]; pl.air = q[14]; pl.id = q[15];
+      pl.ground = q[6]; pl.ride = q[7] ? lerp(p[7] || q[7], q[7], k) : 0; pl.glide = q[8]; pl.dash = q[9]; pl.hp = q[10]; pl.ice = q[11]; pl.down = q[12]; pl.dashes = q[13]; pl.air = q[14]; pl.id = q[15]; pl.skate = q[16]; pl.step = q[17]; pl.carve = lerp(p[18], q[18], k);
       this.clock = lerp(this.prev.clock, this.cur.clock, a);
       this.speed = Math.hypot(pl.vx, pl.vz);
     }
@@ -219,7 +221,7 @@ export class Game {
     if (!this.paused) spells.update(dt);
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.charge || (spells.flying ? spells.flying.r : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash });
+    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.charge || (spells.flying ? spells.flying.r : 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, lean: this.mage?.roll || 0 });
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || camera.free || camera.mix > 0.02 ? 0 : 1);
 
@@ -227,7 +229,7 @@ export class Game {
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
     this.balls.update(a, cp);
-    this.mage?.update(dt, L);
+    this.mage?.update(dt * rate, L); this.moves?.update(dt * rate);
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L);
@@ -275,10 +277,11 @@ export class Game {
   // Runs the game by itself for a while, however slow the machine is, and takes pictures on the way.
   async film(name, sec, every, eye, look, fov = 60, size = [960, 540]) {
     const e = this.engine, wait = (ms) => new Promise((ok) => setTimeout(ok, ms)), n = Math.round(sec * 60), out = [];
-    this.running = false; await wait(30);
-    if (eye) this.eye(...eye, ...look, fov);
+    this.running = false; await wait(30); const goes = typeof eye === 'function'; // an eye that travels: eye(seconds) gives [eye, look]
+    if (eye && !goes) this.eye(...eye, ...look, fov);
     e.force = size;
     for (let i = 0, k = 0; i <= n; i++) {
+      if (goes) { const [a, b] = eye(i / 60); this.eye(...a, ...b, fov); }
       const got = this.physics.got; this.frame(this.last + 16.7);
       const pic = i % every === 0 ? new Promise((ok) => e.canvas.toBlob(ok, 'image/jpeg', 0.9)) : null;
       for (let w = 0; w < 60 && this.physics.got === got && !this.paused; w++) await wait(2);

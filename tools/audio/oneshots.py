@@ -1033,6 +1033,280 @@ def boss_death(v, r):
     return fade(done(squash(norm(m.y), -14, 2.0, 0.015, 0.2), 'valley', 0.2, 0.2, 1.45), 0, 0.7)
 
 
+# ================================================================ how the mage moves
+
+@shot('step_out', 2, win=0.14)
+def step_out(v, r):
+    """The body falls to powder: a gasp, a crack of frost, and it is gone."""
+    m = Mix(0.95)
+    n = m.n
+    k = [1.0, 1.08][v]
+    c = curve(n, [(0, 900 * k), (0.035, 3400 * k), (0.12, 2100 * k), (0.32, 820 * k), (0.95, 380)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.1), (0.032, 1), (0.1, 0.72), (0.24, 0.3), (0.6, 0.04), (0.95, 0)]), 1.0, 1.9), 0)
+    m.add(thump(0.6, 62 * k, 150 * k, 0.05, 0.075, 0.004, 1.5), -3)
+    m.add(whumpf(n, r, hit_env(n, 0.0015, 0.03, 0.1, 0.2), 3600 * k, 420, 0.05), -3)
+    m.add(powder(n, r, 6200, [(0, 0.5), (0.04, 1), (0.16, 0.7), (0.4, 0.3), (0.94, 0)], (2600, 9000)), -6)
+    m.add(grains(n, r, 260, [(0, 1), (0.04, 0.8), (0.16, 0.3), (0.5, 0)], (1500, 6200), (3, 12), 1.3, 20, 0.85, 0.9, -2.2), -7)
+    m.add(cloth(n, r, scurve(n, [(0, 0.7), (0.03, 1), (0.13, 0.4), (0.3, 0)]), 34, (200, 1700)), -8)
+    for i, q in enumerate([('A5', 'E6', 'B6'), ('B5', 'F#6', 'C#7')][v]):
+        m.add(crystal(N(0.7), note(q), 0.5, 0.7, r, 0, 0.9, 0.003), -13 - 1.5 * i, 0.02 + 0.022 * i, (-0.5, 0.5, 0)[i])
+    return done(m, 'hall', 0.13, 0.1, 1.25, 2, 0.02)
+
+
+@shot('step_in', 2, win=0.14)
+def step_in(v, r):
+    """Wound up out of the air, faster and faster, and there they stand."""
+    m = Mix(0.8)
+    n = m.n
+    k = [1.0, 0.93][v]
+    at = 0.075
+    c = curve(n, [(0, 700 * k), (at, 2900 * k), (at + 0.08, 1100 * k), (0.5, 420 * k)], True)
+    spin = 1 + 0.5 * np.sin(TAU * np.cumsum(curve(n, [(0, 16), (at, 36), (0.4, 13), (0.8, 9)])) / SR)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.1), (at, 1), (at + 0.06, 0.55), (0.35, 0.1), (0.65, 0)]) * spin, 1.1, 1.7), -1)
+    j = N(0.6)
+    m.add(weight(0.6, r, 122 * k, 60 * k, 0.03, 0.042, 1.6, 0.09), -3, at)
+    m.add(whumpf(j, r, hit_env(j, 0.002, 0.035), 2100, 240, 0.04), -2, at)
+    m.add(crunch(j, r, 220, [(0, 0.8), (0.01, 1), (0.06, 0.4), (0.2, 0)], (650, 4600)), -4, at)
+    m.add(cloth(n, r, scurve(n, [(0, 0.1), (at + 0.02, 1), (at + 0.18, 0.55), (0.6, 0)]), 30, (170, 1500)), -4)
+    m.add(powder(j, r, 1700, [(0, 0.6), (0.03, 1), (0.2, 0.3), (0.55, 0)]), -9, at)
+    m.add(ice_tick(r, 1900 * k, 0.08), -12, at + 0.004, 0.2)
+    return done(m, 'near', 0.14, 0.06, 1.25)
+
+
+@shot('ghost_break', 3, win=0.12)
+def ghost_break(v, r):
+    """A figure of clear ice goes to pieces, and the pieces ring."""
+    m = Mix(1.4)
+    n = m.n
+    k = [1.0, 0.9, 1.1][v]
+    m.add(grains(n, r, 460, [(0, 1), (0.012, 1), (0.05, 0.45), (0.16, 0.14), (0.4, 0)], (1100, 6800), (2, 9), 1.25, 24, 0.7, 1.1, -1.9), 0)
+    m.add(thump(0.5, 240 * k, 100 * k, 0.014, 0.03, 0.001, 1.6), -4)
+    m.add(whumpf(n, r, hit_env(n, 0.0005, 0.012), 5200, 900, 0.014), -6, win=0.03)
+    count = 70
+    y = np.zeros((n, 2))
+    for at, z in zip(np.sort(when(n, count, [(0, 1), (0.06, 0.9), (0.2, 0.4), (0.4, 0.3), (0.8, 0.1), (1.2, 0)], r)) / SR, powerlaw(count, r, 1.25, 8)):
+        f = k * np.exp(r.uniform(np.log(1300), np.log(5000))) * z ** -0.2
+        s = glass_shard(r, f, r.uniform(0.08, 0.32), 0.9) if r.random() < 0.4 else ice_tick(r, f, r.uniform(0.03, 0.14))
+        place(y, s, at, z ** 0.7 * (1 - 0.5 * at), r.uniform(-0.85, 0.85))
+    m.add(lp(y, 9800, 1), -1.5)
+    for i, q in enumerate([('E6', 'B6', 'F#7'), ('D6', 'A6', 'E7'), ('F#6', 'C#7', 'A7')][v]):
+        m.add(crystal(N(1.0), note(q), 0.8, 0.7, r, 0, 0.8, 0.001), -11 - 1.5 * i, 0.006 * i, (-0.4, 0.4, 0)[i])
+    m.add(powder(n, r, 1500, [(0, 0.4), (0.05, 1), (0.3, 0.3), (0.9, 0)], (2500, 8000)), -13)
+    return done(m, 'hall', 0.16, 0.15, 1.2)
+
+
+@shot('skate_push', 4, win=0.1)
+def skate_push(v, r):
+    m = Mix(0.5)
+    n = m.n
+    k = [1.0, 1.1, 0.92, 1.05][v]
+    d = [0.2, 0.17, 0.23, 0.19][v]
+    e = scurve(n, [(0, 0), (0.014, 0.55), (d * 0.6, 1), (d, 0.3), (d + 0.12, 0)])
+    f = curve(n, [(0, 1500 * k), (d, 3500 * k), (0.5, 2900)], True)
+    air = np.stack([white(n, r), white(n, r)], 1)
+    m.add(svf(air, f, 1.5, 'bp') * (e ** 1.3 * (1 + 0.3 * drift(n, r, 90)))[:, None], 0)
+    m.add(svf(air, f * 0.42, 1.1, 'bp') * (e ** 1.6)[:, None], -5)
+    m.add(grains(n, r, 300, e ** 1.4, (1300, 5600), (2, 8), 1.3, 18, 0.7, 0.9, -2), -4)
+    m.add(crunch(n, r, 160, e ** 1.5, (620, 3800)), -7)
+    m.add(thump(0.4, 128 * k, 70 * k, 0.02, 0.03, 0.006, 1.2), -9)
+    m.add(ice_chirp(0.13, r, 560 * k, 0.4), -17, d * 0.5, 0.2)
+    m.add(powder(n, r, 900, e), -13)
+    return done(m, 'near', 0.13, 0.05, 1.15)
+
+
+@shot('skid', 2, win=0.2)
+def skid(v, r):
+    """Both edges across: a long cut, and a wall of snow that rains down."""
+    m = Mix(1.3)
+    n = m.n
+    k = [1.0, 0.92][v]
+    e = scurve(n, [(0, 0.2), (0.012, 1), (0.12, 0.92), (0.3, 0.4), (0.46, 0.08), (0.62, 0)])
+    f = curve(n, [(0, 3900 * k), (0.2, 2500 * k), (0.5, 1300 * k), (1.3, 900)], True)
+    air = np.stack([white(n, r), white(n, r)], 1)
+    m.add(svf(air, f, 0.9, 'bp') * (e * (1 + 0.35 * drift(n, r, 60)))[:, None], 0)
+    m.add(crunch(n, r, 900, e ** 1.2, (560, 4700)), -1.5)
+    m.add(chunks(n, r, 90, e ** 1.5, (130, 640)), -5)
+    m.add(grains(n, r, 520, e ** 1.3, (1500, 6000), (2, 8), 1.3, 18, 0.8, 0.9, -2), -6)
+    m.add(weight(0.6, r, 120 * k, 60 * k, 0.03, 0.05, 1.5, 0.1), -7)
+    m.add(powder(n, r, 5200, [(0, 0.2), (0.06, 0.9), (0.2, 1), (0.5, 0.5), (0.9, 0.16), (1.25, 0)], (2100, 8200)), -7)
+    m.add(lumps(n, r, 26, [(0, 0), (0.28, 0), (0.45, 1), (0.9, 0.4), (1.2, 0)], (0.3, 0.8)), -14)
+    return done(m, 'near', 0.17, 0.12, 1.3)
+
+
+@shot('perfect', 1, win=0.3)
+def perfect(v, r):
+    """The world holds its breath: everything falls away, one chord stays in the air."""
+    m = Mix(2.3)
+    n = m.n
+    f = curve(n, [(0, 128), (0.12, 74), (0.7, 37), (2.3, 33)], True)
+    m.add(sat(np.sin(TAU * np.cumsum(f) / SR) * scurve(n, [(0, 0), (0.008, 1), (0.25, 0.7), (0.9, 0.16), (1.6, 0)]), 1.7), -1)
+    c = curve(n, [(0, 5200), (0.1, 3000), (0.55, 420), (2.3, 240)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.5), (0.02, 1), (0.2, 0.55), (0.7, 0.14), (1.2, 0)]), 1.1, 1.8), -4)
+    for i, (q, g) in enumerate((('D5', -6), ('A5', -5), ('E6', -5), ('B6', -8), ('F#7', -13))):
+        m.add(crystal(N(2.1), note(q), 1.9 - 0.2 * i, 0.9, r, 0, 0.7, 0.002), g, 0.014 * i, (-0.5, 0.45, -0.2, 0.3, 0)[i])
+    at, gap = 0.05, 0.07
+    y = np.zeros((n, 2))
+    i = 0
+    while at < 1.5:
+        place(y, tick(r, 1700 * (0.98 ** i), 0.6), at, 0.9 ** i, (-0.4, 0.4)[i % 2])
+        at += gap
+        gap *= 1.42
+        i += 1
+    m.add(y, -10)
+    m.add(thump(0.6, 70, 44, 0.03, 0.08, 0.004, 1.5), -7, 0.52)
+    m.add(thump(0.6, 62, 40, 0.03, 0.09, 0.004, 1.5), -10, 0.72)
+    m.add(grains(n, r, 200, [(0, 1), (0.1, 0.5), (0.8, 0.3), (1.8, 0)], (2800, 7400), (8, 26), 1.4, 12, 0.95, 0, -2.6), -14)
+    return fade(done(m, 'big', 0.2, 0.3, 1.1), 0, 0.5)
+
+
+@shot('wind', 5, win=0.12, names=['wind1', 'wind2', 'wind3', 'wind4', 'wind5'])
+def wind_up(v, r):
+    """One notch of drawing back: the higher, the more it wants to go."""
+    m = Mix(0.62)
+    n = m.n
+    u = v / 4
+    f = note(('D5', 'F#5', 'A5', 'D6', 'F#6')[v])
+    m.add(tick(r, 1150 + 700 * u, 0.9), 0)
+    m.add(ice_tick(r, f * 2, 0.05 + 0.04 * u), -5, 0.004, 0.2)
+    m.add(creak(0.42, r, [(0, 70 + 60 * u), (0.12, 170 + 130 * u), (0.42, 90 + 60 * u)], (240, 2600), 12, 0.04, 0.2, [(0, 0.4), (0.07, 1), (0.2, 0.3), (0.4, 0)], 0.5), -4)
+    m.add(crunch(n, r, 180, [(0, 0.8), (0.02, 1), (0.09, 0.4), (0.24, 0)], (600, 4200)), -4)
+    m.add(thump(0.5, 78 + 30 * u, 120 + 60 * u, 0.05, 0.05 + 0.02 * u, 0.004, 1.5), -4 + 2 * u)
+    c = curve(n, [(0, 300 + 200 * u), (0.16, 900 + 900 * u), (0.6, 420 + 300 * u)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.1), (0.12, 1), (0.28, 0.25), (0.55, 0)]), 1.2), -7 + 3 * u)
+    m.add(crystal(N(0.55), f, 0.4 + 0.12 * u, 0.7, r, 0, 0.9, 0.002), -9 + 2 * u, 0.006, -0.2)
+    return done(m, 'near', 0.12, 0.06, 1.25)
+
+
+@shot('hurl', 3, win=0.25)
+def hurl(v, r):
+    """All of it let go at once."""
+    m = Mix(1.6)
+    n = m.n
+    k = [1.0, 0.92, 1.08][v]
+    c = curve(n, [(0, 260 * k), (0.07, 1250 * k), (0.2, 700 * k), (0.6, 300 * k), (1.6, 170)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.12), (0.062, 1), (0.16, 0.75), (0.4, 0.3), (1.0, 0.05), (1.5, 0)]), 0.85, 1.7), 0)
+    low = shaped(n, r, [(20, -12), (45, 0), (95, -2), (200, -14), (600, -36)], 2)
+    m.add(low * scurve(n, [(0, 0.1), (0.07, 1), (0.25, 0.5), (0.9, 0.08), (1.4, 0)])[:, None], -3)
+    m.add(weight(1.2, r, 96 * k, 42 * k, 0.05, 0.1, 2.0, 0.25), -2, 0.028)
+    m.add(whumpf(n, r, hit_env(n, 0.004, 0.05, 0.14, 0.3), 2700 * k, 210, 0.07), -4)
+    m.add(crunch(n, r, 520, [(0, 1), (0.05, 0.8), (0.12, 0.3), (0.35, 0.03), (0.6, 0)], (560, 4600)), -5)
+    m.add(cloth(n, r, scurve(n, [(0, 0.3), (0.07, 1), (0.25, 0.4), (0.6, 0)]), 28, (150, 1300)), -6)
+    m.add(powder(n, r, 4600, [(0, 0.6), (0.06, 1), (0.3, 0.45), (0.8, 0.12), (1.4, 0)]), -9)
+    return done(m, 'valley', 0.15, 0.25, 1.5, 3, 0.04)
+
+
+@shot('poof', 2, win=0.15)
+def poof(v, r):
+    """A big ball let go of: it slumps to nothing."""
+    m = Mix(0.95)
+    n = m.n
+    k = [1.0, 0.9][v]
+    m.add(whumpf(n, r, hit_env(n, 0.012, 0.07, 0.2, 0.3), 1700 * k, 190, 0.09), 0)
+    m.add(crunch(n, r, 420, [(0, 0.5), (0.04, 1), (0.16, 0.5), (0.4, 0.08), (0.6, 0)], (460, 3600)), -3)
+    m.add(powder(n, r, 4200, [(0, 0.2), (0.06, 0.9), (0.2, 1), (0.5, 0.35), (0.94, 0)]), -5)
+    m.add(lumps(n, r, 16, [(0, 0), (0.18, 0), (0.28, 1), (0.6, 0.3), (0.8, 0)], (0.3, 0.8)), -10)
+    m.add(thump(0.5, 120 * k, 66 * k, 0.04, 0.05, 0.01, 1.3), -8)
+    return done(m, 'near', 0.14, 0.08, 1.2)
+
+
+@shot('stomp', 2, win=0.25)
+def stomp(v, r):
+    """Down from high up, on one knee, and the snow stands up all round."""
+    m = Mix(1.7)
+    n = m.n
+    k = [1.0, 0.93][v]
+    m.add(weight(1.4, r, 118 * k, 38 * k, 0.05, 0.11, 2.1, 0.26, 5), 0)
+    m.add(whumpf(n, r, hit_env(n, 0.0006, 0.01), 4400, 800, 0.01), -7, win=0.02)
+    m.add(whumpf(n, r, hit_env(n, 0.004, 0.08, 0.2, 0.25), 2200 * k, 160, 0.08), -1)
+    m.add(crunch(n, r, 900, [(0, 0.9), (0.012, 1), (0.08, 0.7), (0.2, 0.25), (0.5, 0.04), (0.9, 0)], (460, 4500)), -1)
+    m.add(chunks(n, r, 110, [(0, 1), (0.06, 0.7), (0.2, 0.15), (0.6, 0)]), -4)
+    m.add(cloth(n, r, scurve(n, [(0, 0.4), (0.06, 1), (0.25, 0.3), (0.5, 0)]), 24, (150, 1200)), -9)
+    m.add(powder(n, r, 6000, [(0, 0.3), (0.05, 0.9), (0.18, 1), (0.6, 0.45), (1.2, 0.12), (1.65, 0)]), -8)
+    m.add(lumps(n, r, 34, [(0, 0), (0.25, 0), (0.45, 1), (0.9, 0.5), (1.5, 0)], (0.3, 1.0)), -13)
+    return done(m, 'valley', 0.17, 0.3, 1.5, 4, 0.04)
+
+
+@shot('twirl', 2, win=0.14)
+def twirl(v, r):
+    """Off nothing but air: a turn, a ring of flakes."""
+    m = Mix(0.85)
+    n = m.n
+    k = [1.0, 1.1][v]
+    c = curve(n, [(0, 520 * k), (0.09, 1500 * k), (0.3, 900 * k), (0.8, 480 * k)], True)
+    spin = 1 + 0.55 * np.sin(TAU * np.cumsum(curve(n, [(0, 17), (0.12, 13), (0.5, 7), (0.85, 5)])) / SR)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.2), (0.05, 1), (0.25, 0.5), (0.6, 0.06), (0.8, 0)]) * spin, 1.1, 1.9), 0)
+    m.add(cloth(n, r, scurve(n, [(0, 0.3), (0.05, 1), (0.3, 0.5), (0.6, 0)]), 26, (170, 1400)), -4)
+    m.add(thump(0.5, 96 * k, 190 * k, 0.06, 0.055, 0.004, 1.3), -5)
+    m.add(powder(n, r, 2600, [(0, 0.6), (0.05, 1), (0.3, 0.35), (0.7, 0)]), -8)
+    for i, q in enumerate([('D6', 'A6', 'D7'), ('E6', 'B6', 'E7')][v]):
+        m.add(crystal(N(0.6), note(q), 0.45, 0.8, r, 0, 0.9, 0.001), -12 - i, 0.03 + 0.034 * i, (-0.5, 0.5, 0)[i])
+    return done(m, 'near', 0.15, 0.06, 1.15)
+
+
+@shot('catch', 2, win=0.1)
+def catch(v, r):
+    """Something hot stops dead in a mitten full of snow."""
+    m = Mix(0.9)
+    n = m.n
+    k = [1.0, 1.08][v]
+    m.add(thump(0.5, 210 * k, 92 * k, 0.018, 0.035, 0.001, 1.7), 0)
+    m.add(whumpf(n, r, hit_env(n, 0.0005, 0.012), 3800, 600, 0.014), -3, win=0.03)
+    m.add(crunch(n, r, 240, [(0, 1), (0.02, 0.8), (0.08, 0.25), (0.2, 0)], (650, 4600)), -3)
+    m.add(hiss(n, r, scurve(n, [(0, 0), (0.03, 0.9), (0.18, 0.5), (0.55, 0.06), (0.8, 0)])), -8)
+    for i, q in enumerate([('A5', 'D6', 'A6'), ('B5', 'E6', 'B6')][v]):
+        m.add(crystal(N(0.7), note(q), 0.55, 0.9, r, 0, 0.9, 0.001), -7 - i, 0.012 + 0.04 * i, (-0.3, 0.3, 0)[i])
+    m.add(ice_tick(r, 2100, 0.07), -7, 0.003)
+    return done(m, 'near', 0.15, 0.08, 1.25)
+
+
+@shot('decoy', 1, win=0.2)
+def decoy(v, r):
+    """Three balls on top of each other in a third of a second, and a hat."""
+    m = Mix(1.2)
+    n = m.n
+    for i, (at, f, g) in enumerate(((0.0, 110, 0), (0.105, 150, -1), (0.2, 205, -2))):
+        j = N(0.5)
+        m.add(thump(0.4, f, f * 1.75, 0.03, 0.04, 0.003, 1.5), g - 1, at)
+        m.add(whumpf(j, r, hit_env(j, 0.002, 0.026), 2400 + 500 * i, 300, 0.03), g - 2, at)
+        m.add(crunch(j, r, 200, [(0, 0.8), (0.02, 1), (0.07, 0.3), (0.16, 0)], (600, 4300)), g - 3, at)
+        m.add(crystal(N(0.5), note(('D5', 'A5', 'D6')[i]), 0.35, 0.7, r, 0, 0.9, 0.001), -13, at + 0.01, (-0.3, 0.3, 0)[i])
+    m.add(wood_hit(r, 340, 0.6, 0.5), -9, 0.33, 0.1)
+    m.add(cloth(N(0.3), r, hit_env(N(0.3), 0.01, 0.05), 26, (200, 1200)), -10, 0.32)
+    m.add(powder(n, r, 2600, [(0, 0.5), (0.22, 1), (0.5, 0.3), (1.0, 0)]), -10)
+    return done(m, 'near', 0.15, 0.08, 1.25)
+
+
+@shot('trick', 4, win=0.15, names=['trick1', 'trick2', 'trick3', 'trick4'])
+def trick(v, r):
+    """The longer the run of tricks, the higher it rings."""
+    m = Mix(1.2)
+    n = m.n
+    run = ('D5', 'F#5', 'A5', 'B5', 'D6', 'F#6', 'A6', 'D7')
+    for i in range(3):
+        q = note(run[v + i])
+        m.add(crystal(N(1.0), q, 0.6 + 0.12 * i, 0.9, r, 0, 1.0, 0.001), -4 + 1.5 * i, 0.055 * i, (-0.35, 0.35, 0)[i])
+        m.add(ice_tick(r, q * 2, 0.04), -13, 0.055 * i)
+    c = curve(n, [(0, 700), (0.14, 2300), (0.5, 900)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0.1), (0.1, 1), (0.25, 0.3), (0.5, 0)]), 1.2), -10)
+    m.add(thump(0.4, 120, 180, 0.03, 0.04, 0.003, 1.2), -9)
+    return fade(done(m, 'hall', 0.15, 0.1, 1.08), 0, 0.3)
+
+
+@shot('memory', 1, win=0.4)
+def memory(v, r):
+    """Something you once knew comes back: a music box in another room, then right here."""
+    m = Mix(3.2)
+    n = m.n
+    m.add(pad(n, r, (note('D4'), note('A4'), note('E5'), note('F#5')), scurve(n, [(0, 0), (0.35, 0.8), (1.1, 1), (2.2, 0.4), (3.1, 0)]), 5, 2200), -7)
+    for i, (q, at, g) in enumerate((('F#5', 0.0, -6), ('A5', 0.15, -5), ('E6', 0.30, -3), ('C#6', 0.51, -3), ('D6', 0.68, 0), ('F#6', 0.68, -5), ('A6', 0.72, -8))):
+        m.add(crystal(N(1.9), note(q), 1.2 + 0.1 * i, 1.0, r, 0, 0.8, 0.001), g, at, (-0.4, 0.35, -0.15, 0.3, 0, -0.5, 0.5)[i])
+        m.add(ice_tick(r, note(q) * 2, 0.03), g - 11, at)
+    c = curve(n, [(0, 380), (0.68, 1500), (1.6, 700), (3.2, 420)], True)
+    m.add(whoosh(n, r, c, scurve(n, [(0, 0), (0.6, 0.9), (0.75, 1), (1.6, 0.2), (2.6, 0)]), 1.0, 1.6), -13)
+    m.add(thump(0.9, 74, 110, 0.05, 0.1, 0.01, 1.3), -9, 0.68)
+    return fade(done(m, 'big', 0.22, 0.5, 1.06), 0, 0.7)
+
+
 # ================================================================ render
 
 LETTERS = 'abcdefghij'

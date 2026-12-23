@@ -75,6 +75,24 @@ const scenes = {
     show('sprint down the hill', r);
     console.log(`  covered ${(z0 - p.z).toFixed(1)} m, height over ground ${(p.y - heightAt(sim.H, p.x, p.z)).toFixed(2)}`);
   },
+  shift() { // the snow step, on the ground and in the air, through somebody, at the last moment; then skating
+    const p = sim.pl, I = sim.input, put = (x, z) => { sim.reset(); order({ t: 'put', x, z }); run(0.3); }, q = () => sim.pl, far = (a) => Math.hypot(q().x - a.x, q().z - a.z).toFixed(1), v = () => Math.hypot(q().vx, q().vz).toFixed(1);
+    void p;
+    for (const [n, x, z, mx, mz, air] of [['down the hill', -6, 82, 0, -1, 0], ['up the hill', -6, 60, 0, 1, 0], ['across', -6, 74, 1, 0, 0], ['in the air', -6, 82, 0, -1, 1]]) {
+      put(x, z); I.mx = mx; I.mz = mz; I.sprint = 0;
+      if (air) { I.jump = 1; run(0.35); }
+      const a = { x: q().x, z: q().z, y: q().y }; I.dash = 1; const r = run(0.25), d = far(a), e = v(); I.mx = I.mz = 0; run(0.5);
+      console.log(`step ${n}: ${d} m in 0.25 s, height ${(q().y - a.y).toFixed(1)}, then ${e} m/s | ${Object.entries(r.ev).map(([k, w]) => k + ' ' + w).join(', ')} | over ground ${(q().y - heightAt(sim.H, q().x, q().z)).toFixed(2)}`);
+    }
+    put(-6, 82); order({ t: 'foe', x: -6, z: 78 }); order({ t: 'foe', x: -4.9, z: 76.5 }); run(0.1); I.mz = -1; I.dash = 1; let r = run(0.3); I.mz = 0; console.log('through two:', sim.foes.map((f) => f.state).join(' '), JSON.stringify(r.ev), 'warmth', q().hp);
+    for (const t of [0.15, 0.3, 0.5, 0.9]) { put(-6, 82); const y = q().y + 0.9; order({ t: 'shot', kind: KIND.ember, r: 0.24, coal: 1, own: 2, life: 3, g: 0, x: -6 + 18 * t, y, z: 82, vx: -18, vy: 0, vz: 0 }); run(0.02); I.mz = -1; I.dash = 1; r = run(0.3); I.mz = 0; console.log(`a shot ${t} s away:`, r.ev.perfect ? 'last moment' : 'early', 'warmth', q().hp); }
+    put(-6, 82); I.mz = -1; I.sprint = 1; const top = []; run(4, (k) => { if (k % 20 === 0) top.push(v()); }); console.log('skating down the hill, m/s:', top.join(' '));
+    let b = []; for (const [x, z, d] of [[-22, 72, -1], [-30, 66, -1], [10, 78, 1], [-60, 40, 1], [0, 70, 1], [20, -20, -1]]) { put(x, z); I.mz = 0; I.mx = d; I.sprint = 1; b = []; run(1.5, (k) => { if (k % 15 === 0) b.push(+v()); }); if (Math.min(...b.slice(2)) > 7.5) { console.log(`across from ${x} ${z}:`, b.join(' ')); break; } } // somewhere with nothing in the way
+    const c = { x: q().x, z: q().z }; I.mx = 0; I.mz = -1; let k90 = 0; run(1, (k) => { if (!k90 && Math.abs(q().vx) < 1) k90 = k; }); console.log(`a turn of 90 degrees: ${(k90 / 60).toFixed(2)} s, ${far(c)} m away after 1 s`);
+    I.mz = 1; let stop = 0; const s0 = { x: q().x, z: q().z }; let sd = 0; r = run(1, (k) => { if (!stop && q().vz > 0) { stop = k; sd = far(s0); } }); console.log(`turning back: stands after ${(stop / 60).toFixed(2)} s and ${sd} m`, JSON.stringify(r.ev));
+    I.mz = 1; run(0.8); const s1 = v(); I.jump = 1; run(0.05); I.mz = 1; run(0.4); console.log(`jump off the skates: ${s1} -> ${v()} m/s in the air`); run(1); I.sprint = 0; I.mz = 0; const s2 = { x: q().x, z: q().z }; const s3 = v(); r = run(1); console.log(`let go at ${s3}: ${far(s2)} m further`, JSON.stringify(r.ev));
+    I.mx = I.mz = I.sprint = 0;
+  },
   ground() {
     let worst = 0;
     for (let k = 0; k < 400; k++) {

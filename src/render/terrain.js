@@ -52,14 +52,19 @@ export class SnowMap {
     g.setAttribute('a0', this.a0); g.setAttribute('a1', this.a1);
     this.geo = g;
     const uO = { value: new THREE.Vector4(0, 0, 1 / MAP, 0) };
-    const vs = /* glsl */ `uniform vec4 uO; attribute vec4 a0, a1; varying vec2 vU; varying vec4 vK; varying float vR;
-      void main(){ vU=position.xy; vK=a1; vR=a0.z; float c=cos(a0.w), s=sin(a0.w); vec2 p=position.xy*a0.z*1.3; vU*=1.3; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); gl_Position=vec4((a0.xy-uO.xy+p)*uO.z*2.,0.,1.); }`;
+    // A stamp may be drawn out into a stroke: then a1.w is half the length of its middle, in metres, along the turn.
+    const vs = /* glsl */ `uniform vec4 uO; attribute vec4 a0, a1; varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
+      void main(){ vK=a1; vR=a0.z; vS=fract(a0.x*7.13+a0.y*3.7); float c=cos(a0.w), s=sin(a0.w), k=a1.x; vec2 e=vec2(1.3); if((k>3.5&&k<5.5)||(k>9.5&&k<14.)) e.y+=a1.w/a0.z; vU=position.xy*e; vec2 p=vU*a0.z; p=vec2(c*p.x+s*p.y,-s*p.x+c*p.y); gl_Position=vec4((a0.xy-uO.xy+p)*uO.z*2.,0.,1.); }`;
     const max = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
     // a0: x, z, radius, turn. a1: kind, depth, ridge, seed.
-    const press = /* glsl */ `${HEAD}
-      varying vec2 vU; varying vec4 vK; varying float vR;
+    const FLOWER = /* glsl */ `
+      // A flower of frost: arms with needles on them. Below 0 inside a needle.
+      float flower(vec2 u, float s){ float r=length(u), n=5.+floor(s*3.), t=2.*PI/n, a=atan(u.y,u.x)+s*6.28, i=floor(a/t+.5), b=a-i*t, R=.70+.42*h11(i*3.1+s*91.); vec2 p=r*vec2(cos(b),abs(sin(b))); p.y+=nz(vec2(r*5.,i+s*30.))*.03; float d=max(p.y-.030*(1.-p.x/R),p.x-R);
+        for(int k=0;k<6;k++){ float x=R*(.12+float(k)*.14), L=(R-x)*.62; vec2 q=p-vec2(x,0.); float v=clamp(dot(q,vec2(.5,.866)),0.,L); d=min(d,length(q-vec2(.5,.866)*v)-.020*(1.-v/L*.7)); } return d; }`;
+    const press = /* glsl */ `${HEAD}${FLOWER}
+      varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
       void main(){
-        float d=length(vU), dep=0., rim=0.; vec2 w=vU*vR*3.;
+        float d=length(vU), dep=0., rim=0., far=max(abs(vU.x),abs(vU.y)); vec2 w=vU*vR*3.;
         if(vK.x<.5){ // a boot
           vec2 p=vU*vec2(2.15,1.); float heel=length((p-vec2(0.,-.56))*vec2(1.12,1.45)), toe=length((p-vec2(.05,.28))*vec2(.92,.98)); float s=min(heel*1.55,toe*1.28);
           dep=smoothstep(1.,.78,s)*(1.-.16*step(.5,fract(vU.y*5.))); rim=smoothstep(1.55,1.12,s)*smoothstep(.86,1.05,s);
@@ -67,19 +72,33 @@ export class SnowMap {
           float q=d+nz(w+vK.w*31.)*.05; dep=sqrt(sat(1.-q*q)); rim=smoothstep(.93,1.02,q)*smoothstep(1.24,1.04,q)*(1.+nz(w*2.7+vK.w)*.8);
         } else if(vK.x<2.5){ // a blow: hollow with thrown-out rays
           float a=atan(vU.y,vU.x); float ray=nz(vec2(a*5.+vK.w*20.,vK.w*7.)); float q=d*(1.+ray*.18); dep=pow(sat(1.-q),.7); rim=smoothstep(.72,1.,q)*smoothstep(1.28,1.,q)*(.7+ray*.6);
-        } else { // something square dropped in
+        } else if(vK.x<3.5){ // something square dropped in
           vec2 q=abs(vU); float s=max(q.x,q.y); dep=smoothstep(1.,.85,s); rim=smoothstep(.95,1.05,s)*smoothstep(1.28,1.08,s)*.7;
+        } else if(vK.x<4.5){ // a stroke: cut in, with crumbs heaped up on both sides
+          vec2 q=vec2(vU.x,sign(vU.y)*max(abs(vU.y)-vK.w/vR,0.)); far=max(abs(q.x),abs(q.y)); float q1=length(q)+nz(vec2(vU.y*vR*3.1+vS*40.,vS*17.+sign(vU.x)*4.))*.11+nz(vU*vR*vec2(16.,9.)+vS*9.)*.06;
+          dep=pow(sat(1.-q1*q1),.6)*(.86+.14*sin(vU.x*13.+nz(vec2(vU.y*vR*1.3,vS*7.))*3.)); rim=smoothstep(.80,.98,q1)*smoothstep(1.26,1.02,q1)*(.72+nz(vU*vR*vec2(11.,7.)+vS*5.)*.75);
+        } else if(vK.x<5.5){ // a snowball has burst here: a hollow with tongues, thrown forwards, and crumbs all round
+          vec2 q=vU; q.y/=1.+vK.w/vR; float r=length(q), a=atan(q.x,q.y), f=q.y/(r+.02); float ray=nz(vec2(a*2.6+vS*40.,vS*17.))*.55+nz(vec2(a*7.+vS*11.,vS*5.+3.))*.45; float R=.56+ray*.34+max(f,0.)*.20; far=max(abs(q.x),abs(q.y));
+          dep=smoothstep(R,R*.30,r)*(1.-.35*smoothstep(.0,.8,nz(vU*vR*13.+vS*7.))); rim=smoothstep(R*.72,R*.98,r)*smoothstep(R*1.36,R*1.02,r)*(.85+ray*.7+nz(vU*vR*15.)*.5);
+          for(int i=0;i<2;i++){ float g=i==0?3.4:6.6; vec2 c=vU*g+vS*31.+float(i)*7., o=floor(c); float h=h21(o+vS*13.); vec2 m=vec2(h21(o+3.7),h21(o+9.1))-.5; float e=length(fract(c)-.5-m*.55), s=.16+.16*h21(o+5.3); rim=max(rim,smoothstep(s,s*.35,e)*step(.58,h)*smoothstep(1.24,.8,r)*(i==0?.85:.6)); }
+        } else if(vK.x<6.5){ // turned: arms that run in towards the middle
+          float a=atan(vU.y,vU.x), s=sin(a*3.+log(max(d,.02))*5.4+vS*6.28+nz(w)*.7); dep=(.30+.70*smoothstep(-.35,.75,s))*pow(sat(1.-d),.62)*smoothstep(0.,.05,1.-d); rim=smoothstep(.15,.95,-s)*smoothstep(1.22,.75,d)*smoothstep(.06,.28,d)*(.8+nz(w*3.)*.4);
+        } else if(vK.x<7.5){ // frost flowers stand up out of the snow
+          float f=flower(vU,vS); rim=smoothstep(.028,-.012,f)*smoothstep(1.2,.7,d); dep=smoothstep(.5,.0,d)*.35;
+        } else { // cracks that run outwards
+          float a=atan(vU.y,vU.x)+vS*6.28, n=7., i=floor(a/(2.*PI)*n+.5), b=a-i*2.*PI/n+nz(vec2(d*4.,i*3.+vS*20.))*.22/(d+.25); float R=.55+.6*h11(i*5.1+vS*50.); float e=abs(b)*d; dep=smoothstep(.055,.0,e-.02*(1.-d))*smoothstep(R,R*.8,d); rim=smoothstep(.13,.05,e)*(1.-dep)*smoothstep(R*1.1,R*.7,d)*.6;
         }
-        float edge=smoothstep(1.3,1.12,max(abs(vU.x),abs(vU.y))); gl_FragColor=vec4(dep*vK.y,max(rim,0.)*vK.z,0.,0.)*edge;
+        float edge=smoothstep(1.3,1.12,far); gl_FragColor=vec4(sat(dep)*vK.y,max(rim,0.)*vK.z,0.,0.)*edge;
       }`;
     this.mA = mat({ vs, ...max, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, uniforms: { uO: this.uO }, fs: press });
-    // Marks: r bare, g frost, b soot, a wet. a1.x picks the channel, a1.y the strength.
-    this.mB = mat({ vs, ...max, uniforms: { uO }, fs: /* glsl */ `${HEAD}
-      varying vec2 vU; varying vec4 vK; varying float vR;
+    // Marks: r bare, g frost, b soot, a wet. a1.x picks the channel and, in tens, the shape (blot, stroke, flower); a1.y the strength.
+    this.mB = mat({ vs, ...max, uniforms: { uO }, fs: /* glsl */ `${HEAD}${FLOWER}
+      varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
       void main(){
-        vec2 w=vU*vR; float d=length(vU), a=atan(vU.y,vU.x);
-        float e=d*(1.+nz(w*1.4+vK.w*13.)*.22+nz(vec2(a*3.+vK.w*9.,2.))*.16+nz(w*6.)*.05);
-        float s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(vU.x),abs(vU.y))); int k=int(vK.x+.5);
+        int k=int(vK.x+.5), f=k/10; k-=f*10; float s;
+        if(f==0){ vec2 w=vU*vR; float d=length(vU), a=atan(vU.y,vU.x); float e=d*(1.+nz(w*1.4+vK.w*13.)*.22+nz(vec2(a*3.+vK.w*9.,2.))*.16+nz(w*6.)*.05); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(vU.x),abs(vU.y))); }
+        else if(f==1){ vec2 q=vec2(vU.x,sign(vU.y)*max(abs(vU.y)-vK.w/vR,0.)); float e=length(q)*(1.+nz(vec2(vU.y*vR*2.3,vS*9.))*.25+nz(vU*vR*7.)*.12); s=(1.-smoothstep(vK.z,1.,e))*vK.y*smoothstep(1.3,1.08,max(abs(q.x),abs(q.y))); }
+        else { float d=length(vU); s=max(smoothstep(.06,-.01,flower(vU,vS)),smoothstep(.9,.0,d)*.45)*vK.y*smoothstep(1.25,.8,d); }
         gl_FragColor=vec4(k==0?s:0.,k==1?s:0.,k==2?s:0.,k==3?s:0.);
       }` });
     // Fresh snow: takes prints and marks away again.
@@ -129,6 +148,15 @@ export class SnowMap {
     } else if (this.fresh.length) { const l = this.fresh.splice(0); this.boots.push(...l); this.stamp(l); }
   }
   stamp(l) { if (!l.length) return; const auto = this.r.autoClear; this.r.autoClear = false; this.draw(l, this.mF, this.F); this.r.autoClear = auto; this.r.setRenderTarget(null); }
+
+  // Into both maps: crisp close by, and still there from afar. half: half the length of a stroke.
+  cut(kind, x, z, radius, depth, ridge, turn = 0, half = 0) {
+    if (this.fresh.length < 400) this.fresh.push([x, z, radius, turn, kind, depth, ridge, half]);
+    if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth * 0.8, ridge * 0.8, half]);
+  }
+  // A mark drawn out along a turn, or one with the pattern of frost.
+  stroke(ch, x, z, radius, k, turn, half, solid = 0.4) { if (this.qb.length < 4000) this.qb.push([x, z, radius, turn, 10 + ch, k, solid, half]); }
+  frost(x, z, radius, k = 1) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, 21, k, 0, 0]); }
 
   press(kind, x, z, radius, depth, ridge = 0, turn = 0) { if (this.qa.length < 4000) this.qa.push([x, z, radius, turn, kind, depth, ridge, (x * 7.13 + z * 3.7) % 1]); }
   // solid: how much of the radius is fully covered, the rest fades out

@@ -17,6 +17,7 @@ export const FOE_STRIDE = 10;    // id, position, yaw, state, time in state, hea
 export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9 };
 
 const HIST_EVERY = 3, HIST_LEN = 200;            // ten seconds of memory
+const STEP = 0.24;                               // seconds a snow step lasts
 const CH = 8, CS = 48;                           // ground collider: 8 x 8 tiles of 48 cells
 const B = { ground: 1, held: 2, loose: 4, ball: 8, player: 16, foe: 32, boss: 64, chunk: 128, tree: 256, small: 512 };
 const ALL = 0xffff;
@@ -65,7 +66,7 @@ export class Sim {
     this.outL = new Float32Array(n * LOOK_STRIDE);
     this.q3 = { x: 0, y: 0, z: 0 }; this.q4 = { x: 0, y: 0, z: 0, w: 1 };
     this.v3 = { x: 0, y: 0, z: 0 }; this.a3 = { x: 0, y: 0, z: 0 };
-    this.input = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0 };
+    this.input = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0, carry: 0 };
     this.reset();
   }
 
@@ -116,7 +117,7 @@ export class Sim {
 
     const p = (this.pl = {
       x: SITES.start.x, y: 0, z: SITES.start.z, vx: 0, vy: 0, vz: 0, ground: true, air: 0, jumps: 0, dash: 0, dashes: 1, dashCd: 0,
-      dx: 0, dz: 0, ride: null, hp: 100, inv: 0, down: false, ice: false, glide: false, lift: 0,
+      dx: 0, dz: 0, ride: null, hp: 100, inv: 0, down: false, ice: false, glide: false, lift: 0, step: 0, near: 0, safe: -9, high: false, skate: false, skid: false, carve: 0,
       up: { speed: 1, dashes: 1, glide: 0, heal: 0 },
     });
     p.y = heightAt(this.H, p.x, p.z) + 0.05;
@@ -1219,32 +1220,42 @@ export class Sim {
     if (l > 1) { mx /= l; mz /= l; }
     let top = (i.sprint ? 9.6 : 5.4) * p.up.speed * (i.slow ? 0.62 : 1);
     if (p.ice) top *= 1.3;
-    // Dash.
+    // The snow step: apart into powder, ahead as a streak of snow, whole again at the end.
     if (i.dash && p.dashes > 0 && p.dash <= 0 && !p.down) {
-      p.dashes--; p.dash = 0.2; p.dashCd = 0.55; p.inv = Math.max(p.inv, 0.3);
-      const a = l > 0.1 ? [mx / (l > 1 ? 1 : l), mz / (l > 1 ? 1 : l)] : [-Math.sin(i.yaw), -Math.cos(i.yaw)];
-      p.dx = a[0]; p.dz = a[1];
-      this.ev.push({ e: 'dash', p: [p.x, p.y, p.z], d: a });
+      const a = l > 0.1 ? [i.mx / l, i.mz / l] : [-Math.sin(i.yaw), -Math.cos(i.yaw)], air = !p.ground && p.air > 0.06;
+      p.dashes--; p.dash = STEP; p.dashCd = 0.5; p.inv = Math.max(p.inv, STEP + 0.1); p.safe = this.time + STEP + 0.1; p.step++;
+      p.dx = a[0]; p.dz = a[1]; p.high = air;
+      this.ev.push({ e: 'dash', p: [p.x, p.y, p.z], d: a, air });
+      if (this.threat()) this.perfect();
     }
     i.dash = 0;
     if (p.ground && p.dashCd <= 0) p.dashes = p.up.dashes;
+    const was0 = p.skate; p.carve *= 0.86; p.skate = false;
     if (p.dash > 0) {
       p.dash -= DT;
-      const s = 24 * clamp01(p.dash / 0.2 + 0.35);
-      p.vx = p.dx * s; p.vz = p.dz * s; p.vy = Math.max(p.vy, 0) * 0.5;
-      if (p.dash <= 0) { p.vx = p.dx * 11; p.vz = p.dz * 11; }
-    } else {
-      const acc = p.ground ? (p.ice ? 9 : 62) : 22, tx = mx * top, tz = mz * top;
-      const dx = tx - p.vx, dz = tz - p.vz, d = Math.hypot(dx, dz), over = Math.hypot(p.vx, p.vz) > top + 0.5;
-      const a = Math.min(d, (over && !p.ground ? 7 : l < 0.05 && !p.ground ? 8 : acc) * DT);
-      if (d > 1e-4) { p.vx += (dx / d) * a; p.vz += (dz / d) * a; }
+      const u = 1 - clamp01(p.dash / STEP), s = 31 * (u < 0.75 ? 1 : lerp(1, 0.5, (u - 0.75) * 4));
+      p.vx = p.dx * s; p.vz = p.dz * s; p.vy = p.high ? Math.max(p.vy, 0) * 0.5 : Math.min(p.vy, 0);
+      this.through();
+      if (p.dash <= 0) { const o = i.sprint ? 13 : 9; p.vx = p.dx * o; p.vz = p.dz * o; if (p.high) p.vy = 2.4; this.ev.push({ e: 'dashEnd', p: [p.x, p.y, p.z], d: [p.dx, p.dz], air: p.high }); }
+    } else if (i.sprint && p.ground && !p.down && !i.slow && (l > 0.1 || was0)) this.skate(p, i, mx, mz, l);
+    else {
+      const s = Math.hypot(p.vx, p.vz), over = s > top + 0.5;
+      if (over && !p.ground && l > 0.1 && p.vx * mx + p.vz * mz > 0) { // speed from the ground is kept in the air, and steered
+        const a = clamp(Math.atan2((p.vx * mz - p.vz * mx) / s, (p.vx * mx + p.vz * mz) / s), -2.2 * DT, 2.2 * DT), c = Math.cos(a), q = Math.sin(a), k = 1 - (1.6 * DT) / s, x = p.vx, z = p.vz;
+        p.vx = (x * c - z * q) * k; p.vz = (x * q + z * c) * k;
+      } else {
+        const acc = p.ground ? (p.ice ? 9 : s > top + 1 ? 34 : 62) : 22, dx = mx * top - p.vx, dz = mz * top - p.vz, d = Math.hypot(dx, dz);
+        const a = Math.min(d, (over && !p.ground ? 7 : l < 0.05 && !p.ground ? 8 : acc) * DT);
+        if (d > 1e-4) { p.vx += (dx / d) * a; p.vz += (dz / d) * a; }
+        if (was0 && p.ground && s > 9 && l < 0.1 && !i.sprint) this.ev.push({ e: 'skid', p: [p.x, p.y, p.z], v: s, d: [p.vx / s, p.vz / s] });
+      }
     }
     // Jump, second jump, glide.
     if (p.ground) { p.jumps = 0; p.air = 0; } else p.air += DT;
     let snap = p.ground;
     if (i.jump && !p.down) {
       if (p.ground || p.air < 0.12 && p.jumps === 0) { p.vy = 8.9; p.jumps = 1; snap = false; p.ground = false; this.ev.push({ e: 'jump', p: [p.x, p.y, p.z] }); }
-      else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z] }); if (l > 0.1) { p.vx = mx * Math.max(top, 7); p.vz = mz * Math.max(top, 7); } }
+      else if (p.jumps < 2) { p.vy = 8.9; p.jumps = 2; this.ev.push({ e: 'jump2', p: [p.x, p.y, p.z] }); if (l > 0.1) { const k = Math.max(top, 7, Math.hypot(p.vx, p.vz) * 0.92); p.vx = mx * k; p.vz = mz * k; } }
     }
     i.jump = 0;
     const falling = p.vy < 0;
@@ -1274,19 +1285,71 @@ export class Sim {
     if (rad > PLAY_RADIUS) { const k = PLAY_RADIUS / rad; p.x *= k; p.z *= k; this.ev.push({ e: 'edge' }); }
     p.body.setNextKinematicTranslation({ x: p.x, y: p.y + 0.86, z: p.z });
     // Shoulder small rubble aside.
-    const sp = Math.hypot(p.vx, p.vz);
+    const sp = Math.hypot(p.vx, p.vz), storm = p.dash > 0, reach = storm ? 2.4 : p.skate ? 0.95 : 0.62, large = storm ? 0.85 : 0.52, kick = storm ? 7 : 1.6;
     if (sp > 0.6) for (const j of this.loose) {
       const o = j * 7, dx = this.pos[o] - p.x, dz = this.pos[o + 2] - p.z, dy = this.pos[o + 1] - p.y;
-      if (dy < 1.8 && dy > -0.5 && dx * dx + dz * dz < 0.62 && this.big[j] < 0.52) {
-        const d = Math.hypot(dx, dz) + 0.05, b = this.body[j];
-        b.setLinvel({ x: p.vx * 0.7 + (dx / d) * 1.6, y: 1 + this.r(), z: p.vz * 0.7 + (dz / d) * 1.6 }, true);
+      if (dy < 1.8 && dy > -0.5 && dx * dx + dz * dz < reach && this.big[j] < large) {
+        const d = Math.hypot(dx, dz) + 0.05, b = this.body[j], k = storm ? 0.3 : 0.7;
+        b.setLinvel({ x: p.vx * k + (dx / d) * kick, y: 1 + this.r() * (storm ? 5 : 1), z: p.vz * k + (dz / d) * kick }, true);
         this.restT[j] = 0;
       }
     }
   }
 
+  // On an edge of ice: long glides, wide turns, faster downhill, and a hard stop when the mage throws the skates across.
+  skate(p, i, mx, mz, l) {
+    const H = this.H, top = 13 * p.up.speed * (p.ice ? 1.25 : 1) * (i.carry ? 0.82 : 1);
+    if (p.y < floorAt(H, p.x, p.z) + 0.4) { const e = 0.7; p.vx -= ((heightAt(H, p.x + e, p.z) - heightAt(H, p.x - e, p.z)) / (2 * e)) * 9 * DT; p.vz -= ((heightAt(H, p.x, p.z + e) - heightAt(H, p.x, p.z - e)) / (2 * e)) * 9 * DT; }
+    let s = Math.hypot(p.vx, p.vz), x = s > 0.01 ? p.vx / s : mx, z = s > 0.01 ? p.vz / s : mz;
+    if (l > 0.1) {
+      const k = Math.min(l, 1), wx = mx / k, wz = mz / k, dot = x * wx + z * wz;
+      if (s < 3) { x = wx; z = wz; s = Math.max(s * Math.max(dot, 0), 2) + 34 * DT; p.skid = false; }
+      else if (dot < -0.3 || (p.skid && dot < 0.2)) {
+        if (!p.skid) { p.skid = true; this.ev.push({ e: 'skid', p: [p.x, p.y, p.z], v: s, d: [x, z], hard: true }); }
+        s -= 58 * DT;
+      } else {
+        p.skid = false;
+        const r = lerp(10, 4.6, clamp01(s / 14)) * DT, a = clamp(Math.atan2(x * wz - z * wx, dot), -r, r), c = Math.cos(a), q = Math.sin(a), ox = x;
+        x = ox * c - z * q; z = ox * q + z * c; p.carve += (a / DT) * 0.14;
+        s += s < top ? Math.min((12 + 20 * (1 - s / top)) * DT, top - s) : -3 * DT; s -= Math.abs(a) * 1.1;
+      }
+    } else { p.skid = false; s -= (p.ice ? 1.2 : 3) * DT; }
+    s = clamp(s, 0, 21); p.vx = x * s; p.vz = z * s; p.skate = s > 1.2;
+  }
+
+  // Whoever stands in the way of the streak is frozen; whoever was frozen already breaks.
+  through() {
+    const p = this.pl;
+    for (const f of this.foes) {
+      if (!f.body || f.by === p.step || Math.abs(f.y - p.y) > 1.9) continue;
+      if (Math.hypot(f.x - p.x, f.z - p.z) > 1.55) continue;
+      f.by = p.step;
+      if (f.state === 'frozen') this.hurtFoe(f, 20, p.dx, p.dz); else { this.freezeFoe(f, 2.6); f.body.setLinvel({ x: p.dx * 3, y: 1.5, z: p.dz * 3 }, true); this.ev.push({ e: 'stepFreeze', p: [f.x, f.y, f.z], d: [p.dx, p.dz] }); }
+    }
+  }
+
+  // Would something have met the mage within the next moment?
+  threat() {
+    const p = this.pl, meets = (x, y, z, vx, vy, vz, g, r) => {
+      const dx = p.x - x, dy = p.y + 0.9 - y, dz = p.z - z, v2 = vx * vx + vy * vy + vz * vz + 0.01, t = clamp((dx * vx + dy * vy + dz * vz) / v2, 0, 0.42);
+      return dx * vx + dz * vz > 0 && Math.hypot(dx - vx * t, dy - vy * t + g * t * t * 0.5, dz - vz * t) < r;
+    };
+    for (const s of this.shots) if (s.own === 2 && meets(s.x, s.y, s.z, s.vx, s.vy, s.vz, s.g, 1.25 + s.r)) return true;
+    for (const f of this.foes) if (f.state === 'leap' && f.body) { const v = f.body.linvel(this.v3); if (meets(f.x, f.y + 0.44, f.z, v.x, v.y, v.z, 13, 1.35)) return true; }
+    return false;
+  }
+
+  // Away at the last moment: once for every step, and the step comes back.
+  perfect() {
+    const p = this.pl;
+    if (p.near === p.step || p.down) return;
+    p.near = p.step; p.dashes = p.up.dashes; p.inv = Math.max(p.inv, 0.5);
+    this.ev.push({ e: 'perfect', p: [p.x, p.y, p.z] });
+  }
+
   hurt(d, dx, dz, force) {
     const p = this.pl;
+    if (p.dash > 0 || this.time < p.safe) this.perfect();
     if (p.inv > 0 || p.down || p.god) return;
     d *= this.hard.hurt; p.hp -= d; p.inv = 0.7; p.hit = this.time; // warmth only comes back after a while without a blow
     const l = Math.hypot(dx, dz) + 0.01;
@@ -1554,6 +1617,7 @@ export class Sim {
       case 'bossGone': this.bossGone(); break;
       case 'up': Object.assign(p.up, c.up); break;
       case 'god': p.god = c.on; break;
+      case 'perfect': this.perfect(); break;
       case 'hurt': this.hurt(c.d, c.dx, c.dz, c.force); break;
       case 'melt': if (p.ride) this.melt(p.ride, c.d, [p.ride.x, p.ride.y - p.ride.r * 0.8, p.ride.z]); break; // a ring of fire runs under the ball
       case 'heal': p.hp = Math.min(100, p.hp + c.n); break;
@@ -1753,7 +1817,7 @@ export class Sim {
     return {
       n: this.n60, time: this.time, clock: (this.back ? this.back.now : this.time) - this.lost,
       blocks: B9.slice(0, b * BLOCK_STRIDE), look: L6.slice(0, l * LOOK_STRIDE), balls: balls.slice(0, k * BALL_STRIDE), foes,
-      pl: new Float32Array([p.x, p.y, p.z, p.vx, p.vy, p.vz, p.ground ? 1 : 0, p.ride ? p.ride.r : 0, p.glide ? 1 : 0, p.dash > 0 ? 1 : 0, p.hp, p.ice ? 1 : 0, p.down ? 1 : 0, p.dashes, p.air, p.ride ? p.ride.id : 0]),
+      pl: new Float32Array([p.x, p.y, p.z, p.vx, p.vy, p.vz, p.ground ? 1 : 0, p.ride ? p.ride.r : 0, p.glide ? 1 : 0, p.dash > 0 ? 1 : 0, p.hp, p.ice ? 1 : 0, p.down ? 1 : 0, p.dashes, p.air, p.ride ? p.ride.id : 0, p.skate ? 1 : 0, p.dash > 0 ? p.dash / STEP : 0, p.carve]),
       ev: this.ev, stop: this.stopT, back: this.back ? 1 : 0, loose: this.loose.length, chunks: this.chunks.length,
     };
   }

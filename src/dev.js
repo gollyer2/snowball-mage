@@ -37,7 +37,12 @@ export function dev(g) {
     gather: () => [3.6, 18, { 0.1: () => g.spells.left(), 2.4: () => g.spells.leftUp() }],
     jump: () => [1.7, 8, { 0: () => key('KeyW'), 0.2: () => { g.move.jump = 1; }, 0.62: () => { g.move.jump = 1; } }],
     glide: () => [2.8, 14, { 0: () => key('KeyW', 'ShiftLeft'), 0.4: () => { g.move.jump = 1; }, 0.9: () => { g.move.jump = 1; key('KeyW', 'Space'); }, 2.0: () => key('KeyW', 'KeyD', 'Space') }],
-    dash: () => [1.0, 5, { 0: () => key('KeyW'), 0.3: () => { g.move.dash = 1; } }],
+    dash: () => [1.4, 3, { 0: () => key('KeyW'), 0.3: () => { g.move.dash = 1; } }],
+    side: () => [1.4, 3, { 0.3: () => { key('KeyD'); g.move.dash = 1; }, 0.5: () => key() }],
+    airdash: () => [1.5, 3, { 0: () => key('KeyW'), 0.1: () => { g.move.jump = 1; }, 0.42: () => { g.move.dash = 1; } }],
+    skate: () => [3.2, 8, { 0: () => { key('KeyW', 'ShiftLeft'); g.move.dash = 1; }, 1.6: () => key('KeyW', 'KeyD', 'ShiftLeft'), 2.3: () => key('KeyW', 'KeyA', 'ShiftLeft') }],
+    stop: () => [2.2, 5, { 0: () => { key('KeyW', 'ShiftLeft'); g.move.dash = 1; }, 1.3: () => key('KeyS', 'ShiftLeft'), 1.7: () => key() }],
+    perfect: () => [1.8, 5, { 0.2: () => { const p = g.pl; g.physics.send({ t: 'shot', kind: 8, r: 0.24, coal: 1, own: 2, life: 3, g: 0, x: p.x - 5.5, y: p.y + 0.9, z: p.z, vx: 18, vy: 0, vz: 0 }); }, 0.36: () => { key('KeyW'); g.move.dash = 1; } }],
     ride: () => [4.2, 21, { 0.1: () => g.spells.left(), 1.7: () => g.spells.mount(), 1.75: () => key('KeyW'), 3: () => key('KeyW', 'KeyD') }],
     slam: () => [1.6, 8, { 0.1: () => { g.spells.slots = ['zero']; g.spells.pick = 0; g.spells.right(); g.spells.rightUp(); } }],
     fall: () => [3.4, 17, { 0.2: () => { g.physics.send({ t: 'god', on: false }); g.physics.send({ t: 'hurt', d: 200, dx: 0, dz: 1, force: 9 }); } }],
@@ -53,6 +58,14 @@ export function dev(g) {
       g.script = () => { while (l.length && g.time - t0 >= l[0][0]) l.shift()[1](); };
       const f = await g.film(name, sec, every, null, null, 60, size); g.script = null; key(); g.spells.leftUp();
       return `${name} ${f.length}`;
+    },
+    // The same, seen from a fixed place: o.eye and o.look are metres from where the mage starts.
+    async watch(name, size, where, o) {
+      const keep = g.film, y0 = () => G(where[0], where[1]);
+      // o.off: the eye goes along with the mage, [right, up, forwards] of the player's view; o.aim: height it looks at.
+      const go = () => { const p = g.pl, y = g.camera.yaw, fx = -Math.sin(y), fz = -Math.cos(y), [r, u, f] = o.off, ex = p.x - fz * r + fx * f, ez = p.z + fx * r + fz * f; return [[ex, Math.max(p.y + u, G(ex, ez) + 0.25), ez], [p.x, p.y + (o.aim ?? 1), p.z]]; };
+      g.film = async (n, sec, every, a, b, fov, s) => { if (n !== name) return keep.call(g, n, sec, every, a, b, fov, s); const e = o.eye, l = o.look; if (o.off) return keep.call(g, o.name || name, sec, every, go, null, o.fov || 50, s); return keep.call(g, o.name || name, sec, every, [where[0] + e[0], y0() + e[1], where[1] + e[2]], [where[0] + l[0], y0() + l[1], where[1] + l[2]], o.fov || 50, s); };
+      try { return await this.act(name, size, where); } finally { g.film = keep; g.fly = false; }
     },
     // One spell from the player's own view: cast('moon', 5, 30, [x, z, yaw], pitch, hold)
     async cast(id, sec = 2.4, every = 12, where = [-2, 58, 0], pitch = -0.02, hold = 0.5, size = [800, 450]) {

@@ -318,10 +318,11 @@ export class React {
   jump(e) { this.p.dens = 0.8; this.p.burst(e.p[0], e.p[1] + 0.05, e.p[2], 0.22, { n: 5, up: 0.4, lumps: 4 }); this.p.dens = this.p.quality; this.s.play('jump', { v: 0.45 }); this.g.mage?.act('JumpUp'); }
   jump2(e) { this.p.ring_(e.p[0], e.p[1], e.p[2], 0.5, { n: 12, speed: 0.9 }); for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU; this.p.dot(S.flake, e.p[0], e.p[1], e.p[2], Math.cos(a) * 3, 0.5, Math.sin(a) * 3, 0.8, 0.08, 0.04, [2, 2.4, 3], { pull: 2, drag: 2, swirl: 1 }); } this.s.play('jump', { v: 0.45, rate: 1.25 }); this.g.mage?.act('JumpUp'); }
   land(e) { const k = clamp01((e.v - 5) / 18); this.p.dens = 0.9; this.p.ring_(e.p[0], e.p[1], e.p[2], 0.4 + k, { n: 9 + k * 14, speed: 0.6 + k * 0.5 }); this.p.dens = this.p.quality; this.snow.press(2, e.p[0], e.p[2], 0.55 + k * 0.6, 0.08 + k * 0.05, 0.06 + k * 0.06); this.s.play('land', { v: 0.3 + k * 0.6 }); this.cam.add(k * 0.28); this.g.mage?.act('Land'); }
-  dash(e) { const [x, y, z] = e.p; // a low plume out of the snow, never in front of the eyes
-    for (let i = 0; i < 11; i++) { const v = 1 + Math.random() * 6, r = () => Math.random() - 0.5; this.p.puff(P.powder, x + r() * 0.5, y + 0.06, z + r() * 0.5, e.d[0] * v + r() * 2.2, 0.15 + Math.random() * 0.45, e.d[1] * v + r() * 2.2, 0.4 + Math.random() * 0.35, 0.12, 0.42, { a: 0.55, drag: 3.2, pull: 0.2 }); }
-    this.p.burst(x, y + 0.1, z, 0.12, { n: 0, lumps: 7, dir: [e.d[0], 0.4, e.d[1]] });
-    for (let i = 0; i < 9; i++) { const v = 5 + Math.random() * 6, r = () => Math.random() - 0.5; this.p.dot(S.flake, x + r() * 0.8, y + 0.3 + Math.random() * 1.3, z + r() * 0.8, e.d[0] * v, r(), e.d[1] * v, 0.35 + Math.random() * 0.3, 0.05, 0.02, [1.8, 2.3, 3], { pull: 1, drag: 1.6 }); } this.s.play('dash', { v: 0.55 }); this.g.mage?.act('Dash'); }
+  dash(e) { this.g.moves.dash(e); }
+  dashEnd(e) { this.g.moves.dashEnd(e); }
+  stepFreeze(e) { this.g.moves.stepFreeze(e); }
+  perfect(e) { this.g.moves.perfect(e); }
+  skid(e) { this.g.moves.skid(e); }
   ride(e) { this.s.play('pack', { v: 0.6, rate: 0.8 }); this.s.play('jump', { v: 0.3 }); this.g.stats.rides++; void e; }
   hurt(e) { this.s.play('hurt', { v: 0.8, clear: true }); this.g.hurtK = 1; this.cam.add(0.35 + e.d * 0.012); this.p.burst(e.p[0], e.p[1] + 1, e.p[2], 0.35, { n: 5 }); this.g.mage?.act('Hit'); }
   down() { this.s.play('down', { v: 0.9, clear: true }); this.g.mage?.act('Down'); this.g.story?.down(); }
@@ -376,7 +377,7 @@ export class React {
   update(dt, lamps) {
     const { g, p, s } = this, cam = g.engine.cam.position, clock = g.clock, still = g.stopped || g.reversed;
     this.t += dt; this.room = Math.min(260, this.room + dt * 420);
-    this.cold = damp(this.cold, g.stopped ? 1 : 0, 7, dt); this.back = damp(this.back, g.reversed ? 1 : 0, 6, dt);
+    this.cold = damp(this.cold, g.stopped ? 1 : (g.moves?.hush || 0) * 0.45, 7, dt); this.back = damp(this.back, g.reversed ? 1 : 0, 6, dt);
     const u = g.engine.post.u; u.uCold.value = this.cold; u.uRewind.value = this.back; s.cold = Math.max(this.cold, this.back * 0.5);
     let roll = 0, rollR = 1, rollP = 0, slide = 0, fire = 0;
 

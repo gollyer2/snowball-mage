@@ -154,6 +154,19 @@ def slide_loop(n, r):
     return ring_room(y + lvl(glide * e[:, None], -10), 0.25, 0.1), 1.25
 
 
+@loop('skate_loop', 2.0)
+def skate_loop(n, r):
+    """Two blades of ice on ice: a thin cut, a glassy hum, and crumbs that jump off."""
+    e = 1 + 0.22 * drift(n, r, 7, True) + 0.18 * drift(n, r, 33, True)
+    cut = shaped(n, r, [(300, -36), (900, -14), (2200, -3), (3800, 0), (6200, -5), (9500, -17), (15000, -40)], 2)
+    y = lvl(cut * (e * (1 + 0.35 * drift(n, r, 100, True)))[:, None], 0)
+    hum = np.stack([circ(lambda s: bp(s, 640, 700, 1), white(n, r)) + 0.8 * circ(lambda s: bp(s, 1270, 1370, 1), white(n, r)) + 0.45 * circ(lambda s: bp(s, 2380, 2520, 1), white(n, r)) for _ in range(2)], 1)
+    y = y + lvl(hum * (e ** 1.4)[:, None], -5)
+    y = y + lvl(grains(n, r, 1500, e ** 2, (1500, 6200), (2.0, 7.0), 1.35, 18, 0.8, 0.8, -1.8, loop=True), -5)
+    low = shaped(n, r, [(40, -12), (90, 0), (200, -3), (420, -12), (1200, -34)], 2)
+    return ring_room(y + lvl(low * (e ** 1.5)[:, None], -7), 0.3, 0.12), 1.2
+
+
 @loop('wind_loop', 16.0)
 def wind_loop(n, r):
     x = np.arange(n) / n

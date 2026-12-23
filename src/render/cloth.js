@@ -52,6 +52,9 @@ export class Cloth {
     this.fresh = false;
   }
 
+  // A gust that takes hold of everything loose, the ends more than the roots: v in m/s.
+  push(x, y, z) { for (const s of this.sets) for (const ch of s.chains) for (let k = 1; k <= s.n; k++) { const f = (STEP * k) / s.n; ch.o[k].x -= x * f; ch.o[k].y -= y * f; ch.o[k].z -= z * f; } }
+
   step(s, f, wind, caps, ground, up, t) {
     const N = s.n, g = -9.8 * s.weight * STEP * STEP, air = s.air * STEP, free = 1 - (s.grip || 0); // a cloth in the hands is a sail and forgets how it hangs
     if (s.follow || s.felt) this.along(s, f);

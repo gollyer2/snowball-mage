@@ -113,7 +113,7 @@ export class Boss {
 
   // A blow of iron on the ground.
   pound(p, r, k) {
-    const g = this.g;
+    const g = this.g; this.missed(p[0], p[2], r + 1.5);
     g.physics.send({ t: 'blast', x: p[0], y: p[1] + 0.8, z: p[2], r: r + 1.5, power: 9 * k, kind: 0, boss: 0 });
     this.dust(p, r * 0.9); g.parts.ring_(p[0], p[1], p[2], r * 1.3, { n: 30, speed: 1.3 });
     g.parts.chips(p[0], p[1] + 0.3, p[2], 24, [0.2, 0.14, 0.09], { up: 1.6, speed: 1.6, size: 1.3 });
@@ -121,6 +121,8 @@ export class Boss {
     g.sound.play('boss_slam', { p, v: 1.1 * k, ref: 90, wet: 0.5 }); g.sound.dip(0.6);
     g.camera.boom(p, 0.95 * k); g.fx.wave(p, r * 3.5, 1, 0.5); g.hitch(0.05 * k);
   }
+  // The mage stood here a moment ago and has just stepped away.
+  missed(x, z, r) { const m = this.g.moves; if (m.from && this.g.clock - m.fromT < 0.45 && Math.hypot(m.from[0] - x, m.from[2] - z) < r) this.g.physics.send({ t: 'perfect' }); }
   ring(p, far, v, dmg) { this.rings.push({ x: p[0], z: p[2], r: 3, far, v, dmg, hit: false }); }
   dust(p, r) { const q = this.g.parts; q.burst(p[0], p[1] + 0.3, p[2], r, { n: 26, lumps: 26, up: 0.8 }); }
   puff(p, n) { const q = this.g.parts, s = Math.sin(this.yaw), c = Math.cos(this.yaw); for (let i = 0; i < n; i++) { q.puff(P.flame, p[0], p[1], p[2], s * (5 + Math.random() * 7) + (Math.random() - 0.5) * 3, 1 + Math.random() * 3, c * (5 + Math.random() * 7) + (Math.random() - 0.5) * 3, 0.4 + Math.random() * 0.3, 0.7, 1.7, { a: 1, drag: 2 }); q.puff(P.dark, p[0], p[1], p[2], s * 5 * Math.random(), 2 + Math.random() * 2, c * 5 * Math.random(), 1.6, 0.8, 2.8, { a: 0.5, c: [0.16, 0.15, 0.17], drag: 1.6, pull: -1 }); } q.sparks(p[0], p[1], p[2], 30, [11, 4, 1], { speed: 12 }); }
@@ -306,7 +308,7 @@ export class Boss {
     const g = this.g, p = g.pl, H = g.world.H;
     for (const w of this.rings) {
       const was = w.r; w.r += w.v * dt; const d = Math.hypot(p.x - w.x, p.z - w.z);
-      if (!w.hit && d > was - 0.4 && d < w.r + 0.6) { w.hit = true; const up = p.y - heightAt(H, p.x, p.z); if (p.ride && up < 11) g.physics.send({ t: 'melt', d: 0.5 }); else if (up < 0.55 && p.dash <= 0) g.physics.send({ t: 'hurt', d: w.dmg, dx: p.x - w.x, dz: p.z - w.z, force: 11 }); }
+      if (!w.hit && d > was - 0.4 && d < w.r + 0.6) { w.hit = true; const up = p.y - heightAt(H, p.x, p.z); if (p.ride && up < 11) g.physics.send({ t: 'melt', d: 0.5 }); else if (up < 0.55) g.physics.send({ t: 'hurt', d: w.dmg, dx: p.x - w.x, dz: p.z - w.z, force: 11 }); }
       const n = Math.min(34, 6 + w.r * 1.1), fade = 1 - w.r / w.far;
       if (dt > 0) for (let i = 0; i < n * 0.5; i++) {
         const a = Math.random() * TAU, x = w.x + Math.cos(a) * w.r, z = w.z + Math.sin(a) * w.r, y = heightAt(H, x, z);
@@ -316,7 +318,7 @@ export class Boss {
     }
     this.rings = this.rings.filter((w) => w.r < w.far);
     for (const m of this.marks) m.t += dt;
-    this.marks = this.marks.filter((m) => m.t < m.T);
+    this.marks = this.marks.filter((m) => { if (m.t < m.T) return true; this.missed(m.x, m.z, m.r); return false; });
   }
 }
 const TMP = new THREE.Vector3();

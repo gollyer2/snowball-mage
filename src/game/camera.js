@@ -36,8 +36,9 @@ export class Camera {
     const wide = this.far ? 1 : 0;
     const back = (f.ride ? 5.4 + big * 2.75 : 4.5 + grow * 2.3) * (1 + wide * 0.75), up = (f.ride ? 1.9 + big * 0.62 : 1.62 + grow * 0.34) + wide * 0.45, side = f.ride ? 0.2 : 0.74 + grow * 0.98 + wide * 0.3;
     this.want = damp(this.want, back + (f.down ? 1.6 : 0), 4, dt); this.up = damp(this.up, up, 4, dt); this.side = damp(this.side, side, 4, dt);
-    // Level movement is followed at once; steps and landings are smoothed.
-    this.x = damp(this.x, f.x, 40, dt); this.z = damp(this.z, f.z, 40, dt);
+    // Level movement is followed at once; steps and landings are smoothed. A snow step runs ahead of the eye for a moment.
+    this.tie = f.dash ? 15 : damp(this.tie ?? 40, 40, 7, dt);
+    this.x = damp(this.x, f.x, this.tie, dt); this.z = damp(this.z, f.z, this.tie, dt);
     this.y = Math.abs(f.y - this.y) > 6 ? f.y : damp(this.y, f.y, f.ride ? 9 : 14, dt);
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const dx = -sy * cp, dy = sp, dz = -cy * cp;
@@ -66,7 +67,7 @@ export class Camera {
     const n = (k, b) => Math.sin(T * k + b) * 0.6 + Math.sin(T * k * 2.13 + b * 1.7) * 0.4;
     x += n(31, 1) * a * 0.32; y += n(27, 2) * a * 0.32; z += n(29, 3) * a * 0.32;
     this.kick = damp(this.kick, 0, 9, dt);
-    this.fov = damp(this.fov, this.baseFov + (f.sprint ? 6 : 0) + (f.ride ? clamp(f.speed * 0.45, 0, 11) : 0) - (grow > 0 ? 3 : 0) + (f.dash ? 9 : 0), 6, dt);
+    this.fov = damp(this.fov, this.baseFov + (f.skate ? clamp((f.speed - 6) * 1.1, 0, 11) : f.sprint ? 6 : 0) + (f.ride ? clamp(f.speed * 0.45, 0, 11) : 0) - (grow > 0 ? 3 : 0) + (f.dash ? 15 : 0), f.dash ? 13 : 6, dt);
     const c = this.cam;
     c.position.set(x, y, z);
     this.e.set(this.pitch + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0));
