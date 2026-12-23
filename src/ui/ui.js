@@ -5,6 +5,7 @@ import { LIFE } from '../game/boss.js';
 import { HARD } from '../game/hard.js';
 import { LATE_AT, NODES } from '../game/spells.js';
 import { DEEDS, SKILLS } from '../game/memories.js';
+import { PAGE } from '../game/portrait.js';
 import { priceOf } from '../game/story.js';
 import { FACTS, strength } from './facts.js';
 import { icon, edged, mouse } from './icons.js';
@@ -67,16 +68,16 @@ export class Ui {
       <button data-do="free">Free Snow<small>Every spell and every skill unlocked, and a whole valley to knock over.</small></button>
       <button data-do="bossrun">Cinderbelly<small>Pick twelve powers and six Memories' worth of skills, and go straight to the boss.</small></button>
       <button data-do="help">How to play</button><button data-do="settings">Settings</button></div></div><div class="note"></div>`);
-    page('pause', 'shade', `<div class="col"><h2>Paused</h2><div class="menu"><button data-do="resume">Back to the snow</button><button data-do="tree">Snowballs</button><button data-do="mage">The Mage</button><button data-do="help">How to play</button><button data-do="settings">Settings</button><button data-do="title">Leave to the title</button></div></div>`);
+    page('pause', 'shade', `<div class="col"><h2>Paused</h2><div class="menu"><button data-do="resume">Back to the snow</button><button data-do="leave">Leave the practice field</button><button data-do="tree">Snowballs</button><button data-do="mage">The Mage</button><button data-do="help">How to play</button><button data-do="settings">Settings</button><button data-do="title">Leave to the title</button></div></div>`);
     page('help', 'shade wide', `<div class="col"><h2>How to play</h2><div class="lists"><div class="list">
-      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move. <kbd>Shift</kbd> dashes, hold it to run. <kbd>F</kbd> dashes too.</span>
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move. <kbd>Shift</kbd> is a quick step through the snow, hold it to skate. <kbd>F</kbd> steps too.</span>
       <span>${mouse('left')}</span><span>Throw a snowball. Hold to pack a big one. Let go, and it stays over your head.</span>
       <span>${mouse('wheel')}</span><span>Wind up and hurl the big one. The more you turn, the further it flies. Turn back to put it away. A click throws it too.</span>
       <span>${mouse('right')} or <kbd>Q</kbd></span><span>Pack the chosen spell the same way. Those from the sky fly up when you let go.</span>
       <span><kbd>1</kbd> to <kbd>9</kbd> or the wheel</span><span>Choose a spell, while your hands are empty.</span>
       <span><kbd>Space</kbd></span><span>Jump, and jump again in the air.</span>
       <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it. The one over your head is put down first. <kbd>Shift</kbd> up there makes it surge forward.</span>
-      <span><kbd>Tab</kbd></span><span>What you can learn: your snowballs with points, the Mage with Memories.</span>
+      <span><kbd>Tab</kbd></span><span>What you can learn: your snowballs with points, the Mage with Memories. <kbd>T</kbd> on a card lets you try it out first.</span>
       <span><kbd>V</kbd></span><span>View from further back.</span>
       <span><kbd>Backspace</kbd></span><span>Put the valley back, in Free Snow.</span>
       <span><kbd>Esc</kbd> <kbd>M</kbd></span><span>Pause. Sound on and off.</span></div><div><h3>Once the Mage has learned it</h3><div class="list">
@@ -183,11 +184,12 @@ export class Ui {
     if (v === 'play') { g.paused = false; g.playing = true; g.input.lock(); } else if (v !== 'title' && v !== 'load') { g.playing = false; g.paused = v !== 'end'; g.spells.drop(); g.input.keys.clear(); }
     if (v !== 'play' && !LEAF[v]) g.input.unlock();
     this.cur.classList.toggle('on', !!LEAF[v] && g.input.locked);
-    if (LEAF[v]) { this.leaf = v; if (v === 'tree') { this.showTree(); this.seen.tab = true; } else { this.showMage(); this.seen.tabM = true; } this.reel(Object.keys(v === 'tree' ? NODES : SKILLS)); if (!LEAF[was]) { this.cx = innerWidth * 0.36; this.cy = innerHeight * (v === 'tree' ? 0.5 : 0.8); this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; } }
+    if (LEAF[v]) { this.leaf = v; if (v === 'tree') { this.showTree(); this.seen.tab = true; } else { this.showMage(); this.seen.tabM = true; } this.reel(Object.keys(v === 'tree' ? NODES : SKILLS)); if (!LEAF[was]) { this.cx = PAGE.wide / 2; this.cy = innerHeight * (v === 'tree' ? 0.5 : 0.8); this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; } }
     this.roll(); if (v === 'end') this.ending();
     if (v === 'title') { this.left(); this.mark(); }
     if (v === 'settings' || v === 'help') this.from = was === 'settings' || was === 'help' ? this.from : was;
     if (v === 'settings') this.mark();
+    if (v === 'pause') { const on = !!g.story.practice.on; for (const [k, show] of [['leave', on], ['tree', !on], ['mage', !on]]) this.pages.pause.querySelector(`[data-do="${k}"]`).style.display = show ? '' : 'none'; }
     const first = [...(this.pages[v]?.querySelectorAll('.menu button') || [])].find((b) => b.style.display !== 'none'); if (first && this.byKey) this.choose(first, true);
   }
   note() { const b = this.g.story.best, k = ['0', '', '2'][this.set.hard], n = HARD[this.set.hard].name; return [b['long' + k] && `Best winter as ${n} ${clock(b['long' + k])}`, b['boss' + k] && `Best Cinderbelly as ${n} ${clock(b['boss' + k])}`].filter(Boolean).join('   '); }
@@ -219,7 +221,7 @@ export class Ui {
     if (what === 'bossrun') { this.start('boss'); return; }
     if (what === 'resume') { this.open('play'); return; }
     if (what === 'try') { this.tryOut(); return; }
-    if (LEAF[what] && g.story.practice.on) { g.story.practice.back(what); return; }
+    if (what === 'leave' || (LEAF[what] && g.story.practice.on)) { g.story.practice.back(LEAF[what] && what); return; }
     if (what === 'back') { this.open(this.from || 'title'); return; }
     if (what === 'stay') { g.story.stay(); return; }
     if (what === 'title') { this.fade(1, 0.35); setTimeout(async () => { await g.story.title(); this.open('title'); this.fade(0, 0.6); }, 380); return; }
@@ -474,7 +476,7 @@ export class Ui {
     const L = [
       [this.lostT > 0.7, () => 'Click to look around'],
       [!!this.fresh[0], () => HOW[this.fresh[0]] || ''],
-      [!(S.walk > 1.1), () => `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, <kbd>Shift</kbd> to run`],
+      [!(S.walk > 1.1), () => `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> to move, hold <kbd>Shift</kbd> to skate`],
       [!S.thrown, () => `${mouse('left')} throws a snowball`],
       [!S.big, () => `Hold ${mouse('left')} to pack a big one, then let go`],
       [s.carry.on && !((S.hurl || 0) > 1), () => `Turn ${mouse('wheel')} up to throw it. The more you turn, the further it flies`],

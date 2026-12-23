@@ -280,7 +280,7 @@ export class Game {
 
     this.terrain.follow(cp.x, cp.z);
     e.aimShadows(cp.x, pl.y, cp.z, this.near || 52);
-    this.blocks.cull(cp, e.planes, e.c0.box, e.c1.box, e.q.lod);
+    this.blocks.cull(cp, e.planes, e.c0.box, e.c1.box, e.q.lod, dt);
     this.snow.follow(cp.x, cp.z); this.snow.flush();
     e.render(this.parts.soft.live || this.fx.booms.length > 0);
     const less = e.pace(ms, document.hidden);

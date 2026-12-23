@@ -3,8 +3,9 @@
 import { angleDelta, clamp01, damp, TAU } from '../core/util.js';
 import { heightAt, SUN } from '../world/height.js';
 
-// The page is drawn in units of its own: 1040 wide and 960 high, in the left 72 hundredths of the window.
-export const PAGE = { w: 1040, h: 960, part: 0.72 };
+// The page is drawn in units of its own: 1040 wide and 960 high, in the left 72 hundredths of the window, or in what the
+// card on the right leaves of it when the window is narrow. The style sheet says the same (--pw).
+export const PAGE = { w: 1040, h: 960, get wide() { const W = innerWidth, u = Math.max(11, Math.min(25, innerHeight * 0.0112 + W * 0.0028)); return Math.min(0.72 * W, W - Math.min(0.28 * W, 27.5 * u) - 4.6 * u); } };
 const TALL = 2.34, UNITS = 452, FOV = 40, LOW = 14; // the mage's height in metres and on the page; how far below its middle
 
 export class Portrait {
@@ -32,8 +33,8 @@ export class Portrait {
     const g = this.g; this.k = damp(this.k, this.on ? 1 : 0, this.on ? 6 : 16, dt); this.t += dt;
     const u = g.engine.post.u; u.uStage.value.set(this.k < 0.004 ? 0 : this.k, g.pl.x, g.pl.y, g.pl.z);
     if (!this.on) return;
-    const q = g.pl, W = innerWidth, H = innerHeight, unit = Math.min((PAGE.part * W) / PAGE.w, H / PAGE.h), m = TALL / UNITS / unit; // metres in one pixel, where the mage stands
-    const D = (this.D = (H * m) / 2 / Math.tan((FOV * Math.PI) / 360)), x = Math.sin(this.a), z = Math.cos(this.a), off = (0.5 - PAGE.part / 2) * W * m, y = q.y + TALL / 2 + LOW * unit * m;
+    const q = g.pl, W = innerWidth, H = innerHeight, unit = Math.min(PAGE.wide / PAGE.w, H / PAGE.h), m = TALL / UNITS / unit; // metres in one pixel, where the mage stands
+    const D = (this.D = (H * m) / 2 / Math.tan((FOV * Math.PI) / 360)), x = Math.sin(this.a), z = Math.cos(this.a), off = ((W - PAGE.wide) / 2) * m, y = q.y + TALL / 2 + LOW * unit * m;
     const px = q.x + z * off, pz = q.z - x * off, ey = Math.max(y + 0.22, heightAt(g.world.H, px + x * D, pz + z * D) + 0.4);
     g.camera.free = { p: [px + x * D, ey, pz + z * D], look: [px, y, pz], fov: FOV, speed: 7 };
   }

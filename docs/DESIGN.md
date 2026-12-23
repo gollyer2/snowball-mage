@@ -138,6 +138,13 @@ need explaining first.
   there with a few enemies, spells come back three times as fast, and the thing is learned together with
   its partner. Tab goes back: same place, same health, same broken walls (`src/game/practice.js`).
 
+## Fire
+
+A burst of fire is a volume the picture walks through (`src/render/fx.js`), and it has four moments: white
+light, lumps with glowing seams that swell and roll, a breath of soot, and flames that stand on the ground
+and burn down from the top, tips upwards. It never ends as a fading ball, a brown haze or a curtain that
+hangs from above. Blue fire is the same fire. Nothing of it exists before the snowball has landed.
+
 ## Look
 
 Low winter sun, warm light and saturated blue shadow. Painted, not photographic: big readable
@@ -158,6 +165,8 @@ ice `#9fe6ff`, pine `#24453f`, timber `#6b4327`, stone `#8d8a94`.
   ground, or carries more than it can, comes away as one rigid chunk that topples and shatters
   where it hits.
 - The ground is a height field (craters) plus a snow map on the GPU (prints, trails, melt, ice).
+- A tree between the eye and the mage steps aside as a whole within a moment, and comes back the same way.
+  Walls thin out where they are in the way (`aside` in `blocks.js`, `SEE` in `glsl.js`).
 - Sound is synthesised offline to files and mixed live.
 
 ```

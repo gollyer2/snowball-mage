@@ -1,12 +1,12 @@
 // How long the graphics card needs for each picture while a spell is thrown, flies and lands, seen by the player:
-// node tools/gpuspell.mjs [width] [height] [level] [spells] · prints the slowest pictures and when they were
+// node tools/gpuspell.mjs [width] [height] [level] [spells] [echo] · prints the slowest pictures and when they were
 import { open } from './page.mjs';
-const [W = '2560', H = '1440', level = 'high', only = 'cinder,comet,moon'] = process.argv.slice(2);
+const [W = '2560', H = '1440', level = 'high', only = 'cinder,comet,moon', echo = ''] = process.argv.slice(2);
 const { page, errors, close } = await open({ size: [+W, +H], shots: 'shots/bot' });
-const out = await page.evaluate(async ([level, only, size]) => {
+const out = await page.evaluate(async ([level, only, size, echo]) => {
   const g = window.sm, T = window.T, e = g.engine, r = e.r, gl = r.getContext(), x = gl.getExtension('EXT_disjoint_timer_query_webgl2'), lines = [], wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   if (!x) return ['no timer queries here'];
-  g.input.free = true; g.quality(level);
+  g.input.free = true; g.quality(level); if (echo) g.spells.know.add('echo');
   const names = new Map([[e.shadows, 'shadow'], [e.main, 'main'], [e.soft, 'soft'], [e.over, 'over']]), draw = r.render.bind(r), frame = g.frame.bind(g);
   for (const id of only.split(',')) {
     const frames = []; let now = null;
@@ -21,5 +21,5 @@ const out = await page.evaluate(async ([level, only, size]) => {
     lines.push('   at ' + top.t.toFixed(2) + ' s: ' + top.l.sort((a, b) => b[1] - a[1]).slice(0, 7).map(([n, m]) => `${n} ${m.toFixed(2)}`).join(', '));
   }
   return lines;
-}, [level, only, [+W, +H]]);
+}, [level, only, [+W, +H], echo]);
 console.log(out.join('\n')); if (errors.length) console.log('ERRORS', errors.slice(0, 3).join('\n')); await close(); process.exit(0);

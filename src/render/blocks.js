@@ -2,10 +2,10 @@
 // in a texture; the meshes are drawn as instances that look themselves up there. The snow lying on
 // ledges and roofs is one continuous blanket that opens where a neighbour is gone.
 import * as THREE from 'three';
-import { quatRot } from '../core/util.js';
+import { clamp01, lerp, quatRot } from '../core/util.js';
 import { MAT, SHAPE } from '../world/build.js';
 import { breakOf } from '../world/layout.js';
-import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES } from './glsl.js';
+import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
 
@@ -61,6 +61,7 @@ export class Blocks {
     this.cur = new Float32Array(n * 3);
     this.rad = new Float32Array(n);
     this.pending = [];
+    this.gone = new Map();
     this.batches = [];
     this.gltf = gltf;
     this.trees = trees;
@@ -287,8 +288,23 @@ export class Blocks {
     this.caps.shad = [mk(4, true, 1), mk(2, true, 2)];
   }
 
+  // How much of a tree is gone, 0 to 1, because it stands between the eye (E, d metres away) and the mage, or the eye is in
+  // it. It goes and comes back within a moment, as a whole, and never stays half there.
+  aside(i, E, d, dt) {
+    const was = this.gone.get(i) || 0, S = U.uSee.value; if (!was && (d > 9 || S.w <= 0)) return 0;
+    let to = 0;
+    if (S.w > 0) {
+      const o = i * 16, { dyn, fix } = this, h = fix[o + 1], s = fix[o] / 0.24, q = [-dyn[o + 12], -dyn[o + 13], -dyn[o + 14], dyn[o + 15]], x = dyn[o + 8], y = dyn[o + 9], z = dyn[o + 10];
+      const a = quatRot(q, E.x - x, E.y - y, E.z - z), m = quatRot(q, S.x - x, S.y - y, S.z - z), dx = m[0] - a[0], dz = m[2] - a[2], wide = (v) => s * lerp(2.1, 1.1, clamp01((v / h) * 0.5 + 0.5)); // as the tree has them
+      const t = -(a[0] * dx + a[2] * dz) / Math.max(dx * dx + dz * dz, 0.01), u = clamp01(t), v = a[1] + (m[1] - a[1]) * u, more = was > 0 ? 0.12 : 0; // once gone, it waits until there is room
+      const inside = Math.hypot(Math.max(Math.hypot(a[0], a[2]) - wide(a[1]), 0), Math.max(Math.abs(a[1]) - h, 0)) < 0.25 + more * 2.5, before = Math.hypot(a[0] + dx * u, a[2] + dz * u) < wide(v) * (0.86 + more) && t < 0.97 + more * 0.3 && v < h * (0.93 + more * 0.4);
+      to = inside || before ? 1 : 0;
+    }
+    const k = to ? Math.min(1, was + dt / 0.13) : Math.max(0, was - dt / 0.2); if (k > 0) this.gone.set(i, k); else this.gone.delete(i); return k;
+  }
+
   // Sorts the pieces into what the camera and the two shadow maps can see.
-  cull(cam, planes, s0, s1, lod = 1) {
+  cull(cam, planes, s0, s1, lod = 1, dt = 1 / 60) {
     const { cur, rad, state } = this, cx = cam.x, cy = cam.y, cz = cam.z;
     const P = planes, seen = (x, y, z, r) => { for (let k = 0; k < 20; k += 4) if (P[k] * x + P[k + 1] * y + P[k + 2] * z + P[k + 3] < -r) return false; return true; };
     const inBox = (m, x, y, z, r) => { const e = m.e, u = e[0] * x + e[4] * y + e[8] * z + e[12], v = e[1] * x + e[5] * y + e[9] * z + e[13]; return Math.abs(u - 0.5) < 0.5 + r * m.k && Math.abs(v - 0.5) < 0.5 + r * m.k; };
@@ -302,7 +318,7 @@ export class Blocks {
         if (seen(x, y, z, r + 0.4)) {
           const d = Math.hypot(x - cx, y - cy, z - cz) - r * 0.5;
           let l = 0; while (l < cuts.length && d > cuts[l] * lod) l++;
-          const q = b.main[l]; if (q.n < q.a.array.length) q.a.array[q.n++] = i;
+          const q = b.main[l]; if (q.n < q.a.array.length) q.a.array[q.n++] = b.tree && !isCap ? i + 0.45 * this.aside(i, cam, d, dt) : i;
         }
         if (inBox(s0, x, y, z, r)) { const q = b.shad[0]; if (q.n < q.a.array.length) q.a.array[q.n++] = i; }
         if (inBox(s1, x, y, z, r)) { const q = b.shad[1]; if (q.n < q.a.array.length) q.a.array[q.n++] = i; }
@@ -458,20 +474,13 @@ function capMaterial(uni, depth) {
 }
 
 function treeMaterial(uni, depth) {
-  // Holes cut into a crown look bad: the whole tree steps aside when the eye gets into it, or when it hides the mage.
-  const seen = depth ? '' : /* glsl */ `flat varying float vSee; uniform vec4 uSee;
-    float seen(Piece o, float s){
-      if(uSee.w<=0.) return 1.;
-      vec4 q=vec4(-o.q.xyz,o.q.w); vec3 a=qrot(q,uCam-o.p), d=qrot(q,uSee.xyz-o.p)-a; // the line from the eye to the mage, as the tree has it
-      float k=smoothstep(0.,.55,length(max(vec2(length(a.xz)-s*mix(2.1,1.1,sat(a.y/o.h.y*.5+.5)),abs(a.y)-o.h.y),0.)));
-      float t=dot(-a.xz,d.xz)/max(dot(d.xz,d.xz),.01), u=sat(t), y=a.y+d.y*u, r=length(a.xz+d.xz*u)/(s*mix(2.1,1.1,sat(y/o.h.y*.5+.5)));
-      return max(min(k,max(max(smoothstep(.72,1.1,r),smoothstep(.9,1.05,t)),smoothstep(.85,1.05,y/o.h.y))),1.-uSee.w);
-    }`;
-  const vs = /* glsl */ `${HEAD}${FETCH}${seen}
+  // Holes cut into a crown look bad: the whole tree steps aside when the eye gets into it, or when it hides the mage
+  // (see aside). How far it is gone travels along with its number, behind the point.
+  const vs = /* glsl */ `${HEAD}${FETCH}${depth ? '' : 'flat varying float vSee;'}
     varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO;
     void main(){
       Piece o=piece(); if(o.vis<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
-      float s=o.h.x/.24; ${depth ? '' : 'vSee=seen(o,s); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s; l.y-=o.h.y; vec4 col=color;
+      float s=o.h.x/.24; ${depth ? '' : 'vSee=1.-min(fract(aId)/.45,1.); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s; l.y-=o.h.y; vec4 col=color;
       float part=col.b; if(part>.75) l-=normal*s*.16*(1.-o.snow);
       // the wind in the boughs, and the shudder after a blow
       float sw=col.a; vec3 w=vec3(sin(uTime*1.1+o.p.x*.23+l.y*.35),0.,cos(uTime*.93+o.p.z*.21+l.y*.3)); vec3 off=w*sw*.055*s+uWind*sw*.03;

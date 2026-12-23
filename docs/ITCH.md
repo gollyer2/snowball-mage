@@ -30,37 +30,48 @@ the oldest stove of all.
 
 - **Every building really comes apart.** Stones, beams, tiles and panes, thousands of them, each
   with its own weight. Hit a tower low and it topples. Hit it again and it shatters.
-- **Hold to gather.** Snow spirals up off the ground until the ball over your head is the size of a
-  house. Let go, and it rolls, grows and takes whatever is in its way with it. Or climb on and ride it.
-- **Grow your snowflake.** Six arms of one ability tree: snow, ice, fire, gravity, time and the mage.
-  Follow fire or ice alone, or merge them. Gravity and time open later.
+- **Hold to pack a big one.** Let go, and it stays over your head while you walk, jump and take aim.
+  Then turn the wheel: the more you wind up, the further it flies, up to 130 metres. Or climb on and
+  ride it.
+- **Seventeen snowball powers.** A fire snowball. A comet. A snowball that stops time, one that rewinds
+  it, and a black hole that swallows a barn and spits it out again. Every spell in the game is a snowball.
+- **A mage worth playing.** Skate on ice you lay yourself, run up walls, swing on your scarf, catch a
+  shot and throw it back, leave a snowman in your place. You learn these with Memories, and you earn
+  Memories by doing something worth remembering.
+- **Try it before you choose it.** Every spell and skill has a card with a moving picture, and a
+  practice field one key away.
 - **Old Cinderbelly.** An iron stove as big as a church, and it can walk.
 
 ### Theme: snowball
 
 The snowball is the only weapon, the only vehicle and the only magic in the game. Fire is a snowball
-with a cinder inside. A black hole is a snowball so heavy that it swallows the light. The moon,
-from far enough away, is a snowball too. And your power snowballs: everything you break makes the
-next one bigger.
+packed round a live coal. A black hole is a snowball so heavy that it swallows the light. The moon,
+from far enough away, is a snowball too. If you jump from high enough, so are you.
 
 ### Controls
 
 | | |
 |---|---|
 | WASD, mouse | Move, look |
-| Left mouse | Throw. Hold to gather a big one, let go to send it rolling |
-| Right mouse or Q | Cast the chosen spell. Hold to make it bigger, or to aim one from the sky |
-| 1 to 9, wheel | Choose a spell |
+| Left mouse | Throw a snowball. Hold to pack a big one; it stays over your head when you let go |
+| Mouse wheel | Wind up and hurl the big one. With empty hands: choose a spell |
+| Right mouse or Q | Pack the chosen spell the same way |
+| 1 to 9 | Choose a spell |
 | Space | Jump, and again in the air |
-| Shift | Dash, hold to run (F dashes too) |
+| Shift | A quick step through the snow. Hold it to skate |
 | E | Climb onto a big snowball and steer it |
-| Tab | Open your snowflake and spend points |
-| V, R, M, Esc | Further view, put the valley back (Free Snow), sound, pause |
+| Tab | Your two trees: snowballs, and the Mage. T on a card tries it out first |
+| V, M, Esc | Further view, sound, pause |
+| Backspace | Put the valley back, in Free Snow |
+
+What the Mage learns later (gliding, the scarf hook, the dive) is explained on its card and under
+How to play.
 
 ### Three ways to play
 
-**The Long Winter** is the whole story. **Free Snow** gives you every spell and a valley to knock
-over. **Cinderbelly** lets you pick twelve powers and go straight to the boss.
+**The Long Winter** is the whole story, and it saves by itself. **Free Snow** gives you every spell,
+every skill and a valley to knock over. **Cinderbelly** lets you pick your powers and go straight to
+the boss. Three difficulties: Story, Mage and Blizzard.
 
 Needs a computer with a mouse, a keyboard and a graphics card made in the last ten years or so. If
 it runs slowly, choose *Fast* under Settings.
@@ -68,9 +79,8 @@ it runs slowly, choose *Fast* under Settings.
 ### How it was made
 
 Made for Winter GenJam 2026 with AI: the code, the models and animations (scripted in Blender), the
-sound and the music were generated with Claude by Anthropic, from one person's direction. The work
-was recorded and committed with pylon. Inspired by *Small Magic* by blendi; nothing in here is taken
-from it.
+sound and the music were generated with Claude by Anthropic, from one person's direction. Every finished
+piece was committed with pylon. Inspired by *Small Magic* by blendi; nothing in here is taken from it.
 
 Drawing: three.js (MIT). Physics: Rapier (Apache 2.0). Typefaces: Grenze and Grenze Gotisch by
 Omnibus-Type (SIL Open Font License).
@@ -78,5 +88,6 @@ Omnibus-Type (SIL Open Font License).
 ## Before sending it in
 
 1. Open the page in a private window and play for a minute.
-2. Submit it at <https://itch.io/jam/wintergenjam2026> before **24 December 2026, 15:00 UTC**.
-3. Put the address of the hypolayer repository on the page, so that the judges can find the sessions.
+2. Submit it at <https://itch.io/jam/wintergenjam2026> before **24 December 2026, 15:00**. itch.io shows the
+   time that counts at the top of the jam page.
+3. If the work goes up on hypolayer too, put the address of its repository on the page.

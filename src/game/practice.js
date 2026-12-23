@@ -7,7 +7,7 @@ import { NODES } from './spells.js';
 
 // x, z, which way to look, how high up, how many enemies come, the snowball underfoot.
 const YARD = [-30, 2, -2.3, 0, 5], ROOF = [-6, -91.6, Math.PI, 17.6], SPOT = {
-  wall: [-38, -26, 1.57, 0, 0], hook: [-40, -10, 0.35, 0, 2], scarf: [...ROOF, 0], dive: [...ROOF, 7], hop: [-60, 8, -1.2, 0, 4, 1.5], trick: [-60, 8, -1.2, 0, 0, 1.3], guard: [-60, 8, -1.2, 0, 6, 1.5],
+  wall: [-65, -26, -1.57, 0, 0], hook: [-70, -31, -1.84, 0, 2], scarf: [...ROOF, 0], dive: [...ROOF, 7], hop: [-60, 8, -1.2, 0, 4, 1.5], trick: [-60, 8, -1.2, 0, 0, 1.3], guard: [-60, 8, -1.2, 0, 6, 1.5],
 };
 // What it cannot be seen at work without.
 const WITH = { keg: ['cinder'], echo: ['keg', 'cinder', 'hail'], trick: ['hop'] };

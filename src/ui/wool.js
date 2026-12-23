@@ -76,7 +76,7 @@ export class Wool {
   set(has, can) { this.has = new Set(this.list.filter((b) => has(b.id)).map((b) => b.id)); this.can = new Set(this.list.filter((b) => can(b.id)).map((b) => b.id)); if (this.now && !this.has.has(this.now.b.id)) this.now = null; this.paint(); }
   grow(id) { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; this.now = { b: this.list.find((b) => b.id === id), t: -0.12, k: 0 }; this.paint(); }
   paint() {
-    const { c, x } = this, W = PAGE.part * innerWidth, H = innerHeight, d = devicePixelRatio || 1, w = Math.round(W * d), h = Math.round(H * d), m = Math.min(w / PAGE.w, h / PAGE.h);
+    const { c, x } = this, W = PAGE.wide, H = innerHeight, d = devicePixelRatio || 1, w = Math.round(W * d), h = Math.round(H * d), m = Math.min(w / PAGE.w, h / PAGE.h);
     this.size = `${innerWidth} ${innerHeight} ${d}`; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } this.m = m / d;
     x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h); x.setTransform(m, 0, 0, m, w / 2, h / 2); x.lineCap = 'round';
     for (const b of this.list) if (!this.has.has(b.id) || this.now?.b === b) { x.globalAlpha = this.can.has(b.id) || this.now?.b === b ? 0.95 : 0.4; x.strokeStyle = b.c; x.lineWidth = 3.2; x.setLineDash([9, 8.5]); x.stroke(b.line); }

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, clamp01, lerp, smooth, TAU } from '../core/util.js';
 import { HEAD, LIGHT, mat, MAX_LIGHTS, U } from './glsl.js';
 import { WAVES } from './post.js';
-import { floorAt, LAKE } from '../world/height.js';
+import { floorAt, GRID, HALF, LAKE } from '../world/height.js';
 import { HEIGHT } from './terrain.js';
 
 const BOOMS = 12;
@@ -15,10 +15,11 @@ export class Fx {
     this.booms = []; this.flashes = []; this.waves = []; this.holes = []; this.lens = [];
     const box = new THREE.BoxGeometry(2, 2, 2);
     const m = mat({
-      uniforms: { uVolT: { value: vol }, uHalf: engine.post.u.uHalf, uHalfPx: engine.post.u.uHalfPx }, transparent: true, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending,
+      uniforms: { uVolT: { value: vol }, uH, uHalf: engine.post.u.uHalf, uHalfPx: engine.post.u.uHalfPx }, transparent: true, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending,
       extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
       vs: 'attribute vec4 b0,b1; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ; void main(){ vA=b0; vB=b1; vP=b0.xyz+position*b0.w; vec4 mv=viewMatrix*vec4(vP,1.); vZ=-mv.z; gl_Position=projectionMatrix*mv; }',
-      fs: /* glsl */ `${HEAD}${LIGHT} uniform highp sampler3D uVolT; uniform highp sampler2D uHalf; uniform vec2 uHalfPx; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ;
+      fs: /* glsl */ `${HEAD}${LIGHT} uniform highp sampler3D uVolT; uniform highp sampler2D uHalf, uH; uniform vec2 uHalfPx; varying vec3 vP; flat varying vec4 vA,vB; varying float vZ;
+        float low(vec2 q){ vec2 f=clamp(q+${HALF}.,vec2(0.),vec2(${GRID - 2}.999)); ivec2 i=ivec2(f); f-=vec2(i); return max(${LAKE.level.toFixed(3)},mix(mix(texelFetch(uH,i,0).r,texelFetch(uH,i+ivec2(1,0),0).r,f.x),mix(texelFetch(uH,i+ivec2(0,1),0).r,texelFetch(uH,i+ivec2(1,1),0).r,f.x),f.y)); }
         void main(){ // vA: middle, radius · vB: age 0..1, seed, temper, violet light inside
           vec3 ro=uCam-vA.xyz, rd=normalize(vP-uCam); float R=vA.w, b=dot(ro,rd), c=dot(ro,ro)-R*R, h=b*b-c; if(h<0.) discard; h=sqrt(h); float t0=max(-b-h,0.), t1=-b+h;
           float sc=texture2D(uHalf,gl_FragCoord.xy*uHalfPx).r*length(vP-uCam)/vZ; t1=min(t1,sc); if(t1<=t0) discard;
@@ -27,16 +28,25 @@ export class Fx {
           vec3 amb=skyLight(vec3(0.,1.,0.)), sunk=uSunCol, up=vec3(0.,R*.3,0.), so=vA.xyz+uSun*R*.5, Sh=vec3(sunQuick(so-up*.6),sunQuick(so),sunQuick(so+up)); if(k==2){ f=min(f*1.18,1.); sunk=mix(sunk,vec3(dot(sunk,vec3(.3,.55,.15))),.55); } // steam whitens what falls on it
           float Q=.46+R*.017; // big clouds are made of more billows, not of bigger ones
           #define DENS(P,DD,NN) { float L0=length(P); vec3 q=(P)*Q+seed*7.; q-=(P)/(L0+.05)*grow*.16; q.y-=f*.14; vec4 n=texture(uVolT,q); vec4 m=texture(uVolT,q*2.4+.31-vec3(0.,f*.2,0.)); NN=n.g*.55+m.g*.45; float ed=(.24+.60*grow)*(.34+.62*n.g+.50*m.g); DD=smoothstep(ed,ed-.13,L0); float hole=smoothstep(.10,.95,f)*1.12; DD*=smoothstep(hole-.16,hole+.07,NN*.86+L0*.34); E0=ed-L0; }
-          for(int i=0;i<N;i++){ vec3 p=(ro+rd*(t0+(float(i)+j)*ds))/R; float d,nn,E0; DENS(p,d,nn); d*=smoothstep(1.,.80,f)*smoothstep(0.,.11*R,sc-(t0+(float(i)+j)*ds)); if(d<.004) continue;
-            float heat=clamp(E0*mix(1.7,.35,smoothstep(.1,.5,f))+(1.-nn)*1.75-cool*2.1+.10,0.,1.6); vec3 em; if(k<2){ d*=mix(1.,smoothstep(.08,.42,heat),smoothstep(.05,.30,f)); if(d<.004) continue; } // fire burns away, it does not turn into a brown cloud
-            if(k==1) em=mix(vec3(.01,.06,.7),mix(vec3(.08,.5,1.),vec3(.85,1.,1.),smoothstep(.6,1.2,heat)),smoothstep(.08,.6,heat))*heat*heat*13.;
-            else if(k==2) em=vec3(.55,.75,1.)*heat*heat*3.*smoothstep(.20,.03,vB.x);
-            else em=mix(vec3(.60,.035,.0),mix(vec3(1.,.27,.03),vec3(1.,.80,.42),smoothstep(.66,1.3,heat)),smoothstep(.06,.55,heat))*heat*heat*mix(2.6,7.,smoothstep(0.,.12,f));
+          if(k<2){ // Fire: lumps with glowing seams swell out, roll upwards, tear open and burn down from the top, in tongues that stand on the ground. No haze, no brown cloud.
+            float mid=low(vA.xz), stand=smoothstep(.95,.5,(vA.y-mid)/R); // near the ground it follows the ground: down a slope, over a hilltop, into the crater
+            float st=(t1-t0)/52., late=smoothstep(.16,.95,f), base=2.1*exp(-f*8.)+.66*(1.-f)-.06, tt=t0+st*.7*fract(j+floor(uTime*240.)*.618); vec3 warm=k==1?vec3(.05,.42,1.):vec3(1.,.30,.035), deep=k==1?vec3(.01,.07,.85):vec3(.80,.055,.004), glare=k==1?vec3(.72,.97,1.):vec3(1.,.86,.52);
+            for(int i=0;i<72;i++){ if(tt>t1) break; vec3 p=(ro+rd*tt)/R; if(p.y<.9&&stand>0.) p.y-=clamp((low(vA.xz+p.xz*R)-mid)/R,-.34,.34)*stand*smoothstep(.9,.1,p.y); float L=length(p), taper=1.+late*.40*max(p.y+.35,0.);
+              vec3 q=p*Q*1.2; q.xz*=taper; if(late>0.) q.xz+=(texture(uVolT,vec3(p.x,p.y*.8-f*1.5,p.z)*Q*.55+seed*3.1).rb-.5)*.26*late; q.y*=mix(1.,.50,late); q-=p/(L+.05)*grow*.17; q+=seed*7.; q.y-=f*.52; vec4 n=texture(uVolT,q), m=texture(uVolT,q*2.6+n.rbg*.22+.31-vec3(0.,f*.65,0.));
+              float lump=smoothstep(.17,.66,n.g*.64+m.g*.36), ed=(.20+.55*grow)*(.52+.60*smoothstep(.16,.72,n.g)+.24*m.g), E=ed-L; if(E<=0.){ tt+=max(st,-E*R*.45); continue; }
+              float eat=late*1.34-.14+late*(1.-late*.62)*1.30*smoothstep(-.42,.80,p.y), left=smoothstep(.15,.72,n.g)*.74+lump*.22+m.b*.24-eat; if(left<-.04){ tt+=st; continue; }
+              float seam=1.-lump, heat=clamp(base+seam*1.15+E*1.7*(1.-late)-lump*.42+(n.r-.5)*1.5-p.y*.34*(1.-late)+late*(.22-p.y*.62)+(1.-smoothstep(.0,.30,left))*late*.55,0.,2.); // hottest between the lumps, and where it is burning through
+              float d=smoothstep(0.,.085,E)*smoothstep(-.04,.11,left)*smoothstep(0.,.07*R,sc-tt)*mix(1.,smoothstep(.10,.42,heat),smoothstep(.25,.62,late)), dt=st*.7; tt+=dt; if(d<.01) continue; // the soot goes first
+              vec3 em=mix(deep*1.1,warm*3.2,smoothstep(.18,.85,heat)); em=mix(em,glare*mix(9.,5.,smoothstep(0.,.3,f)),smoothstep(.85,1.9,heat)); em*=smoothstep(.0,.35,heat);
+              vec3 lt=amb*(.35+.55*lump)+sunk*mix(Sh.y,p.y<0.?Sh.x:Sh.z,min(abs(p.y)*4.,1.))*.30*(.3+.7*lump); em+=vec3(.52,.36,1.)*vB.w*(.25+seam)*exp(-vB.x*6.5)*(1.-min(L,1.)*.55);
+              float a=1.-exp(-d*dt*13./max(R*.16,.25)); C+=T*a*(S*.42*lt+em); T*=1.-a; if(T<.015) break; } }
+          else for(int i=0;i<N;i++){ vec3 p=(ro+rd*(t0+(float(i)+j)*ds))/R; float d,nn,E0; DENS(p,d,nn); d*=smoothstep(1.,.80,f)*smoothstep(0.,.11*R,sc-(t0+(float(i)+j)*ds)); if(d<.004) continue;
+            float heat=clamp(E0*mix(1.7,.35,smoothstep(.1,.5,f))+(1.-nn)*1.75-cool*2.1+.10,0.,1.6); vec3 em=vec3(.55,.75,1.)*heat*heat*3.*smoothstep(.20,.03,vB.x);
             float d2,n2; { float E1; vec3 p2=p+uSun*.17; { float E0; DENS(p2,d2,n2); E1=E0; } }
             float sh=mix(Sh.y,p.y<0.?Sh.x:Sh.z,min(p.y<0.?-p.y*5.5:p.y*3.3,1.)); // a large cloud can stand with its foot in the shade and its head in the sun
-            vec3 lt=k==2?amb*(mix(.68,.30,sh)+1.15*nn*nn)+sunk*(sh*(exp(-d2*1.5)*.62+.16*smoothstep(.25,.75,nn))+(1.-sh)*.07):amb*(.35+.55*nn)+sunk*sh*exp(-d2*2.2)*.85;
+            vec3 lt=amb*(mix(.68,.30,sh)+1.15*nn*nn)+sunk*(sh*(exp(-d2*1.5)*.62+.16*smoothstep(.25,.75,nn))+(1.-sh)*.07);
             em+=vec3(.52,.36,1.)*vB.w*(.25+nn)*exp(-vB.x*6.5)*(1.-min(length(p),1.)*.55);
-            float a=1.-exp(-d*ds*(k==2?1.55*(1.-f*.62):3.6)/max(R*.16,.25)); C+=T*a*(S*lt+em); T*=1.-a; if(T<.015) break; }
+            float a=1.-exp(-d*ds*1.55*(1.-f*.62)/max(R*.16,.25)); C+=T*a*(S*lt+em); T*=1.-a; if(T<.015) break; }
           float A=1.-T; gl_FragColor=vec4(fogged(C/max(A,1e-3),vA.xyz)*A,A); }`,
     });
     // Fire shines through the powder flying about it; snow and steam stand behind it.
@@ -82,7 +92,7 @@ export class Fx {
     this.booms = this.booms.filter((b) => now - b.t < b.life && now >= b.t - 0.01);
     this.bl.forEach((l, j) => {
       const w = this.booms.filter((b) => (b.kind === 2) === (j === 1));
-      w.forEach((b, i) => { l.b0.array.set([b.p[0], b.p[1], b.p[2], b.r * 1.55], i * 4); l.b1.array.set([clamp01((now - b.t) / b.life), b.seed, b.kind, b.glow], i * 4); });
+      w.forEach((b, i) => { const f = clamp01((now - b.t) / b.life); l.b0.array.set([b.p[0], b.p[1] + (b.kind < 2 ? b.r * 0.30 * f ** 1.4 : 0), b.p[2], b.r * 1.55], i * 4); l.b1.array.set([clamp01((now - b.t) / b.life), b.seed, b.kind, b.glow], i * 4); });
       l.g.instanceCount = w.length; l.q.visible = w.length > 0; if (w.length) l.b0.needsUpdate = l.b1.needsUpdate = true;
     });
 
