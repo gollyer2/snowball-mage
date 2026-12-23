@@ -22,7 +22,12 @@ export class Flight {
 
     // Low over the ground it tears the snow open: two sheets of it to the left and to the right, and a trough where it went.
     const near = 1 - smooth(r * 0.5 + 0.4, r * 2.4 + 2.4, h);
-    if (near > 0.05 && dry) {
+    if (near > 0.05 && I.grass(x, z)) { // blades of grass and crumbs of earth
+      for (let n = due(o, 'w1', way, (0.26 + r * 0.05) / few); n > 0; n--) for (const s of [-1, 1]) {
+        const f = rnd() * dt, w = r * (0.35 + rnd() * 0.6), out = (1.6 + rnd() * 2.6 + r) * near, X = x - vx * f - uz * w * s, Z = z - vz * f + ux * w * s;
+        p.crumb(X, I.floor(X, Z) + 0.07, Z, -uz * s * out + vx * 0.2, (1.2 + rnd() * 3.4 + r * 0.5) * near, ux * s * out + vz * 0.2, (0.018 + rnd() * rnd() * 0.05) * (1 + r * 0.35), 1.6);
+      }
+    } else if (near > 0.05 && dry) {
       for (let n = due(o, 'w1', way, (0.2 + r * 0.05) / few); n > 0; n--) for (const s of [-1, 1]) {
         const f = rnd() * dt, w = r * (0.45 + rnd() * 0.5), X = x - vx * f - uz * w * s, Z = z - vz * f + ux * w * s, Y = I.floor(X, Z), out = (2.4 + rnd() * 3.2 + r * 1.5) * near;
         p.bit(p.lump, C.snow, X, Y + 0.08, Z, -uz * s * out + vx * 0.22, (1.4 + rnd() * 3 + r * 0.5) * near, ux * s * out + vz * 0.22, (0.025 + rnd() * rnd() * 0.10) * (1 + r * 0.5), 1.5);

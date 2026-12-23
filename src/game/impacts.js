@@ -27,6 +27,8 @@ export class Impacts {
   few(k = 1) { return this.g.react.few(k); }
   floor(x, z) { const y = heightAt(this.g.world.H, x, z); return overLake(x, z) ? Math.max(y, LAKE.level) : y; }
   dry(x, z) { return !(overLake(x, z) && heightAt(this.g.world.H, x, z) < LAKE.level); }
+  // Round a house with a fire in it there is grass, not snow.
+  grass(x, z) { for (const { v } of this.g.hearths) if (v.z > 2 && (x - v.x) ** 2 + (z - v.y) ** 2 < (v.z - 1.7) ** 2) return true; return false; }
   near(p) { return this.g.react.near(p); }
 
   // -------------------------------------------------------------------------------------- what they are made of

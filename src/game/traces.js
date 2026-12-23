@@ -2,7 +2,7 @@
 // clump on a wall, a furrow where a big one has rolled; and every kind of magic has a mark of its own.
 import { clamp, clamp01, lerp, TAU } from '../core/util.js';
 import { C, P, S } from '../render/particles.js';
-import { heightAt, LAKE, overLake } from '../world/height.js';
+import { heightAt, LAKE, normalAt, overLake } from '../world/height.js';
 import { K } from './spells.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k, TREE = (s) => s >= 32 && s < 40;
@@ -13,6 +13,9 @@ export class Traces {
 
   // Open snow, and not up on a roof or out on the lake.
   open(x, z) { return !(heightAt(this.g.world.H, x, z) < LAKE.level && overLake(x, z)); }
+  // Where the ground has thawed, snow lies on top of the grass instead of being pressed into it.
+  lawn(x, z) { return this.g.impacts.grass(x, z); }
+  lie(x, z, r, d, ice = false, thick = 0.28) { const H = this.g.world.H; this.sp.lay(this.g.clock, [x, heightAt(H, x, z) + 0.012, z], d, r, ice, normalAt(H, x, z, [0, 1, 0]), thick); }
   yaw(d) { return Math.hypot(d[0], d[2]) > 0.05 ? Math.atan2(d[0], d[2]) : R() * TAU; }
 
   // -------------------------------------------------------------------------------------- small ones
@@ -30,6 +33,7 @@ export class Traces {
   splash(x, z, r, d, ice = false) {
     const flat = Math.hypot(d[0], d[2]), long = clamp01(flat / (Math.abs(d[1]) + 0.2) / 4) * r * 0.9, t = this.yaw(d);
     if (!this.open(x, z)) { this.sp.lay(this.g.clock, [x, LAKE.level + 0.01, z], d, r * 0.8, ice); return; }
+    if (this.lawn(x, z)) { if (ice) { this.flower(x, z, r * 1.75); this.snow.mark(1, x, z, r * 1.5, 0.6, 0.3); } this.lie(x, z, r * (ice ? 0.7 : 0.95), d, ice); this.snow.cut(5, x, z, r * 0.6, 0.10, 0.06, t, long * 0.5); return; }
     if (ice) { this.flower(x, z, r * 1.75); this.snow.cut(5, x, z, r * 0.62, 0.09, 0.07, t, long * 0.5); return; }
     this.snow.cut(5, x + (d[0] * long) / (flat + 0.1), z + (d[2] * long) / (flat + 0.1), r, 0.115, 0.115, t, long);
   }
@@ -72,12 +76,12 @@ export class Traces {
   }
 
   // Where a big one comes down out of the air.
-  thump(e) { if (!this.open(e.p[0], e.p[2])) return; const r = e.r, k = clamp01(e.v / 16); this.snow.cut(5, e.p[0], e.p[2], r * 1.45 + 0.35, 0.13, (0.09 + Math.min(r, 3) * 0.075) * (0.5 + 0.5 * k), R() * TAU, 0); this.spray([e.p[0], e.p[1] + 0.5, e.p[2]], r * 0.6, 2 + r * 2 * k); }
+  thump(e) { if (!this.open(e.p[0], e.p[2])) return; const r = e.r, k = clamp01(e.v / 16); this.snow.cut(5, e.p[0], e.p[2], r * 1.45 + 0.35, 0.13, (0.09 + Math.min(r, 3) * 0.075) * (0.5 + 0.5 * k), R() * TAU, 0); if (this.lawn(e.p[0], e.p[2])) this.lie(e.p[0], e.p[2], r * 1.3 + 0.25, null, false, 0.2); this.spray([e.p[0], e.p[1] + 0.5, e.p[2]], r * 0.6, 2 + r * 2 * k); }
 
   burst(e) {
     const [x, y, z] = e.p, r = e.r, d = e.d, v = clamp01(e.v / 14), g = heightAt(this.g.world.H, x, z);
     this.spray(e.p, r, 7 + r * 9, d && e.v > 3 ? d : null, { kind: e.k });
-    if (y - g < r * 1.7 && this.open(x, z)) { this.snow.cut(5, x, z, r * 1.35 + 0.45, 0.13, 0.10 + Math.min(r, 3) * 0.06, d ? this.yaw(d) : R() * TAU, r * 0.5 * v); if (e.k === K.ice) this.flowers(x, z, r * 2.2, 3); }
+    if (y - g < r * 1.7 && this.open(x, z)) { this.snow.cut(5, x, z, r * 1.35 + 0.45, 0.13, 0.10 + Math.min(r, 3) * 0.06, d ? this.yaw(d) : R() * TAU, r * 0.5 * v); if (e.k === K.ice) this.flowers(x, z, r * 2.2, 3); if (this.lawn(x, z)) { if (e.k === K.ice) this.snow.mark(1, x, z, r * 2.4, 0.8, 0.35); this.lie(x, z, r * 1.25 + 0.35, d && v > 0.4 ? d : null, e.k === K.ice, 0.24); } }
   }
 
   plow(e) { this.spray(e.p, e.r * 0.8, 2 + e.r * 1.6, null, {}); }
@@ -86,6 +90,7 @@ export class Traces {
   furrow(k, x, z, dx, dz, r, step) {
     const t = Math.atan2(dx, dz), w = Math.min(r * 0.66 + 0.08, 2.8), edge = 0.045 + Math.min(r, 3) * 0.115;
     this.snow.cut(9, x, z, w, r < 0.62 ? 0.05 + r * 0.11 : 0.13, edge, t, step * 0.5 + (r < 0.62 ? 0 : w * 0.2));
+    if ((k === K.snow || k === K.ice) && R() < 0.5 && this.lawn(x, z)) { const q = r2(w * 1.3); this.lie(x - Math.cos(t) * q, z + Math.sin(t) * q, w * (0.28 + R() * 0.42), [dx, -0.2, dz], false, 0.16); } // it wears off on the grass
     if (k === K.fire) { this.snow.stroke(0, x, z, w * 0.82, 0.95, t, step * 0.7, 0.45); this.snow.stroke(3, x, z, w * 1.25, 0.8, t, step * 0.7, 0.3); if (R() < 0.35) this.snow.mark(2, x + r2(w), z + r2(w), 0.25 + R() * 0.4 * r, 0.6, 0.2); if (R() < 0.25) this.vent(x, z, w * 0.7, 2.2, 5); }
     else if (k === K.ice || k === K.frostfire || k === K.glacier) { this.snow.stroke(1, x, z, w * 1.15, 0.85, t, step * 0.7, 0.35); if (R() < 0.3) { const s = R() < 0.5 ? 1 : -1, q = w * (1.1 + R() * 0.8) * s; this.flowers(x - Math.cos(t) * q, z + Math.sin(t) * q, 0.5 + r * 0.35, 1); } }
   }
@@ -154,7 +159,7 @@ export class Traces {
       if (now < f.when) continue; this.flying.splice(i, 1);
       const ice = f.k === K.ice; let q = f.at;
       if (f.i >= 0) { const n = g.sight.side(f.i, q); if (n[0] * f.d[0] + n[1] * f.d[1] + n[2] * f.d[2] > 0.1) continue; this.clump(f.i, q, n, f.d, f.r * 1.25, ice && R() < 0.5); p.burst(q[0], q[1], q[2], f.r * 0.5, { dir: n, n: 3, lumps: 4, glints: 2 }); }
-      else { q = [q[0], heightAt(H, q[0], q[2]) + 0.08, q[2]]; if (!this.open(q[0], q[2])) continue; this.snow.cut(5, q[0], q[2], f.r * 1.15, 0.05 + f.r * 0.12, 0.05 + f.r * 0.14, Math.atan2(f.d[0], f.d[2]), f.r * 0.5); p.burst(q[0], q[1], q[2], f.r * 0.45, { up: 0.8, n: 2, lumps: 4, glints: 1 }); }
+      else { q = [q[0], heightAt(H, q[0], q[2]) + 0.08, q[2]]; if (!this.open(q[0], q[2])) continue; if (this.lawn(q[0], q[2])) this.lie(q[0], q[2], f.r * 1.2, f.d, ice && R() < 0.5); else this.snow.cut(5, q[0], q[2], f.r * 1.15, 0.05 + f.r * 0.12, 0.05 + f.r * 0.14, Math.atan2(f.d[0], f.d[2]), f.r * 0.5); p.burst(q[0], q[1], q[2], f.r * 0.45, { up: 0.8, n: 2, lumps: 4, glints: 1 }); }
       this.s.play('hit_snow', { p: q, v: 0.18 + f.r * 0.35, rate: 1.35 - f.r * 0.4, spread: 0.2, gap: 0.03, ref: 16 });
     }
     // Snow on hot iron.

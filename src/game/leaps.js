@@ -3,7 +3,7 @@
 import { clamp01, smooth, TAU } from '../core/util.js';
 import { GLOW } from '../render/blast.js';
 import { Flowers } from '../render/flower.js';
-import { C, P, S, T } from '../render/particles.js';
+import { C, P, S, SOIL, T } from '../render/particles.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k;
@@ -17,8 +17,8 @@ export class Leaps {
   }
   fresh() { this.flowers.clear(); this.ramp = null; this.wound = null; this.jet = null; this.rush = 0; this.lines = 0; this.melt = 0; }
 
-  // What lies underfoot: snow, ice, or boards and stone.
-  under(x, y, z) { const h = heightAt(this.g.world.H, x, z); return h < LAKE.level && overLake(x, z) && y < LAKE.level + 0.4 ? 'ice' : y - h < 0.4 ? 'snow' : 'floor'; }
+  // What lies underfoot: snow, thawed ground, ice, or boards and stone.
+  under(x, y, z) { const h = heightAt(this.g.world.H, x, z); return h < LAKE.level && overLake(x, z) && y < LAKE.level + 0.4 ? 'ice' : y - h < 0.4 ? (this.g.impacts.grass(x, z) ? 'grass' : 'snow') : 'floor'; }
   // Is the mage looking where they are going (1) or backwards (-1)?
   ahead(vx, vz) { const y = this.m.yaw; return vx * Math.sin(y) + vz * Math.cos(y) < -0.2 ? -1 : 1; }
 
@@ -35,10 +35,16 @@ export class Leaps {
       p.puff(P.powder, x + X * 0.16, y + 0.07, z + Z * 0.16, X * s - dx * 2.6, 0.6 + R() * (1.5 + 1.2 * k), Z * s - dz * 2.6, 0.38 + R() * 0.38, 0.09, 0.40 + 0.3 * k + R() * 0.2, { a: 0.66, drag: 2.9, pull: 2.6, floor: y });
     }
   }
+  // The same where the ground has thawed: crumbs of earth, torn grass and a little dust.
+  turf(x, y, z, vx, vz, k) {
+    const { p } = this, v = Math.hypot(vx, vz), b = clamp01(v / 10), dx = v > 1 ? (vx / v) * b : 0, dz = v > 1 ? (vz / v) * b : 0, n = Math.round((16 + 26 * k) * p.quality), m = Math.round((5 + 8 * k) * p.quality);
+    for (let i = 0; i < n; i++) { const a = ((i + R()) / n) * TAU, el = 0.8 + R() * 0.55, s = (2.0 + R() * 2.6) * (0.85 + 0.65 * k), c = Math.cos(el) * s, X = Math.cos(a), Z = Math.sin(a); p.crumb(x + X * 0.17, y + 0.07, z + Z * 0.17, X * c - dx * 2.2, Math.sin(el) * s, Z * c - dz * 2.2, (0.016 + R() * R() * 0.046) * (0.85 + 0.6 * k), 1.3 + R()); }
+    for (let i = 0; i < m; i++) { const a = ((i + R()) / m) * TAU, s = (1.1 + R() * 1.8) * (0.8 + 0.7 * k), X = Math.cos(a), Z = Math.sin(a); p.puff(P.powder, x + X * 0.16, y + 0.06, z + Z * 0.16, X * s - dx * 2, 0.3 + R() * (0.7 + 0.7 * k), Z * s - dz * 2, 0.4 + R() * 0.4, 0.08, 0.32 + 0.24 * k + R() * 0.12, { c: SOIL, a: 0.26, drag: 3, pull: 1.8, floor: y }); }
+  }
   // A ring of powder that is pressed out from under the mage and runs off low over the ground.
-  wall(x, y, z, r, k) {
+  wall(x, y, z, r, k, c, a_ = 0.66) {
     const { p } = this, n = Math.round((22 + 16 * k) * p.quality);
-    for (let i = 0; i < n; i++) { const a = ((i + R()) / n) * TAU, X = Math.cos(a), Z = Math.sin(a), u = 5.2 + R() * (3 + 3.4 * k), h = R(); p.puff(P.powder, x + X * r, y + 0.05, z + Z * r, X * u, 0.4 + (1.2 + 1.3 * k) * h, Z * u, 0.34 + R() * 0.3 + 0.1 * k, 0.10, 0.36 + 0.24 * k + R() * 0.2, { a: 0.66, drag: 3.1, pull: 3.4, floor: y }); }
+    for (let i = 0; i < n; i++) { const a = ((i + R()) / n) * TAU, X = Math.cos(a), Z = Math.sin(a), u = 5.2 + R() * (3 + 3.4 * k), h = R(); p.puff(P.powder, x + X * r, y + 0.05, z + Z * r, X * u, 0.4 + (1.2 + 1.3 * k) * h, Z * u, 0.34 + R() * 0.3 + 0.1 * k, 0.10, 0.36 + 0.24 * k + R() * 0.2, { c, a: a_, drag: 3.1, pull: 3.4, floor: y }); }
   }
   // The same on ice, and on boards and stone.
   chip(x, y, z, k) { const { p } = this; p.chips(x, y + 0.05, z, 5 + 9 * k, WHITE, { kind: C.ice, speed: 0.7 + k * 0.6, up: 0.5 + k * 0.5, size: 0.35 + 0.3 * k }); for (let i = 0; i < (10 + 16 * k) * p.quality; i++) { const a = R() * TAU, u = 1.5 + R() * (3 + 3 * k); p.dot(S.crystal, x, y + 0.06, z, Math.cos(a) * u, 0.6 + R() * 2.4, Math.sin(a) * u, 0.4 + R() * 0.5, 0.06, 0.015, SHINE, { drag: 1.8, pull: 6 }); } }
@@ -55,7 +61,7 @@ export class Leaps {
   jump(e) {
     if (e.off) return this.off(e);
     const { p, g, s, m } = this, [x, y, z] = e.p, [vx, vz] = e.d || [0, 0], v = Math.hypot(vx, vz), on = this.under(x, y, z);
-    if (on === 'snow') { this.kick(x, y, z, vx, vz, 0.25 + clamp01(v / 13) * 0.6); if (!e.skate) this.feet(x, z, 0.17, 0.07); } else if (on === 'ice') this.chip(x, y, z, 0.3); else this.dust(x, y, z, 0.25);
+    if (on === 'snow') { this.kick(x, y, z, vx, vz, 0.25 + clamp01(v / 13) * 0.6); if (!e.skate) this.feet(x, z, 0.17, 0.07); } else if (on === 'grass') this.turf(x, y, z, vx, vz, 0.15 + clamp01(v / 13) * 0.5); else if (on === 'ice') this.chip(x, y, z, 0.3); else this.dust(x, y, z, 0.25);
     this.air(x, y, z, vx * 0.8, 9, vz * 0.8, 14);
     m.act('JumpUp'); m.cloth?.push(0, -6, 0); this.cam.shove(0, -1.3, 0); s.play('jump', { v: 0.5 });
     if (e.skate && v > 4) { // off the end of a little ramp of ice
@@ -82,20 +88,24 @@ export class Leaps {
   land(e) {
     const { p, g, s, m } = this, [x, y, z] = e.p, [vx, vz] = e.d || [0, 0], v = Math.hypot(vx, vz), on = this.under(x, y, z), k = clamp01((e.v - 5) / 9.5);
     this.wound = null; if (e.v > 14.5) return this.stomp(e, on, clamp01((e.v - 14.5) / 14));
-    if (on === 'snow') { this.kick(x, y, z, -vx * 0.8, -vz * 0.8, 0.1 + 0.8 * k); this.feet(x, z, 0.13 + 0.09 * k, 0.05 + 0.04 * k); if (k > 0.4) g.snow.press(2, x, z, 0.5 + 0.35 * k, 0.05 * k, 0.07 * k); } else if (on === 'ice') this.chip(x, y, z, 0.6 * k); else this.dust(x, y, z, 0.7 * k);
+    if (on === 'snow') { this.kick(x, y, z, -vx * 0.8, -vz * 0.8, 0.1 + 0.8 * k); this.feet(x, z, 0.13 + 0.09 * k, 0.05 + 0.04 * k); if (k > 0.4) g.snow.press(2, x, z, 0.5 + 0.35 * k, 0.05 * k, 0.07 * k); } else if (on === 'grass') { this.turf(x, y, z, -vx * 0.8, -vz * 0.8, 0.1 + 0.8 * k); this.feet(x, z, 0.13 + 0.09 * k, 0.04); } else if (on === 'ice') this.chip(x, y, z, 0.6 * k); else this.dust(x, y, z, 0.7 * k);
     m.act('Land'); m.cloth?.push(0, 3 + 4 * k, 0); if (v > 4) m.tipBy(vx / v, vz / v, 0.7 + 1.1 * k); this.cam.shove(0, -(1 + 2.6 * k), 0); this.cam.add(k * 0.1);
-    s.play('land', { v: 0.3 + k * 0.5 }); void p;
+    s.play(on === 'grass' ? 'land_turf' : 'land', { v: 0.3 + k * 0.5 }); void p;
   }
 
   // From high up: the ground gives way under the mage and a ring of snow runs off. At a run it ends in a roll.
   stomp(e, on, k) {
     const { p, g, s, m } = this, [x, y, z] = e.p, [vx, vz] = e.d || [0, 0], v = Math.hypot(vx, vz), I = g.impacts, at = [x, y, z];
-    if (v > 4.5) { m.flip(this.ahead(vx, vz), 0.56, true); g.impacts.later(0.3, () => { if (this.under(g.pl.x, g.pl.y, g.pl.z) === 'snow' && g.pl.ground) { this.kick(g.pl.x, g.pl.y, g.pl.z, -g.pl.vx, -g.pl.vz, 0.6); if (g.moves.snowy(g.pl.x, g.pl.y, g.pl.z)) g.snow.cut(4, g.pl.x, g.pl.z, 0.36, 0.12, 0.10, Math.atan2(vx, vz), 0.7); } }); } else m.act('Stomp');
+    if (v > 4.5) { m.flip(this.ahead(vx, vz), 0.56, true); g.impacts.later(0.3, () => { const u = this.under(g.pl.x, g.pl.y, g.pl.z); if (g.pl.ground && u === 'grass') this.turf(g.pl.x, g.pl.y, g.pl.z, -g.pl.vx, -g.pl.vz, 0.7); if (u === 'snow' && g.pl.ground) { this.kick(g.pl.x, g.pl.y, g.pl.z, -g.pl.vx, -g.pl.vz, 0.6); if (g.moves.snowy(g.pl.x, g.pl.y, g.pl.z)) g.snow.cut(4, g.pl.x, g.pl.z, 0.36, 0.12, 0.10, Math.atan2(vx, vz), 0.7); } }); } else m.act('Stomp');
     if (on === 'snow') {
       I.spout([x, y + 0.1, z], 16 + 16 * k, 5 + 3.6 * k, 0.055 + 0.035 * k, { r: 0.4, el: 1.0, spread: 0.55, d: [vx * 0.05, 0, vz * 0.05] });
       I.surge([x, 0, z], { from: 0.55, R: 3.4 + 3.4 * k, h: 0.26 + 0.24 * k, T: 0.55 + 0.2 * k }); this.wall(x, y, z, 0.7 + 0.2 * k, k); this.kick(x, y, z, 0, 0, 0.1);
       if (g.moves.snowy(x, y, z)) { g.snow.cut(8, x, z, 1.05 + 0.6 * k, 0.2 + 0.1 * k, 0.17 + 0.08 * k, R() * TAU); this.feet(x, z, 0.32, 0.06); }
       m.dusty(0.42 + 0.38 * k); this.stir(x, y, z, 1.6 + k, 26 + 16 * k, 1.5);
+    } else if (on === 'grass') { // clods fly up, and the turf is torn open round the feet
+      this.turf(x, y, z, 0, 0, 0.9 + 0.9 * k); this.wall(x, y, z, 0.6 + 0.2 * k, k * 0.6, SOIL, 0.34);
+      for (let i = 0; i < (14 + 16 * k) * p.quality; i++) { const a = R() * TAU, u = 1.6 + R() * (2.4 + 2 * k); p.crumb(x + Math.cos(a) * 0.4, y + 0.1, z + Math.sin(a) * 0.4, Math.cos(a) * u, 3 + R() * (3.4 + 2.6 * k), Math.sin(a) * u, 0.04 + R() * R() * (0.07 + 0.05 * k), 2 + R()); }
+      g.snow.cut(8, x, z, 1.05 + 0.6 * k, 0.24 + 0.1 * k, 0.2 + 0.08 * k, R() * TAU); g.snow.mark(0, x, z, 0.9 + 0.5 * k, 1, 0.4); this.feet(x, z, 0.32, 0.06); this.stir(x, y, z, 1.3, 10);
     } else if (on === 'ice') {
       this.chip(x, y, z, 1); g.blast.glow([x, y + 0.02, z], { R: 2 + 1.6 * k, kind: GLOW.cracks, T: 1.6, c: [0.55, 0.85, 1], k: 1.1, grow: 0.16 }); s.play('ice_break', { v: 0.45 + 0.3 * k, rate: 0.85, clear: true }); this.stir(x, y, z, 1.4, 20);
     } else { this.dust(x, y, z, 1); this.stir(x, y, z, 1.4, 14); s.play('step_wood', { v: 0.7, rate: 0.6, clear: true }); }
@@ -108,7 +118,7 @@ export class Leaps {
   ride(e) {
     const { g, s, m } = this, [x, y, z] = e.from || [g.pl.x, g.pl.y, g.pl.z], big = e.r > 1.45, T_ = big ? Math.min(0.42 + 0.055 * e.r, 0.72) : 0.36;
     g.stats.rides++; m.hop = { t: 0, T: T_, from: [x, y, z], up: 0.3 + 0.16 * e.r }; if (big) m.flip(1, T_); else m.act('Vault');
-    const on = this.under(x, y, z); if (on === 'snow') { this.kick(x, y, z, 0, 0, 0.5); this.feet(x, z, 0.17, 0.07); } else if (on === 'ice') this.chip(x, y, z, 0.3); this.air(x, y, z, 0, 8, 0, 12);
+    const on = this.under(x, y, z); if (on === 'snow') { this.kick(x, y, z, 0, 0, 0.5); this.feet(x, z, 0.17, 0.07); } else if (on === 'grass') this.turf(x, y, z, 0, 0, 0.35); else if (on === 'ice') this.chip(x, y, z, 0.3); this.air(x, y, z, 0, 8, 0, 12);
     this.cam.tie = 4; m.cloth?.push(0, -5, 0); s.play('jump', { v: 0.5, rate: 1.05 }); if (big) s.play('twirl', { v: 0.35 });
     g.impacts.later(T_ * 0.96, () => { if (!g.pl.ride) return; const { pl } = g; this.top(pl.x, pl.y, pl.z, pl.vx, pl.vz, pl.ride, 1); m.cloth?.push(0, 4, 0); this.cam.shove(0, -2, 0); s.play('land', { v: 0.5, rate: 0.9 }); s.play('pack', { v: 0.55, rate: 0.75 }); });
   }
@@ -157,7 +167,7 @@ export class Leaps {
     const { g, s, m } = this; s.play('down', { v: 0.9, clear: true }); m.act('Down'); m.hop = m.over = null;
     g.impacts.later(0.55, () => { // the body meets the snow
       const { pl } = g; if (!pl.down) return; const on = this.under(pl.x, pl.y, pl.z); this.cam.shove(0, -3.5, 0); s.play('land', { v: 0.7, rate: 0.8 });
-      if (on === 'snow') { const a = m.yaw; this.wall(pl.x, pl.y, pl.z, 0.55, -0.5); this.kick(pl.x, pl.y, pl.z, 0, 0, 0.15); this.stir(pl.x, pl.y, pl.z, 1.3, 22); m.dusty(0.9); if (g.moves.snowy(pl.x, pl.y, pl.z)) g.snow.cut(4, pl.x, pl.z, 0.42, 0.15, 0.10, a, 0.55); } else if (on === 'ice') this.chip(pl.x, pl.y, pl.z, 0.5); else this.dust(pl.x, pl.y, pl.z, 0.8);
+      if (on === 'snow') { const a = m.yaw; this.wall(pl.x, pl.y, pl.z, 0.55, -0.5); this.kick(pl.x, pl.y, pl.z, 0, 0, 0.15); this.stir(pl.x, pl.y, pl.z, 1.3, 22); m.dusty(0.9); if (g.moves.snowy(pl.x, pl.y, pl.z)) g.snow.cut(4, pl.x, pl.z, 0.42, 0.15, 0.10, a, 0.55); } else if (on === 'grass') { this.turf(pl.x, pl.y, pl.z, 0, 0, 0.5); this.wall(pl.x, pl.y, pl.z, 0.5, -0.6, SOIL, 0.26); m.dusty(0.3); } else if (on === 'ice') this.chip(pl.x, pl.y, pl.z, 0.5); else this.dust(pl.x, pl.y, pl.z, 0.8);
     });
   }
   // On the feet again, and the snow is shaken off.

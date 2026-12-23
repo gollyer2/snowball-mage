@@ -83,7 +83,8 @@ export class Splats {
 
   clear() { this.n = this.high = 0; this.on.clear(); this.g.instanceCount = 0; this.d.fill(0); }
   // Time has run back: what stuck since then never did.
-  back(now) { const d = this.d; for (let k = 0; k < this.high; k++) if (d[k * ONE + 12] > now) { d[k * ONE + 13] = -9; this.on.delete(k); } this.dirty = true; }
+  // And what went since then is still there, unless it hung on something that moves.
+  back(now) { const d = this.d; for (let k = 0; k < this.high; k++) { const o = k * ONE; if (d[o + 12] > now) { d[o + 13] = -9; this.on.delete(k); } else if (d[o + 13] > now && d[o + 13] < NEVER && !this.on.has(k)) d[o + 13] = d[o + 15] ? -9 : NEVER; } this.dirty = true; }
 
   // Where the next one goes. The oldest make room in time to crumble before their eyes.
   slot(now) { const k = this.n++ % MOST, d = this.d; this.on.delete(k); for (let q = 1; q < 24; q++) { const o = ((this.n + q) % MOST) * ONE; if (o < this.high * ONE && d[o + 13] === NEVER) d[o + 13] = now + Math.random(); } this.high = Math.max(this.high, k + 1); this.dirty = true; return k; }
@@ -114,8 +115,10 @@ export class Splats {
     this.put(k, now, -1, p, [q.x, q.y, q.z, q.w], r, 1, (ice ? 5 : Math.random() < 0.5 ? 0 : 1) + (round && !ice ? Math.min(0.49, 1 / round / 8) : 0), now + life, ice ? 0.34 : 0.42, 1); return k;
   }
 
-  // Flat on the lake, where it does not go anywhere.
-  lay(now, p, dir, r, ice = false) { const q = this.frame([0, 1, 0], ice ? null : dir, false); const skim = !ice && dir && Math.hypot(dir[0], dir[2]) > -dir[1] * 1.1; this.put(this.slot(now), now, -1, p, [q.x, q.y, q.z, q.w], r * (0.85 + Math.random() * 0.35), skim ? 1.15 + Math.random() * 0.4 : 1, ice ? 5 + (Math.random() < 0.5 ? 1 : 0) : skim ? 4 : Math.random() < 0.5 ? 0 : 1, NEVER, 0.28, 0); }
+  // Flat on the lake or on the grass, where it does not go anywhere.
+  lay(now, p, dir, r, ice = false, n = [0, 1, 0], thick = 0.28) { const q = this.frame(n, ice ? null : dir, false); const skim = !ice && dir && Math.hypot(dir[0], dir[2]) > -dir[1] * 1.1; this.put(this.slot(now), now, -1, p, [q.x, q.y, q.z, q.w], r * (0.85 + Math.random() * 0.35), skim ? 1.15 + Math.random() * 0.4 : 1, ice ? 5 + (Math.random() < 0.5 ? 1 : 0) : skim ? 4 : Math.random() < 0.5 ? 0 : 1, NEVER, thick, 0); }
+  // The ground under them has been blown away, and they went with it.
+  dug(now, x, z, r) { const d = this.d; for (let k = 0; k < this.high; k++) { const o = k * ONE; if (d[o] < 0 && !this.on.has(k) && d[o + 13] > now && (d[o + 1] - x) ** 2 + (d[o + 3] - z) ** 2 < r * r) { d[o + 13] = now; this.dirty = true; } } }
 
   // Every other one is its own mirror image, so that no two look alike.
   put(k, now, i, l, q, r, long, form, end, thick, wet) { this.d.set([i, l[0], l[1], l[2], q[0], q[1], q[2], q[3], Math.random() < 0.5 ? -r : r, r * long, form, Math.random(), now, end, thick * r, wet], k * ONE); }

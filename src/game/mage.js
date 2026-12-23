@@ -5,7 +5,7 @@ import { angleDelta, clamp, clamp01, damp, lerp, smooth, TAU } from '../core/uti
 import { Actor } from '../render/actor.js';
 import { Cloth } from '../render/cloth.js';
 import { U } from '../render/glsl.js';
-import { P } from '../render/particles.js';
+import { P, SOIL } from '../render/particles.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
 import { K, TINT } from './kinds.js';
 import { NODES } from './spells.js';
@@ -227,8 +227,8 @@ export class Mage {
       else if (f.up && h < 0.03) {
         f.up = false;
         const ice = overLake(this.v.x, this.v.z) && gy < LAKE.level, on = pl.y - Math.max(gy, -1.55) > 0.45, k = clamp01(v / 9);
-        if (!ice && !on) { g.snow.print(this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.22, 0.12 + (own ? 0.05 + own.heavy * 0.07 : 0), 0.04, this.yaw); if (own && own.heavy > 0.35) g.camera.add(own.heavy * 0.05); if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
-        g.sound.play(ice ? 'step_ice' : on ? 'step_wood' : 'step_snow', { v: 0.13 + k * 0.17 + (own ? 0.05 + own.heavy * 0.12 : 0), rate: own ? 1 - own.heavy * 0.14 : 1, spread: 0.08, clear: true });
+        if (!ice && !on) { g.snow.print(this.v.x + Math.sin(this.yaw) * 0.07, this.v.z + Math.cos(this.yaw) * 0.07, 0.22, 0.12 + (own ? 0.05 + own.heavy * 0.07 : 0), 0.04, this.yaw); if (own && own.heavy > 0.35) g.camera.add(own.heavy * 0.05); const lawn = g.impacts.grass(this.v.x, this.v.z); this.lawn = lawn; if (v > 4 && lawn) { for (let i = 0; i < 3 + k * 5; i++) g.parts.crumb(this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.18 + (Math.random() - 0.5) * 1.8, 1.2 + Math.random() * 2, -pl.vz * 0.18 + (Math.random() - 0.5) * 1.8, 0.014 + Math.random() * Math.random() * 0.035, 1.2); g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.1, 0.45, -pl.vz * 0.1, 0.45 + Math.random() * 0.25, 0.06, 0.30, { c: SOIL, a: 0.26, drag: 2.6, pull: 1.4 }); } else if (v > 4) for (let i = 0; i < 2 + k * 3; i++) g.parts.puff(P.powder, this.v.x, gy + 0.06, this.v.z, -pl.vx * 0.12 + (Math.random() - 0.5), 0.5 + Math.random() * 0.8, -pl.vz * 0.12 + (Math.random() - 0.5), 0.4 + Math.random() * 0.3, 0.05, 0.26, { a: 0.42, drag: 2.4, pull: 2 }); }
+        g.sound.play(ice ? 'step_ice' : on ? 'step_wood' : this.lawn ? 'step_turf' : 'step_snow', { v: 0.13 + k * 0.17 + (own ? 0.05 + own.heavy * 0.12 : 0), rate: own ? 1 - own.heavy * 0.14 : 1, spread: 0.08, clear: true });
       }
     } else for (const f of this.feet) f.up = true;
 

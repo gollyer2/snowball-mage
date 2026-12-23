@@ -79,6 +79,9 @@ export const P = { powder: 0, smoke: 1, flame: 2, steam: 3, blue: 4, dark: 5, mi
 export const S = { spark: 0, flake: 1, crystal: 2, glow: 3, streak: 4 };
 export const C = { snow: 0, chip: 1, ice: 2, ember: 3 };
 export const T = { fire: 0, blue: 1, ice: 2, snow: 3, violet: 4 };
+// Torn grass and crumbs of earth, and the dust that comes with them.
+const TURF = [[0.13, 0.155, 0.05], [0.21, 0.19, 0.075], [0.15, 0.105, 0.075], [0.10, 0.072, 0.054]];
+export const SOIL = [0.46, 0.38, 0.30];
 
 export class Particles {
   constructor(engine, world, gltf, vol, dens = 1) {
@@ -239,6 +242,7 @@ export class Particles {
     return tl;
   }
   // One that draws a line behind it. o: { w width, T seconds, k kind of line, c colour, a strength, wob }. Returns where and when it comes down.
+  crumb(x, y, z, vx, vy, vz, size, life) { return this.bit(this.chip, C.chip, x, y, z, vx, vy, vz, size, life, TURF[(this.rnd() * TURF.length) | 0], 2.2); }
   streak(ring, kind, x, y, z, vx, vy, vz, size, life, o = {}, c = WHITE) {
     const k = 0.12, g = 13, tl = ring ? this.bit(ring, kind, x, y, z, vx, vy, vz, size, life, c) : life, e = Math.exp(-k * tl), q = o.c || ONE;
     this.tail.put(this.now + this.wait, x, y, z, vx, vy, vz, tl + (o.T ?? 0.4) + 0.05, o.w ?? size * 0.9, o.T ?? 0.4, this.rnd(), o.k ?? 0, q[0], q[1], q[2], o.a ?? 1, k, g, o.wob ?? 0.1, tl);

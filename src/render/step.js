@@ -123,6 +123,8 @@ export class Ghosts {
     }
     for (const q of this.pool) q.sh.visible = q.m.visible;
   }
+  // Time has run back: whoever was left standing since then never was. The same for the streaks and the way of ice.
+  after(now) { for (const q of this.pool) if (q.on && q.t > now) q.on = q.m.visible = q.sh.visible = false; }
   clear() { for (const q of this.pool) { q.on = false; q.m.visible = q.sh.visible = false; } }
 }
 
@@ -174,6 +176,7 @@ export class Streaks {
     P[q.n - 1].set(x, y, z, now); q.u.uN.value = q.n; q.until = now + this.life;
   }
   end() { this.now = null; }
+  after(now) { for (const q of this.pool) if (q.on && q.u.uP.value[0].w > now) { q.on = q.m.visible = false; if (this.now === q) this.now = null; } }
   update(now) { for (const q of this.pool) { if (q.on && (now > q.until || now < q.u.uP.value[0].w - 0.2)) { q.on = false; if (this.now === q) this.now = null; } q.m.visible = q.on && q.n > 1; q.u.uS.value.x = now; } }
   clear() { for (const q of this.pool) { q.on = false; q.m.visible = false; } this.now = null; }
 }
@@ -232,8 +235,8 @@ export class Ribbon {
     const gy = flat ? heightAt(H, x, z) + 0.1 : y + 0.02, tilt = (flat ? (heightAt(H, x + rx * e, z + rz * e) - heightAt(H, x - rx * e, z - rz * e)) / (2 * e) : 0) - clamp(carve, -5, 5) * 0.045;
     const l = this.last;
     if (!this.on || !l || Math.hypot(x - l[0], z - l[2]) > 2.5) { // a new one: two rows without width between it and the last
-      this.on = true; if (l) this.put(this.next(), l[0], l[1] - 0.4, l[2], now + 99, l[3], l[4], this.way, 0);
-      this.put(this.next(), x, gy - 0.4, z, now + 99, dx, dz, this.way, 0); this.put(this.next(), x, gy, z, now, dx, dz, this.way, tilt); this.put(this.next(), x, gy, z, now, dx, dz, this.way, tilt); this.last = [x, gy, z, dx, dz]; return;
+      this.on = true; if (l) this.put(this.next(), l[0], l[1] - 0.4, l[2], 1e9, l[3], l[4], this.way, 0);
+      this.put(this.next(), x, gy - 0.4, z, 1e9, dx, dz, this.way, 0); this.put(this.next(), x, gy, z, now, dx, dz, this.way, tilt); this.put(this.next(), x, gy, z, now, dx, dz, this.way, tilt); this.last = [x, gy, z, dx, dz]; return;
     }
     const d = Math.hypot(x - l[0], z - l[2]), tip = (this.head + RN - 1) % RN;
     this.put(tip, x, gy, z, now, dx, dz, this.way + d, tilt);
@@ -241,6 +244,7 @@ export class Ribbon {
     this.until = now + this.life;
   }
   stop() { this.on = false; }
+  after(now) { const { d } = this; for (let k = 0; k < RN; k++) if (d[k * 4 + 3] > now) d[k * 4 + 3] = 1e9; this.tex.needsUpdate = true; this.old = this.old.filter((q) => q[3] <= now); this.on = false; }
   // onOld(place): called for every piece of it that begins to crumble
   update(now, onOld) { this.u.uNow.value = now; this.u.uHd.value = this.head; this.m.visible = now < (this.until ?? -1); while (this.old.length && (now > this.old[0][3] + this.life - 0.75 || now < this.old[0][3] - 0.1)) { const q = this.old.shift(); if (now > q[3]) onOld?.(q); } }
   clear() { this.d.fill(-1e3); this.tex.needsUpdate = true; this.on = false; this.last = null; this.until = -1; this.old = []; }

@@ -103,5 +103,7 @@ export class Flowers {
       q.m.visible = q.d.visible = q.on;
     }
   }
+  // Time has run back: what has opened since then never did.
+  after(now) { for (const q of this.pool) if (q.on && q.t > now) q.on = q.m.visible = q.d.visible = false; }
   clear() { for (const q of this.pool) { q.on = false; q.m.visible = q.d.visible = false; } }
 }

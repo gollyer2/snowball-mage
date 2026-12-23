@@ -6,7 +6,7 @@ import { LEVEL } from './levels.js';
 const SETS = {
   throw: 'abcd', pack: 'abcd', hit_snow: 'abcde', hit_big: 'abc', stone: 'abcdef', wood: 'abcdef', wood_break: 'abc', glass: 'abcd', tile: 'abcd', metal: 'abcd',
   collapse: 'abc', bell: 'a', ice_grow: 'abc', ice_break: 'abcd', freeze: 'ab', fire_whoosh: 'abc', explode: 'abc', comet: '', steam: 'ab', gravity_open: '', gravity_burst: '',
-  time_stop: '', time_go: '', rewind: '', jump: 'ab', land: 'ab', dash: 'ab', step_snow: 'abcdef', step_wood: 'abc', step_ice: 'abc', flake: 'abcde', point: '', unlock: '',
+  time_stop: '', time_go: '', rewind: '', jump: 'ab', land: 'ab', dash: 'ab', step_snow: 'abcdef', step_turf: 'abcdef', land_turf: 'ab', step_wood: 'abc', step_ice: 'abc', flake: 'abcde', point: '', unlock: '',
   ui_move: '', ui_ok: '', ui_back: '', hearth_out: '', cinder_hop: 'abc', cinder_die: 'abc', boss_step: 'abc', boss_roar: '', boss_slam: '', boss_spit: 'ab', boss_hit: 'abc',
   boss_plate: 'ab', boss_death: '', hurt: 'ab', down: '', victory: '',
   step_out: 'ab', step_in: 'ab', ghost_break: 'abc', skate_push: 'abcd', skid: 'ab', perfect: '', wind1: '', wind2: '', wind3: '', wind4: '', wind5: '', hurl: 'abc', poof: 'ab',

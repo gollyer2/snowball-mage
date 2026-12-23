@@ -1,7 +1,7 @@
 // What the world does back. Every event of the simulation becomes powder, chips, light, sound and
 // shaking here; everything that goes on for a while (rolling, burning, pulling) is kept up here too.
 import { clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
-import { C, P, S, WHITE } from '../render/particles.js';
+import { C, P, S, SOIL, WHITE } from '../render/particles.js';
 import { GLOW } from '../render/blast.js';
 import { U } from '../render/glsl.js';
 import { carveCrater, craterReach, floorAt, groundAt, heightAt, LAKE, overLake, putGround } from '../world/height.js';
@@ -243,7 +243,7 @@ export class React {
 
   crater(e) {
     const [x, z] = e.p, H = this.g.world.H; this.dug.push(groundAt(H, x, z, craterReach(e.r, e.s) + 1)); if (this.dug.length > 40) this.dug.shift();
-    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3), e.s || 0]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), e.s); this.g.terrain.touched(); this.g.stumps.ground();
+    this.g.pits.push([+x.toFixed(2), +z.toFixed(2), +e.r.toFixed(2), +e.d.toFixed(3), e.s || 0]); carveCrater(H, x, z, +e.r.toFixed(2), +e.d.toFixed(3), e.s); this.g.terrain.touched(); this.g.stumps.ground(); this.g.splats.dug(this.g.clock, x, z, e.r * (e.hot ? 1.8 : 1.4));
     this.snow.press(e.hot ? 0 : 5, x, z, e.r * (e.hot ? 1.5 : 1.3), 0.13, e.hot ? 0.02 : 0.12 + Math.min(e.r, 9) * 0.035, Math.random() * TAU, 0); // fire leaves no heaps, it melts them
     const y = heightAt(H, x, z), a = this.few();
     for (let i = 0; i < clamp(e.r * 9, 6, 60) * a; i++) { const q = Math.random() * TAU, v = 1.5 + Math.random() * e.r * 1.6; this.p.bit(this.p.lump, C.snow, x + Math.cos(q) * e.r * 0.4, y + 0.3, z + Math.sin(q) * e.r * 0.4, Math.cos(q) * v, 2.5 + Math.random() * e.r * 1.5, Math.sin(q) * v, 0.07 + Math.random() * 0.06 * (2 + e.r), 2.4); }
@@ -257,7 +257,10 @@ export class React {
   timeStop(e) { this.s.play('time_stop', { v: 1, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 2.4, 1.1); this.cam.add(0.2); this.g.stopped = true; this.fx.fall.still = true; }
   timeGo() { this.s.play('time_go', { v: 1, clear: true, spread: 0 }); const p = this.g.pl; this.fx.wave([p.x, p.y + 1, p.z], 60, 2.2, 0.8); this.g.stopped = false; this.fx.fall.still = false; this.cam.add(0.25); }
   rewind(e) { this.s.play('rewind', { v: 1, clear: true, spread: 0, rate: 1.25 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 60, 1.8, 1.2); this.g.reversed = true; this.wells = []; this.burning.clear(); while (this.sky.length) this.dropSky(this.sky[0].k); }
-  rewound(e) { this.snowBack(this.g.clock); this.g.splats.back(this.g.clock); this.g.blast.after(this.g.clock); this.g.impacts.reset(); this.g.reversed = false; this.p.after(this.g.clock); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8); }
+  rewound(e) {
+    const { g } = this, c = g.clock; this.snowBack(c); g.splats.back(c); for (const q of [g.blast, g.shells, g.leaps.flowers, g.moves.ghosts, g.moves.streaks, g.moves.ribbon]) q.after(c); g.impacts.reset();
+    g.reversed = false; this.p.after(c); this.s.play('time_go', { v: 0.7, clear: true, spread: 0 }); this.fx.wave([e.p[0], e.p[1] + 1, e.p[2]], 40, 1.4, 0.8);
+  }
   join(e) { const m = STUFF[e.m] || STUFF[0]; this.s.play(m[2], { p: e.p, v: 0.35, rate: 1.5, gap: 0.02 }); this.fx.flash(e.p, [2.2, 3, 4], 3, 0.25); }
 
   // ------------------------------------------------------------------------------------------ the mage
@@ -419,10 +422,12 @@ export class React {
         this.trail.set(o.id, w);
       } else this.trail.delete(o.id);
       if (touch && hv > 2.5 && this.room > 0) {
+        const lawn = !ice && g.impacts.grass(o.x, o.z);
         o.spray = (o.spray || 0) + dt * hv * (0.8 + r * 0.9) * (ice ? 0.3 : 1) * p.quality;
         while (o.spray > 1) {
           o.spray--;
           const side = Math.random() < 0.5 ? -1 : 1, nx = -vz / hv, nz = vx / hv, w = r * (0.35 + Math.random() * 0.4) * side, back = -r * (0.1 + Math.random() * 0.5), x = o.x + nx * w + (vx / hv) * back, z = o.z + nz * w + (vz / hv) * back;
+          if (lawn && Math.random() < 0.78) { p.crumb(x, gy + 0.1, z, nx * side * (1 + Math.random() * 2.8) + vx * 0.3, 1.2 + Math.random() * hv * 0.2, nz * side * (1 + Math.random() * 2.8) + vz * 0.3, (0.018 + Math.random() * Math.random() * 0.06) * (1 + r * 0.5), 1.6); if (Math.random() < 0.14) p.puff(P.powder, x, gy + 0.08, z, nx * side * 1.6 + vx * 0.1, 0.4, nz * side * 1.6 + vz * 0.1, 0.4 + Math.random() * 0.3, 0.1, 0.3 + r * 0.16, { c: SOIL, a: 0.24, drag: 2.8, pull: 2 }); continue; }
           if (Math.random() < 0.28) { p.puff(P.powder, x + nx * side * r * 0.3, gy + 0.08, z + nz * side * r * 0.3, nx * side * (1.6 + Math.random() * hv * 0.2) + vx * 0.12, 0.5 + Math.random() * hv * 0.05, nz * side * (1.6 + Math.random() * hv * 0.2) + vz * 0.12, 0.3 + Math.random() * 0.25, 0.08 + r * 0.06, 0.22 + r * 0.2, { a: 0.55, drag: 2.6, pull: 4 }); this.room--; }
           p.bit(p.lump, C.snow, x, gy + 0.15, z, nx * side * (1 + Math.random() * 3.4) + vx * 0.35, 1.3 + Math.random() * hv * 0.22, nz * side * (1 + Math.random() * 3.4) + vz * 0.35, (0.02 + Math.random() * Math.random() * 0.07) * (1 + r * 0.8), 1.6);
         }

@@ -180,6 +180,8 @@ export class Shells {
   // Breaks a ball where it is. o: { r, q, seed, kind, k speed, d where to, life, heat, cool, inner, raw }
   burst(p, o) { const d = o.d || [0, 1, 0]; return this.add({ way: M.burst, x: p[0], y: p[1], z: p[2], r: o.r, q: o.q || [0, 0, 0, 1], kind: o.kind || 0, seed: o.seed ?? 0.37, hot: o.hot || 0, inner: o.inner ?? 0.35, floor: o.floor ?? p[1], k: o.k ?? 6, dx: d[0], dy: d[1], dz: d[2], heat: o.heat ?? 1, cool: o.cool ?? 0.5, raw: o.raw ?? 0, half: o.half || 0, t0: this.now, life: o.life ?? 5 }); }
   clear() { this.list.length = this.spiky.length = this.ferny.length = 0; }
+  // Time has run back: what burst since then never did.
+  after(now) { this.list = this.list.filter((e) => e.t0 === undefined || e.t0 <= now); }
 
   update(now) {
     this.now = now; const { d } = this.a; let n = 0;

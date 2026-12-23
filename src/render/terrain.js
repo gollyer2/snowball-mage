@@ -305,7 +305,8 @@ export class Terrain {
           vec3 ga=mix(dirt,grass,gr); ga*=mix(1.,.16,sat(mk.b)); if(coal>0.){ float as=smoothstep(.20,.85,nz(xz*.75+2.)*.50+n2*.30+nz(xz*4.3)*.18+cd.r*.55-.05); ga=mix(ga,mix(vec3(.010,.010,.013),vec3(.052,.060,.082),as*as)*(.30+cd.r*1.5),coal); } // burnt to a black crust, with ash lying on it
           vec2 dn=mix(tn(xz*.36,${lay('dirt')}),tn(xz*.42,${lay('grass')}),gr)*.7;
           vec3 Ng=normalize(vec3(-(vG+gs*.35)-dn,1.).xzy);
-          float wet=(smoothstep(.95,.35,bare)*.8+mk.a)*(1.-coal*.86);
+          float hk=sat(max(mk.g*1.2,fb*1.15))*(1.-coal), hw=0.; if(hk>.02){ float tip=smoothstep(.24,.72,cg.r*mix(1.,.6,1.-gr)+n2*.10+hk*.22); hw=hk*mix(.40,.94,tip); ga=mix(ga,mix(vec3(.34,.50,.66),vec3(.80,.90,.98),tip),hw); } // hoarfrost, thickest on the tips of the blades
+          float wet=(smoothstep(.95,.35,bare)*.8+mk.a)*(1.-coal*.86)*(1.-hw*.7);
           vec3 cgd=lit(ga*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25*(1.-coal),vec3(.1,.12,.02)*(1.-coal));
           float k=smoothstep(.42,.58,bare+(cg.r-.5)*.5); c=mix(c,cgd,k);
           c*=1.-.32*smoothstep(.0,.25,k)*smoothstep(.7,.3,k);
