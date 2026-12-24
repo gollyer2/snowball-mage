@@ -91,7 +91,7 @@ export class Mage {
   // Apart into powder, and whole again with a turn. d: the way, on the ground.
   vanish(d) { this.gone = { t: 0, d, back: -1 }; this.shot = this.last = this.over = this.hop = null; this.powder = 0; }
   appear(d) {
-    const q = this.gone || (this.gone = { t: 0.2, d, back: -1 }); q.back = q.t; q.d = d; this.yaw = Math.atan2(d[0], d[1]); this.spin = TAU * 0.92; this.act('Whirl');
+    const q = this.gone || (this.gone = { t: 0.2, d, back: -1 }); q.back = q.t; q.d = d; this.yaw = Math.atan2(d[0], d[1]); this.act('Dash'); // out of the powder at a run, straight ahead
     this.cloth?.push(-d[0] * 9, 2.5, -d[1] * 9);
   }
   // k: how much of the body is powder
@@ -121,14 +121,18 @@ export class Mage {
     const aim = this.aimT > 0 || g.menu === 'face';
     let want = this.yaw, dir = 1;
     if (live) want = this.face; else if (moving) {
-      const way = Math.atan2(pl.vx, pl.vz), d = angleDelta(view, way);
-      if (aim && Math.abs(d) > (this.back < 0 ? 1.55 : 1.9)) { dir = -1; want = way + Math.PI; } else want = way;
+      // Slow, or pressed against something, the speed points anywhere: then he looks where he is being sent.
+      const mv = g.move, way = v < 2.2 ? (mv.mx || mv.mz ? Math.atan2(mv.mx, mv.mz) : this.yaw + (this.back < 0 ? Math.PI : 0)) : Math.atan2(pl.vx, pl.vz), d = angleDelta(view, way);
+      if (aim) { if (Math.abs(d) > (this.back < 0 ? 1.55 : 1.9)) dir = -1; want = view + clamp(dir < 0 ? angleDelta(Math.PI, d) : d, -0.95, 0.95); } else want = way; // sideways the hips turn only half, the chest stays on the aim
     } else if (aim || pl.ride) want = pl.ride && v > 2 && !aim ? Math.atan2(pl.vx, pl.vz) : view; else if (this.face != null) want = this.face; else if (Math.abs(angleDelta(this.yaw, view)) > 1.25) want = view;
     this.back = dir;
     const wasYaw = this.yaw;
-    this.yaw += angleDelta(this.yaw, want) * (1 - Math.exp(-dt * (moving ? 13 : 9)));
+    // While he aims the hips always come round by the front, never through his back; and nobody turns faster than a body can.
+    const off = angleDelta(view, this.yaw), turn = aim && !live && !pl.ride ? angleDelta(view, want) - off : angleDelta(this.yaw, want), most = 15 * dt;
+    this.yaw += clamp(turn * (1 - Math.exp(-dt * (moving ? 13 : 9))), -most, most);
     const rate = dt > 0 ? clamp(angleDelta(wasYaw, this.yaw) / dt, -8, 8) : 0;
-    const tw = live ? 0 : aim ? clamp(angleDelta(this.yaw, view), -1.35, 1.35) : clamp(angleDelta(this.yaw, view), -0.7, 0.7) * (moving ? 0.25 : 0.45);
+    const to = angleDelta(this.yaw, view), ease = 1 - smooth(1.5, 2.6, Math.abs(to)); // straight behind him there is no left or right: the chest lets go before it would have to whip round
+    const tw = live ? 0 : (aim ? clamp(to, -1.05, 1.05) : clamp(to, -0.7, 0.7) * (moving ? 0.25 : 0.45)) * ease;
     this.twist = damp(this.twist, tw, 14, dt); this.pitch = damp(this.pitch, aim ? clamp(cam.pitch, -0.8, 0.8) : 0, 12, dt);
     const skate = pl.skate && !pl.ride && !pl.down;
     this.leanZ = damp(this.leanZ, skate ? clamp(pl.carve * 0.115 * clamp01(v / 9), -0.62, 0.62) : moving ? clamp(-rate * 0.05 * clamp01(v / 6), -0.22, 0.22) : 0, skate ? 11 : 8, dt);
