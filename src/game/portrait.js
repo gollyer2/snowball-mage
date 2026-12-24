@@ -11,7 +11,7 @@ const TALL = 2.34, UNITS = 452, FOV = 40, LOW = 14; // the mage's height in metr
 export class Portrait {
   constructor(game) { this.g = game; this.on = false; this.k = 0; this.a = 0; this.D = 6; this.t = 0; }
 
-  open() { const g = this.g; if (this.on) return; this.on = true; this.a = this.side(); g.mage.face = this.a; this.t = 0; this.update(0); }
+  open() { const g = this.g; if (this.on) return; this.on = true; g.mage.over = g.mage.hop = null; this.a = this.side(); g.mage.face = this.a; this.t = 0; this.update(0); }
   close() { const g = this.g; if (!this.on) return; this.on = false; g.mage.face = null; g.camera.free = null; g.camera.quick = 13; }
 
   // From where the mage is seen best: the sun on one cheek and nothing in between.

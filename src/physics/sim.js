@@ -1308,7 +1308,7 @@ export class Sim {
   foldEnd(c) {
     const o = this.fold; if (!o) return;
     if (c.far > 0) for (const f of this.foes.slice()) if (f.state !== 'dead' && Math.hypot(f.x - o.x, f.z - o.z) < c.far) { f.state = 'dead'; f.t = 0.95; this.dropFoe(f); this.ev.push({ e: 'foeSnowed', i: f.id, p: [f.x, f.y, f.z], yaw: f.yaw }); }
-    this.goTime(); this.pl.inv = Math.max(this.pl.inv, 1.6);
+    this.goTime(); this.pl.inv = Math.max(this.pl.inv, c.inv || 1.6);
   }
   // Softly back from the rim, on foot and on a ball.
   within() {

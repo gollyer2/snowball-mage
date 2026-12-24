@@ -398,7 +398,7 @@ export class Boss {
     for (const n in this.play) this.play[n].w = 0; this.play.KneelLoop.w = 1; this.hop = this.tip = this.fall = 0; this.a.u.uPull.value.w = 0; this.cut(); this.stiff = this.pin = this.cold = this.chain = 0; this.shoveX = this.shoveZ = 0; this.v0 = 0; this.embers = []; this.glow = 0;
     this.dealt = 0; this.dealtT = g.time; g.ui?.dealt?.(Math.min(BAR, this.hp)); this.hp -= BAR; if (last || this.hp <= 0) { this.die(); return; }
     for (const q of this.plates.filter((x) => x.on).slice(0, 3)) this.shed(q, this.at('Belly'));
-    this.stage++; this.over = true; this.unmark(); this.do('KneelLoop', { sec: 3.6 }); this.poise = 1; this.firm = 1e9; this.guard *= 1.12; g.story?.later(0.8, () => g.story.keep(true));
+    this.stage++; this.over = true; this.unmark(); this.do('KneelLoop', { sec: 6.4 }); this.poise = 1; this.firm = 1e9; this.guard *= 1.12; g.story?.later(0.8, () => g.story.keep(true));
   }
 
   // His stance: blow after blow shakes it, big ones a good deal, and at last he goes down on one knee.

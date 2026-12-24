@@ -217,7 +217,7 @@ class Flakes {
     this.g = g;
     this.m = new THREE.Mesh(g, mat({
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
-      vs: /* glsl */ `${HEAD} attribute vec4 aP; varying vec2 vU; varying float vG; void main(){ vec4 mv=viewMatrix*vec4(aP.xyz,1.); float an=uTime*2.4+aP.x*3.+aP.w*9.; float s=max(abs(aP.w),-mv.z*.0052); vec2 q=mat2(cos(an),sin(an),-sin(an),cos(an))*position.xy; mv.xy+=q*s; gl_Position=projectionMatrix*mv; vU=position.xy; vG=.75+.25*sin(uTime*9.+aP.z); }`,
+      vs: /* glsl */ `${HEAD} attribute vec4 aP; varying vec2 vU; varying float vG; void main(){ vec4 mv=viewMatrix*vec4(aP.xyz,1.); float an=uTime*2.4+aP.x*3.+aP.w*9.; float s=max(abs(aP.w),-mv.z*.0052)*smoothstep(.8,4.,-mv.z); vec2 q=mat2(cos(an),sin(an),-sin(an),cos(an))*position.xy; mv.xy+=q*s; gl_Position=projectionMatrix*mv; vU=position.xy; vG=.75+.25*sin(uTime*9.+aP.z); }`,
       fs: /* glsl */ `${HEAD} varying vec2 vU; varying float vG; void main(){ float r=length(vU); if(r>1.) discard; float a=atan(vU.y,vU.x); float s=PI/3.; float b=mod(a+s*.5,s)-s*.5; vec2 p=r*vec2(cos(b),abs(sin(b))); float d=p.y-.055*(1.-p.x*.5); for(int i=0;i<3;i++){ float x=.26+float(i)*.21; vec2 q=p-vec2(x,0.); float L=.27-float(i)*.055; float u=clamp(dot(q,vec2(.5,.866)),0.,L); d=min(d,length(q-vec2(.5,.866)*u)-.038); } float f=smoothstep(.03,-.02,d)*smoothstep(.98,.9,r); float g=pow(max(1.-r,0.),2.2); vec3 c=mix(vec3(.55,.85,1.),vec3(1.),f)*(f*2.6+g*1.1)*vG; gl_FragColor=vec4(c,f*.85); }`,
     }), 1);
     this.m.frustumCulled = false; this.m.renderOrder = 25; engine.over.add(this.m);
