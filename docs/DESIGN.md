@@ -85,11 +85,27 @@ Everything the player does has its own movement, its own snow and its own sound.
 | Climbing on | Over the ball on one hand, or a somersault onto a big one |
 | A hit | Snow is knocked off on the far side, the body bends, the camera is shoved |
 
+**Nothing stops the mage that one cannot see.** The ground is no obstacle: whoever walks is put on its known height, so no
+crease, bank or crater rim can hold anybody. Low things (fences, carts, broken walls up to 1.3 m) are hopped over, loose
+pieces are pushed along, and what is wedged in crumbles. The valley has no edge either: from about 130 m a **snowstorm** closes
+in, and at 165 m, in the white, mage, snowball and view are turned round together, so that walking on leads back into the
+valley (`tread`, `vault`, `around` in `src/physics/sim.js`, `src/game/storm.js`). `node tools/check-sim.mjs walls` walks 25 km
+through valley, ruins, craters and storm and asks at every stop what stood in the way.
+
+**The scarf holds on to anything**: snow, ice, rubble, trees, walls, roofs, enemies, the stove. What the crosshair is on wins;
+if it is on nothing within 38 m, the farthest place that way is taken. Three red threads round the crosshair ask the same
+function as the key, so the mark is never wrong. A tap is enough to be pulled all the way, low over the snow, and to slide on
+(`find` in `src/game/powers.js`, `pull` in `src/physics/skills.js`; `node tools/check-sim.mjs grab`: 200 random places,
+200 holds).
+
 ## Who is in the way
 
 **The small ones** fall to one plain snowball in Story and Mage and to two in Blizzard, so nobody needs a spell to get by.
 They crouch before they leap: half a second in Mage, less in Blizzard. Two attack at a time at first, one more for every two
 fires that are out. What stays hard is their number, never their toughness (`src/game/hard.js`).
+Against a group every element has a trick of its own. **Fire** runs from one to the next, they panic, and the ground goes on
+burning for a few seconds. **Ice** freezes the whole group, and one hit on a frozen one shatters the others in a chain. **Fire
+and Ice** freezes everybody around and bursts every frozen one in a wave. **Frostfire** turns them to glass one after another.
 
 **Old Cinderbelly** is won by looking and by choosing, not by pressing fast.
 - **He gets thirsty.** Every twenty seconds or so he stops, scoops up snow and drinks, and stands still for ten, eight or five
@@ -131,6 +147,23 @@ Spells in bold sit on number keys in the order they are learned.
 
 Heavy Snowballs keep most of their speed when they hit a wall and open a wider hole, so they go
 through a house where a plain one stops. They leave everyone near the landing dizzy.
+
+**The Worldfold Snowball** is the first legendary one: time and space in a single throw. It takes one whole life of the stove
+and every small enemy near him, and nobody can touch the mage meanwhile.
+- **Never bought, only won.** Whoever has all six of Time and Gravity finds a crack in the air over the frozen lake. Out of it
+  comes the mage's own shadow. It throws the mage's own spells, and it knows what was thrown at it last: the same snowball twice is
+  caught or sidestepped. Winning once is enough for every world to come; losing costs nothing (`src/game/shadow.js`).
+- **The ball** is folded from a sheet of snow. Through its six gaps one looks into this very valley, tiny, with a day of two and
+  a half seconds (`src/render/paper.js`).
+- **It does not explode.** One flake falls. The valley creases, rises at its rim and closes over him like a page, with a six-pointed star
+  of sky left open. Five winters pass. The boss stands there in every moment he has just lived through, and every snowball that was
+  thrown in this fight comes back and strikes in the same instant. The folded world shrinks until the mage holds it in front of
+  him, he lets it fall, and it opens again with a snowflake eighty metres wide pressed into the snow
+  (`src/game/worldfold.js` is the timetable, `BEATS`; `fold.js`, `winters.js`, `moments.js`, `dendrite.js` in `src/render`).
+- **The fold is one formula** (`FOLD` in `glsl.js`) through which everything that stands in the valley goes on its way to the
+  eye. The ground under the mage's feet stays where it is, so nothing can fall through anything.
+- **It is a show wherever it is thrown.** Under a roof, or with a house in the way, the eye goes up and over it
+  (`plan()`, `seen()`), and the storm at the edge of the valley holds its breath.
 
 Echo Snowballs bring back the mage of one second ago as a figure of amber, seen through, with snow
 inside that falls upwards. It does what the mage did, bones and all: it packs the same snowball and
@@ -244,7 +277,9 @@ ice `#9fe6ff`, pine `#24453f`, timber `#6b4327`, stone `#8d8a94`.
 - Every shader is prepared before the title, so that nothing stutters when it first shows up. Firefox works them
   off one after another, so none may grow fat: a kind of snowball only says what its surface is like, and the
   light is worked out once, at the end, for all of them (`BALL_FS` in `balls.js`). `tools/firefox.mjs` with
-  `load` shows which one takes long. Pictures without smaller copies are read with `textureLod`: only then can a
+  `load` shows which one takes long. The fold, the running years and the shadow's night would make every shader three times as dear, so
+  each material has a plain and a LIVE version: the second is built quietly behind the title and only put in while it is needed
+  (`mat` in `glsl.js`, `brew` and `live` in `engine.js`). Pictures without smaller copies are read with `textureLod`: only then can a
   branch that reads them really be skipped.
 - Sound is synthesised offline to files and mixed live.
 

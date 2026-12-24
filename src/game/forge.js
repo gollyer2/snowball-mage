@@ -222,6 +222,6 @@ export class Forge {
   // Falls apart in the hands.
   crumble() {
     if (!this.busy || this.after) { this.clear(); return; }
-    if (this.plan.paper) { this.g.sound.cut?.('fold_form'); this.g.windows.unfall.clear(); } const { g } = this, r = Math.max(this.plan.paper ? this.core.fold * this.max * 0.8 : this.R0, this.r * 0.7), c = this.core; if (r > 0.3) g.shells.burst([this.x, this.y, this.z], { r, q: c.q, seed: c.seed, kind: this.plan.kind === K.hole || this.plan.paper ? K.snow : this.plan.kind, k: 1.6, life: 2.4, d: [0, -1, 0] }); g.sound.play('poof', { v: 0.5 }); this.clear();
+    if (this.plan.paper) { Folded.broken(this); this.g.sound.play('poof', { v: 0.4 }); this.clear(); return; } const { g } = this, r = Math.max(this.R0, this.r * 0.7), c = this.core; if (r > 0.3) g.shells.burst([this.x, this.y, this.z], { r, q: c.q, seed: c.seed, kind: this.plan.kind === K.hole ? K.snow : this.plan.kind, k: 1.6, life: 2.4, d: [0, -1, 0] }); g.sound.play('poof', { v: 0.5 }); this.clear();
   }
 }

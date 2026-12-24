@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, noise2, smooth, TAU } from '../core/util.js';
 import { FALL, GRID, HALF, heightAt, LAKE, normalAt, streamX } from '../world/height.js';
 import { HEARTH_MELT, pathDistance } from '../world/layout.js';
-import { GROUND, HEAD, LIGHT, mat, SNOW, TILES, U } from './glsl.js';
+import { FOLD_COL, FOLD_N, GROUND, HEAD, LIGHT, mat, SNOW, TILES, U } from './glsl.js';
 import { STAR } from './dendrite.js';
 import { SKY_FN } from './sky.js';
 
@@ -116,9 +116,9 @@ export class SnowMap {
         }
         float edge=smoothstep(1.3,1.12,far); gl_FragColor=vec4(sat(dep)*vK.y,max(rim,0.)*vK.z,ice,0.)*edge;
       }`;
-    this.mA = mat({ vs, ...max, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, defines: { FINE: 1 }, uniforms: { uO: this.uO }, fs: press });
+    this.mA = mat({ vs, ...max, flat: 1, uniforms: { uO }, fs: press }); this.mF = mat({ vs, ...max, flat: 1, defines: { FINE: 1 }, uniforms: { uO: this.uO }, fs: press });
     // Marks: r bare, g frost, b soot, a wet. a1.x picks the channel and, in tens, the shape (blot, stroke, flower); a1.y the strength.
-    this.mB = mat({ vs, ...max, uniforms: { uO }, fs: /* glsl */ `${HEAD}${FLOWER}
+    this.mB = mat({ vs, ...max, flat: 1, uniforms: { uO }, fs: /* glsl */ `${HEAD}${FLOWER}
       varying vec2 vU; varying vec4 vK; varying float vR; flat varying float vS;
       void main(){
         int k=int(vK.x+.5), f=k/10; k-=f*10; float s;
@@ -133,7 +133,7 @@ export class SnowMap {
       }` });
     // Fresh snow: takes prints and marks away again.
     const min = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
-    this.mW = mat({ vs, ...min, uniforms: { uO }, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=max(smoothstep(.8,1.05,d)*2.,vK.y); gl_FragColor=vec4(s); }` });
+    this.mW = mat({ vs, ...min, flat: 1, uniforms: { uO }, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=max(smoothstep(.8,1.05,d)*2.,vK.y); gl_FragColor=vec4(s); }` });
     this.scene = new THREE.Scene();
     this.mesh = new THREE.Mesh(g, this.mA);
     this.mesh.frustumCulled = false;
@@ -261,7 +261,7 @@ export class Terrain {
         g-=mod(g,2.)*m*sign(1.); vec2 xz=uLv.xy+g*c;
         vec3 h=ground(xz); float y=h.x;
         #ifndef DEPTH
-        float bare=melted(xz);
+        float bare=melted(xz)*(1.-smoothstep(.15,.8,uFoldA.w)); // on the sheets the lawns round the houses lie under snow like everything else
         #else
         float bare=0.;
         #endif
@@ -289,15 +289,15 @@ export class Terrain {
           vec2 sd=normalize(uSun.xz); float tn=uSun.y/length(uSun.xz); for(int i=1;i<4;i++){ float m=.045*float(i); fs=min(fs,1.-smoothstep(.0,.03,fin(fu+sd*m*uSnowFo.z)-fd-m*tn)); } fs=mix(1.,fs,fw); fd=max(-fd,0.)*fw; }
         // The low sun lays the shade of every heap and edge across the snow beside it.
         if(D<95.){ vec2 sd=normalize(uSun.xz); float tl=uSun.y/length(uSun.xz), s0=0.; for(int i=0;i<7;i++){ float m=.09+float(i)*(.085+.018*float(i)); s0=max(s0,(hgt(uv+sd*m*uSnowPx.z)-hc-m*tl)/(.030+m*.075)); } fs*=1.-smoothstep(-.10,1.,s0)*.92*smoothstep(95.,60.,D); }
-        float bare=max(melted(xz),mk.r); fs=mix(fs,1.,sat(mk.b*1.6)*.9); gs*=1.-.55*sat(mk.b*1.3); // what fire has gone over lies smooth
+        float bare=max(uFoldA.w<.8?melted(xz)*(1.-smoothstep(.15,.8,uFoldA.w)):0.,mk.r); fs=mix(fs,1.,sat(mk.b*1.6)*.9); gs*=1.-.55*sat(mk.b*1.3); // what fire has gone over lies smooth
         // the great snowflake: pressed in, clear ice at the bottom of its ribs, light on the edges that face the sun
         float cut=0., rime=0., gl=0.; vec3 q9=vec3(9.); if(uStar.w>0.){ float e=max(.05,D*.0011), sf=D*.0016; vec3 q=dendrite(xz); q9=q; if(q.x<1.5+sf*2.){ float h0=cutAt(q,sf); vec2 dh=vec2(cutAt(dendrite(xz+vec2(e,0.)),sf)-h0,cutAt(dendrite(xz+vec2(0.,e)),sf)-h0)/e;
-          float k=(1.-smoothstep(-6.,0.,q.z-uStarK.x))*(1.-uStarK.y); gs=gs*(1.-.7*k*smoothstep(.1,-.2,q.x))+dh*1.35; cut=k*smoothstep(.03+sf,-.20-sf,q.x)*(1.-smoothstep(.3,.8,bare)); rime=k*smoothstep(.25,-.1,q.x)*bare; fb=max(fb,k*(exp(-pow((q.x-.16)/(.13+sf),2.))*.6+rime)); gl=k*uStarK.z*(exp(-max(q.x,0.)*5.)*.35+exp(-q.y*q.y*30.)*cut); } }
+          float k=(1.-smoothstep(-6.,0.,q.z-uStarK.x))*(1.-uStarK.y); gs=gs*(1.-.7*k*smoothstep(.1,-.2,q.x))+dh*1.9; { vec2 sd=normalize(uSun.xz); float tl=uSun.y/length(uSun.xz), m=.34+sf*1.5; fs*=1.-.72*smoothstep(.0,.10+sf*.2,cutAt(dendrite(xz+sd*m),sf)-h0-m*tl*.18); } cut=k*smoothstep(.03+sf,-mix(.04,.20,smoothstep(.01,.08,sf))-sf,q.x)*(1.-smoothstep(.3,.8,bare))*smoothstep(.42,.80,pt.b); rime=k*smoothstep(.25,-.1,q.x)*bare; fb=max(fb,k*(exp(-pow((q.x-.16)/(.13+sf),2.))*.6+rime)); gl=k*uStarK.z*(exp(-max(q.x,0.)*5.)*.35+exp(-q.y*q.y*30.)*cut); } }
         // the edge of the melt is a soft step down
         float n1=nz(xz*.35), n2=nz(xz*1.7+3.);
         vec4 yr=season(xz); if(uYear.x>0.){ yr.x=sat(yr.x+(n2*.30+nz(xz*.62+6.)*.26+(1.-1./sqrt(1.+dot(vG,vG)))*.8-pt.g*.35)*yr.x*(1.-yr.x)*4.); bare=max(bare,1.-yr.x); mk.a=max(mk.a,yr.w*.75); mk.b*=yr.x; gs*=mix(.45,1.,yr.x); fs=mix(1.,fs,yr.x); }
         float steep=1.-1./sqrt(1.+dot(vG,vG));
-        float rock=smoothstep(.27,.40,steep+n1*.05+n2*.03);
+        float rag=n1*.05+n2*.03; if(uFoldA.w>0.) rag=mix(rag,nz(xz*.055+3.)*.045,uFoldA.w); /* seen from across the hall: larger, quieter shapes */ float rock=smoothstep(.27,.40,steep+rag);
         // wind-made ripples across the open snow
         vec2 wd=normalize(uWind.xz), wx=vec2(dot(xz,wd),dot(xz,vec2(-wd.y,wd.x)));
         float r1=nz(vec2(wx.x*.62+nz(xz*.2)*1.2,wx.y*.16)), r2=nz(vec2((wx.x+.18)*.62+nz((xz+wd*.18)*.2)*1.2,wx.y*.16));
@@ -311,10 +311,11 @@ export class Terrain {
         alb=mix(alb,vec3(.56,.79,.93),mk.g*.72); alb=mix(alb,vec3(.93,.97,1.),fb*.85); alb*=mix(vec3(1.),vec3(.12,.11,.13),sat(mk.b*1.05)*.93); alb=mix(alb,alb*vec3(.62,.70,.82),mk.a*.6);
         vec3 c=snowLit(alb,Ns,V,vP,ao,sh,(1.-pt.r*.6+fb*2.2)*(1.-mk.b)*(1.-rock));
         if(cut>.01){ float nv=sat(dot(Ns,V)); vec3 R=reflect(-V,normalize(mix(Ns,vec3(0.,1.,0.),.35))); vec4 it=texture(uTileC,vec3(xz*.21,${lay('ice')})); vec3 Q=normalize(vec3(-vG.x,1.,-vG.y));
-          vec3 ic=mix(vec3(.030,.150,.250),vec3(.24,.55,.72),sat(it.r*.8+n1*.15+exp(-q9.y*q9.y*9.)*.45))*(skyLight(Q)*1.25+uSunCol*sh*(.16+.42*sat(dot(Ns,uSun))))+vec3(.05,.20,.32)*uSunCol*pow(sat(dot(-V,uSun)*.5+.5),4.)*.35*sh;
-          ic+=skyLight(R)*(.16+.70*pow(1.-nv,3.))+uSunCol*sh*(pow(sat(dot(R,uSun)),160.)*5.+pow(sat(dot(R,uSun)),18.)*.28)+uSunCol*glint(vP,V,D)*sh*5.; c=mix(c,ic,cut*.86); }
+          float sf9=D*.0013; vec3 ic=cutBody(q9,it.r+n1*.2,sf9)*(skyLight(Q)*1.3+uSunCol*sh*(.20+.62*sat(dot(Ns,uSun))))+vec3(.05,.20,.32)*uSunCol*pow(sat(dot(-V,uSun)*.5+.5),4.)*.35*sh;
+          ic+=skyLight(R)*(.16+.70*pow(1.-nv,3.))+uSunCol*sh*(pow(sat(dot(R,uSun)),160.)*5.+pow(sat(dot(R,uSun)),18.)*.28)+uSunCol*glint(vP,V,D)*sh*9.; ic=mix(ic,vec3(.92,.97,1.)*(skyLight(Q)*1.15+uSunCol*sh*(.22+.75*sat(dot(Ns,uSun)))),cutRim(q9,sf9)*.9); c=mix(c,ic,cut*.96);
+          { vec2 gq=xz*3.4, gc=floor(gq); vec3 gh=h33(vec3(gc,7.)), fn=normalize(vec3((gh.x-.5)*1.5,1.,(gh.y-.5)*1.5)); c+=uSunCol*sh*cut*pow(sat(dot(reflect(-V,fn),uSun)),70.)*smoothstep(.24,.02,length(gq-gc-.5-(gh.zx-.5)*.5))*11.; } } // small facets, each of them turned another way: they flash as one goes by
         c+=vec3(.55,.80,1.15)*gl;
-        if(uFoldA.w>0.) for(int i=0;i<5;i++){ float q=distance(xz,uHearth[i].xy)/7.; c+=vec3(1.,.50,.17)*(alb*.35+.04)*step(.05,uHearth[i].z)*.9*uFoldA.w*exp(-q*q)*(1.+.6*nz(xz*.7)); } // the light of the houses on the sheets, small and warm
+        if(uFoldA.w>0.) for(int i=0;i<5;i++){ float q=distance(xz,uHearth[i].xy)/7.; if(q<3.) c+=vec3(1.,.50,.17)*(alb*.35+.04)*step(.05,uHearth[i].z)*(.12+.78*uNight.x)*uFoldA.w*exp(-q*q)*(1.+.6*nz(xz*.7)); } // the light of the houses on the sheets, small and warm
         if(mk.g>.05){ mk.g*=1.-fb*.75; float nv=sat(dot(Ns,V)); vec3 R=reflect(-V,normalize(mix(Ns,vec3(0.,1.,0.),.4))); c=mix(c,c*.6+skyLight(R)*.6+uSunCol*pow(sat(dot(R,uSun)),90.)*sh*2.,mk.g*(.25+.5*pow(1.-nv,3.))); }
         if(bare>.01){
           // grass and earth where the hearths have melted the snow
@@ -324,7 +325,7 @@ export class Terrain {
           vec3 ga=mix(dirt,grass,gr); ga*=mix(1.,.16,sat(mk.b)); if(coal>0.){ float as=smoothstep(.20,.85,nz(xz*.75+2.)*.50+n2*.30+nz(xz*4.3)*.18+cd.r*.55-.05); ga=mix(ga,mix(vec3(.010,.010,.013),vec3(.052,.060,.082),as*as)*(.30+cd.r*1.5),coal); } // burnt to a black crust, with ash lying on it
           if(uYear.x>0.){ // young grass with flowers in it, tall and golden later, with leaves lying about
             float m1=nz(xz*.052+5.), m2=nz(xz*.71+2.), blow=.86+.26*nz(xz*.10-uWind.xz*uTime*1.3), g=smoothstep(.15,.75,yr.y*1.35-(.5+.5*n1)*.35-(1.-cg.r)*.25)*(1.-pt.r*.85), au=smoothstep(.25,.75,yr.z*1.3-(.5+.5*m1)*.3+m2*.1);
-            vec3 young=mix(vec3(.060,.125,.022),vec3(.225,.310,.070),sat(cg.g*.55+n2*.22+m1*.55+n1*.2+.22))*(cg.r*.85+.75), old=mix(vec3(.330,.175,.036),vec3(.60,.375,.135),sat(cg.g*.6+m2*.30+m1*.35+.25))*(cg.r*.85+.68);
+            vec3 young=mix(vec3(.060,.125,.022),vec3(.225,.310,.070),sat(cg.g*.55+n2*.22+m1*.55+n1*.2+.22))*(cg.r*.85+.75), old=mix(vec3(.46,.135,.018),vec3(.88,.47,.060),sat(cg.g*.6+m2*.30+m1*.45+.22))*(cg.r*.85+.68);
             young=mix(young,mix(vec3(.62,.56,.12),vec3(.40,.46,.20),step(0.,nz(xz*.031+9.))),smoothstep(.30,.75,nz(xz*.10+3.)+n2*.35)*.55*smoothstep(12.,45.,D)*smoothstep(.55,.9,yr.y)); // meadows in flower, from afar
             gr=g; ga=mix(mix(dirt*vec3(1.02,.92,.66),old*vec3(.36,.40,.42),smoothstep(-.45,.15,m2*.6+m1*.5+cg.r*.5-.1)*.85),mix(young,old,au)*blow,g);
             if(D<70.){ float near=smoothstep(70.,30.,D); for(int i=0;i<2;i++){ vec2 q=xz*(i==0?2.3:3.9)+float(i)*13.7, o=floor(q); vec3 h=h33(vec3(o,float(i)*5.+1.)); vec2 e=fract(q)-.5-(h.xy-.5)*.6; float s=.068*(1.+D*.035), pet=.75+.25*cos(atan(e.y,e.x)*5.+h.z*6.), fl=smoothstep(s,s*.62,length(e)/pet)*step(.60-.30*m1,h.z);
@@ -335,7 +336,7 @@ export class Terrain {
           vec3 Ng=normalize(vec3(-(vG+gs*.35)-dn,1.).xzy);
           float hk=sat(max(mk.g*1.2,fb*1.15))*(1.-coal), hw=0.; if(hk>.02){ float tip=smoothstep(.24,.72,cg.r*mix(1.,.6,1.-gr)+n2*.10+hk*.22); hw=hk*mix(.40,.94,tip); ga=mix(ga,mix(vec3(.34,.50,.66),vec3(.80,.90,.98),tip),hw); } // hoarfrost, thickest on the tips of the blades
           float wet=(smoothstep(.95,.35,bare)*.8+mk.a)*(1.-coal*.86)*(1.-hw*.7);
-          vec3 cgd=lit(ga*mix(min(dim(),1.45),dim(),yr.y)*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25*(1.-coal),vec3(.1,.12,.02)*(1.-coal));
+          vec3 cgd=lit(ga*mix(min(dim(),1.45),dim(),yr.y)*mix(1.,.55,sat(wet)),Ng,V,vP,mix(.95,.42,sat(wet)),0.,ao*mix(1.,texture(uTileN,vec3(xz*.42,${lay('grass')})).b,.6),sh,.25*(1.-coal),vec3(.1,.12,.02)*(1.-coal))*mix(vec3(1.),EMBER,yr.y*yr.z*uFoldA.w);
           float k=smoothstep(.42,.58,bare+(cg.r-.5)*.5); c=mix(c,cgd,k);
           c*=1.-.32*smoothstep(.0,.25,k)*smoothstep(.7,.3,k);
         }
@@ -348,10 +349,12 @@ export class Terrain {
           vec3 Nr=normalize(vec3(-vG.x,1.,-vG.y)*.9+vec3(b1.x*w.z,(a1.y*w.x+b1.y*w.z)*.8,a1.x*w.x)*1.05);
           float band=nz(vec2(up*.13+n1*.5,nz(xz*.02)*3.));
           vec3 ra=mix(vec3(.150,.150,.205),vec3(.290,.250,.250),sat(q2.g*.7+.35*band+.15))*(q.r*1.05+.28)*(q2.r*.95+.42);
+          ra=mix(ra,dot(ra,vec3(.4,.4,.2))*vec3(.74,.96,1.12),uFoldA.w); // in the hall it is dark and cold, without a trace of violet
           vec3 cr=lit(ra*mix(vec3(1.),vec3(1.14,1.16,1.0),dim()-1.),Nr,V,vP,.86,0.,ao*mix(1.,texture(uTileN,vec3(mix(ub,ua,step(w.z,w.x))*.105,${lay('rock')})).b,.7),sh,.12,vec3(0.));
-          float keep=smoothstep(.62,.86,Nr.y+n2*.12); // snow holds on the ledges
+          float keep=smoothstep(.62,.86,Nr.y+n2*.12)*(1.-.75*uFoldA.w); // snow holds on the ledges
           c=mix(c,mix(cr,c,keep),smoothstep(.2,.8,rock));
         }
+        c+=gFront;
         gl_FragColor=vec4(fogged(c,vP),1.);
       }`;
     this.levels = [];
@@ -522,11 +525,20 @@ export function makeIce(scene, terrain) {
         if(uStar.w>0.){ float sf=.04+D*.0016; vec3 q=dendrite(xz); float k=(1.-smoothstep(-6.,0.,q.z-uStarK.x))*(1.-uStarK.y), f=k*(smoothstep(.10+sf,-.25-sf,q.x)*(.62+.38*nz(xz*7.))+exp(-q.y*q.y*18.)*.3*step(q.x,0.)); c=mix(c,vec3(.88,.95,1.)*(skyLight(vec3(0.,1.,0.))*1.05+uSunCol*sh*.45),sat(f*.85)); c+=vec3(.55,.80,1.15)*k*uStarK.z*exp(-max(q.x,0.)*5.)*.3; } // the arms of the great snowflake run on over the ice as rime
         float cg=sat(sc.x*1.6)*(.78+.22*nz(xz*23.)), cr=sat(sc.y*2.2)*smoothstep(.25,.7,nz(xz*31.)*.5+.5+sc.y*.4); c=mix(c,vec3(.84,.93,.98)*(skyLight(vec3(0.,1.,0.))*1.05+uSunCol*sh*.42),max(cg*.80,cr*.85));
         c+=lamps(vP,N,vec3(.35,.45,.5),.6);
+        // Up on the wall of the hall it is a pale pane with white cracks, and the star stands mirrored in it, in the ice as in the open water.
+        float up=0., mir=0.; vec3 L0=vec3(0.), star=vec3(0.);
+        #ifdef FOLDED
+        if(uFoldA.w>0.){ up=smoothstep(.2,.85,uFoldA.w); L0=skyLight(vec3(0.,1.,0.)); star=mix(vec3(dot(uSunCol,vec3(.3,.5,.2))),uSunCol,.35)*vec3(.86,1.,1.12)*.62+uSkyB*.22;
+          float px=(fwidth(xz.x)+fwidth(xz.y))*.5, z=uFoldA.y*.62/12.5, thaw=uYear.x>0.?1.-season(xz,.035).x:0.; vec2 q=(xz-vec2(6.,-20.)+vec2(nz(xz*.35+uTime*.9),nz(xz*.35-uTime*.8+5.))*1.1*thaw)*z, m; float u,w,k=foldSheet(q,m,u,w); int i=int(k)%${FOLD_COL}; float mq=(mix(texelFetch(uFoldT,ivec2(${FOLD_N},i),0).x,texelFetch(uFoldT,ivec2(${FOLD_N},(i+1)%${FOLD_COL}),0).x,fract(k))-u)/z+nz(xz*.6)*.5; mir=smoothstep(-1.6,2.6,mq)*(.62+.38*smoothstep(1.,6.5,mq))*(.86+.14*nz(xz*vec2(.22,1.3)));
+          vec2 y=xz+vec2(nz(xz*.10),nz(xz*.10+7.))*3.; float c1=abs(nz(y*.052+1.)), c2=abs(nz(y*.115+4.)), c3=abs(nz(y*.27+9.)), cw=1.+px*1.4, net=smoothstep(.055*cw,.0,c1)+.75*smoothstep(.050*cw,.0,c2)*smoothstep(-.3,.4,nz(xz*.05+3.))+.4*smoothstep(.07*cw,.0,c3)*smoothstep(.0,.5,nz(xz*.07+8.));
+          vec3 pane=mix(vec3(.17,.43,.50),vec3(.40,.68,.72),sat(.5+.5*nz(xz*.055+2.)+.25*nz(xz*.19)))*(L0*.95+uSunCol*sh*.4); pane=mix(pane,star,mir*.62); pane=mix(pane,vec3(.88,.96,.99)*(L0*1.05+uSunCol*sh*.4),sat(net)*.85);
+          c=mix(c,mix(pane,c,smoothstep(.25,.7,dr+(a.r-.5)*.4)),up); }
+        #endif
         if(uYear.x>0.){ // it breaks into floes, and there is the dark water with the sky in it
           vec4 yr=season(xz,.035); vec2 q=xz*.30+vec2(nz(xz*.5),nz(xz*.5+4.))*.35, o=floor(q); float d1=9.,d2=9.; vec2 id=o; for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){ vec2 e=o+vec2(i,j), h=vec2(h21(e+1.7),h21(e+8.3)); float e1=length(q-e-.5-(h-.5)*.8); if(e1<d1){ d2=d1; d1=e1; id=e; } else d2=min(d2,e1); }
           float op=1.-yr.x, k=max(smoothstep(.25,.85,op*1.3-h21(id+3.1)*.45),smoothstep(op*.55,op*.55-.05,(d2-d1)*.75)*step(.02,op)); vec2 wv=vec2(nz(xz*1.1+uTime*vec2(1.1,.5)),nz(xz*1.1-uTime*vec2(.4,1.2)+7.))*.030+vec2(nz(xz*3.7+uTime*2.),nz(xz*3.7-uTime*1.6+3.))*.014;
           vec3 Nw=normalize(vec3(wv.x,1.,wv.y)), Rw=reflect(-V,Nw); Rw.y=abs(Rw.y); float Fw=.03+.97*pow(1.-sat(dot(Nw,V)),5.); vec3 sw=skyBase(Rw); vec2 rw=normalize(Rw.xz+1e-5); float me=.14+.07*nz(rw*5.+3.)+.04*nz(rw*17.+1.); vec3 hill=mix(vec3(.030,.055,.030),vec3(.10,.065,.022),yr.z)*(uZen*1.2+uSunCol*.35); sw=mix(sw,mix(uFogCol*.35,hill,.6),smoothstep(me+.04,me-.04,Rw.y)*.85);
-          vec3 wc=mix(vec3(.05,.085,.06),vec3(.006,.022,.026),smoothstep(0.,1.1,dep))*(skyLight(vec3(0.,1.,0.))*.8+uSunCol*sh*.25)+sw*max(Fw,.10)+uSunCol*sh*pow(sat(dot(Rw,uSun)),240.)*9.+lamps(vP,Nw,vec3(.30,.32,.30),.3); c=mix(c,wc,k); }
+          vec3 wc=mix(vec3(.05,.085,.06),vec3(.006,.022,.026),smoothstep(0.,1.1,dep))*(skyLight(vec3(0.,1.,0.))*.8+uSunCol*sh*.25)+sw*max(Fw,.10)+uSunCol*sh*pow(sat(dot(Rw,uSun)),240.)*9.+lamps(vP,Nw,vec3(.30,.32,.30),.3); if(up>0.) wc=mix(wc,mix(vec3(.040,.150,.185),vec3(.075,.235,.250),sat(.5+nz(xz*.09+uTime*.25)*.7))*L0+star*mir*(.70+7.*max(wv.x,0.)),up); c=mix(c,wc,k); }
         gl_FragColor=vec4(fogged(c,vP),1.);
       }`,
     uniforms: { uH: terrain.uH },

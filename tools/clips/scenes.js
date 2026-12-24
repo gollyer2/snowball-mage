@@ -1,5 +1,7 @@
 // One scene for every spell and every skill: what the picture on its card shows. Three seconds or so, then from the start again.
 const COTTAGE = [-11, 23], BARN = [12, 33], MILL = [46, 10], TOWER = [-52, -26], ABBEY = [52, -56], KEEP = [-6, -92], HILL = [-20, 68];
+// The flattest open place for the fold: [middle x, z, mage x, z].
+const field = () => { const l = g.story.look(); let b = null; for (const [x, z] of l) for (let a = 0; a < 6.2; a += 0.785) { const d = 26, X = x + Math.sin(a) * d, Z = z + Math.cos(a) * d; if (!l.some((q) => Math.hypot(q[0] - X, q[1] - Z) < 5)) continue; let s = Math.abs(G(x, z) - G(X, Z)) * 0.3; for (let i = 0; i <= 14; i++) { const k = i / 14; s = Math.max(s, Math.abs(G(x + (X - x) * k, z + (Z - z) * k) - (G(x, z) * (1 - k) + G(X, Z) * k))); } for (const t of g.world.trees) if (Math.hypot(t.x - (x + X) / 2, t.z - (z + Z) / 2) < 16) s += 2; if (!b || s < b[0]) b = [s, x, z, X, Z]; } return b.slice(1); };
 const LIT = -0.668, BARN_EYE = [-1, 3.2, 20], WEST = [-27, 6.5, -2.42]; // side on to the sun · the bright side of the barn · from here the cottage stands in the light
 const drop = (n) => { for (const q in g.spells.cd) g.spells.cd[q] = 0; g.spells.slots = [n]; g.spells.pick = 0; }, cast = (id) => { drop(id); g.spells.right(); };
 const foes = () => [...g.foes.by.values()], throwAt = (x, y, z) => { aimOf(x, y, z); g.spells.left(); g.spells.leftUp(); };
@@ -19,6 +21,15 @@ const SCENES = {
   hole: async () => { await make('hole'); await strike(KIND.hole, 1.4, COTTAGE, { d: 21, sec: 3.4, R: 9, up: 3.4, v: 24 }); },
   heavy: async () => { const [x, z] = HILL; await at(x + 40, z, 0, { before: async () => { for (let i = 0; i < 9; i++) foe(x - 7 + (i % 3) * 5.5 + (i > 5 ? 2 : 0), z - 5 + Math.floor(i / 3) * 4.5); } }); const y = G(x, z), c = Math.cos(LIT), s = Math.sin(LIT); await shot(2.6, { eye: [x - 11.5, 3.4, z - 9], look: [x, 1.4, z], to: [x - 10.6, 3.2, z - 8.3], fov: 60 }, { 0.02: () => ball(0, 2.4, [x - s * 7, y + 17, z - c * 7], [s * 7, -20, c * 7], { heavy: 1, hurled: 3 }) }); },
   moon: async () => { await make('moon', { pitch: 0.12 }); const [x, z] = ABBEY, q = stand(x, z, 38, 3.4, 10); said.push('moon eye ' + q.e.map((v) => v.toFixed(0)) + ' clear ' + q.m.toFixed(1)); send({ t: 'sky', kind: 6, x, z, dx: -q.c[0] * 0.5 - q.c[1] * 0.85, dz: -q.c[1] * 0.5 + q.c[0] * 0.85, dmg: 1 }); await run(1.9); await shot(3.4, { eye: q.e, look: [x, 10, z], fov: 64 }); },
+  worldfold: async () => {
+    // What the player himself sees, faster than it is: the eye is led in there.
+    const eyes = async (sec, slow) => { g.fly = false; await g.film(`${name}_${'abcdef'[part++]}`, sec, Math.max(1, EVERY / slow), null, null, 60, SIZE); g.fly = false; };
+    // One sheet folds itself into a ball; the valley does the same, up to a star of sky; and when it is open again it has been cut like a paper snowflake.
+    const [bx, bz, mx, mz] = field(), W = g.worldfold, till = async (t) => { let n = 0; while (W.on && W.t < t && n++ < 300) await run(Math.min(0.25, Math.max(0.02, t - W.t))); }; g.spells.know.add('worldfold');
+    await at(-20, 68, 0, { pitch: 0.04, wait: 0.3 }); cast('worldfold'); await off(0.98); await shot(1.3, { off: [-3.5, 1.7, 4.7], aim: 2.95, yaw: 0, stay: 1, fov: 57 }); g.spells.drop();
+    await at(mx, mz, Math.atan2(mx - bx, mz - bz), { pitch: 0.02, wait: 0.4 }); g.react.fold({ p: [bx, G(bx, bz) + 1.5, bz], r: 1 }); await till(2.3); await eyes(1.7, 2 / 3); await eyes(2.1, 0.5); said.push('hall ' + W.t.toFixed(2) + ' at ' + [bx, bz, mx, mz].map((v) => v.toFixed(0)));
+    await till(11.65); { const y = G(bx, bz), a = W.a, e = (d, h) => [bx + Math.sin(a) * d, y + h, bz + Math.cos(a) * d]; await shot(1.1, { raw: 1, eye: e(46, 84), look: [bx, y, bz], to: e(40, 74), fov: 60 }); } said.push('above ' + W.t.toFixed(2)); W.clear();
+  },
   breath: async () => {
     const [x, z] = HILL, fx = -Math.sin(LIT), fz = -Math.cos(LIT); await at(x, z, LIT, { before: async () => { for (let i = 0; i < 5; i++) foe(x + fx * (10 + (i % 2) * 1.4) - fz * (i - 2) * 1.2, z + fz * (10 + (i % 2) * 1.4) + fx * (i - 2) * 1.2); await run(0.4); } });
     const hit = (i) => () => { const f = foes()[i % foes().length]; if (f) throwAt(f.x, f.y + 0.6, f.z); }, side = { off: [-7.2, 1.35, 3.0], lead: 3.0, aim: 1.6, stay: 1, fov: 55 };

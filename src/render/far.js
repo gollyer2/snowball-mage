@@ -159,11 +159,31 @@ export function makeMountains(scene, maps) {
   g.setIndex(idx);
   const m = mat({
     world: 1, uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l }, uFV: { value: maps.v } },
-    vs: /* glsl */ `uniform highp sampler2D uFV; varying vec3 vP; void main(){ vP=vec3(position.x,texelFetch(uFV,ivec2(gl_VertexID%${MA + 1},gl_VertexID/${MA + 1}),0).r,position.z); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+    // Folded up, whole mountains hang over us no larger than a house. Then only their great forms are left, smooth as paper: every
+    // height becomes the mean of a wide neighbourhood, and vB is how that lies.
+    vs: /* glsl */ `uniform highp sampler2D uFV; varying vec3 vP, vB;
+      float hv(int a,int j){ return texelFetch(uFV,ivec2((a+${MA * 2})%${MA},clamp(j,0,${MR})),0).r; }
+      void main(){ int i=gl_VertexID%${MA + 1}, j=gl_VertexID/${MA + 1}; vP=vec3(position.x,texelFetch(uFV,ivec2(i,j),0).r,position.z); vB=vec3(0.,1.,0.);
+        if(uFoldA.w>0.){ float s=0., ga=0., gr=0., W[5]=float[5](1.,4.,6.,4.,1.), E[5]=float[5](-1.,-2.,0.,2.,1.); for(int y=0;y<5;y++) for(int x=0;x<5;x++){ float h=hv(i+(x-2)*6,j+(y-2)*3); s+=W[x]*W[y]*h; ga+=E[x]*W[y]*h; gr+=W[x]*E[y]*h; }
+          float r=length(position.xz); vec2 o=position.xz/r, g=vec2(-o.y,o.x)*ga/(768.*r*${(TAU / MA).toFixed(7)})+o*gr/(384.*r*${(Math.log(R1 / R0) / MR).toFixed(7)}); vP.y=mix(vP.y,s/256.,smoothstep(.2,.9,uFoldA.w)*smoothstep(190.,235.,r)); vB=normalize(vec3(-g.x,1.,-g.y)); }
+        gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${FAR_H}
-      varying vec3 vP;
+      varying vec3 vP, vB;
+      // The roof of the hall: large quiet forms, snow with blue shade, few dark cliffs with clean edges, so that the star is the one thing up there.
+      #ifdef FOLDED
+      vec3 roof(vec3 V){
+        vec3 B=normalize(vB), q=gF*.045; float big=nz(q.xz+q.y*vec2(.7,-.6)), mid=nz(q.xz*2.6+q.y*vec2(-1.7,1.9)+7.), st=1.-B.y+big*.05+mid*.022, w=max(fwidth(st),.004); float rk=smoothstep(.345-w,.345+w,st)*smoothstep(950.,600.,length(vP.xz)), up=smoothstep(.10,.32,st);
+        float sh=smoothstep(-.05,.30,dot(B,uSun))*gStar; vec3 c=snowLit(mix(vec3(.80,.87,.97),vec3(.90,.94,1.),.5+.5*big),B,V,vP,1.-.30*up,sh,0.);
+        if(uYear.x>0.){ vec4 yr=season(vP.xz); if(yr.x<.995){ vec3 yo=mix(vec3(.070,.155,.030),vec3(.165,.300,.060),sat(.5+big*.5+mid*.3)), ol=mix(vec3(.46,.130,.018),vec3(.90,.46,.055),sat(.5+big*.6+mid*.35)), gd=mix(vec3(.120,.098,.078),mix(yo,ol,smoothstep(.2,.8,yr.z+big*.15)),yr.y); c=mix(lit(gd*dim(),B,V,vP,.9,0.,1.-.30*up,sh,.2,vec3(.1,.14,.03))*mix(vec3(1.),EMBER,yr.y*yr.z),c,smoothstep(.38,.62,yr.x)); } c+=gFront*mix(1.,.5,rk); }
+        if(rk>0.) c=mix(c,lit(vec3(.072,.096,.122)*(1.+.30*mid),B,V,vP,.9,0.,1.,sh,.1,vec3(0.)),rk);
+        return fogged(c,vP);
+      }
+      #else
+      vec3 roof(vec3 V){ return V; }
+      #endif
       void main(){
         vec2 xz=vP.xz; float r=length(xz); if(r<188.) discard; float D=distance(uCam,vP); vec3 V=normalize(uCam-vP);
+        float calm=smoothstep(.35,.85,uFoldA.w)*smoothstep(192.,240.,r); vec3 roofed=vec3(0.); if(calm>0.){ roofed=roof(V); if(calm>=1.){ gl_FragColor=vec4(roofed,1.); return; } }
         float e=max(2.2,D*.0011); float hx=farH(xz+vec2(e,0.))-farH(xz-vec2(e,0.)),hz=farH(xz+vec2(0.,e))-farH(xz-vec2(0.,e)); vec3 N=normalize(vec3(-hx,2.*e,-hz));
         vec2 l=texture2D(uFL,xz/${SPAN}.+.5).rg; float sh=mix(l.r,1.,gTurn*.35)*gStar, ao=l.g;
         float n1=nz(xz*.045),n2=nz(xz*.16+vP.y*.05),n3=nz(xz*.012+4.);
@@ -179,7 +199,7 @@ export function makeMountains(scene, maps) {
           vec4 yr=season(xz,vP.y*.0011-.02+n2*.02); float up=vP.y+n3*26.+n1*12.+n2*6., peak=smoothstep(150.,215.,up), sn=max(yr.x,peak*(.75+.25*n2)), mead=1.-smoothstep(88.,140.,up);
           vec3 yo=mix(vec3(.060,.135,.026),vec3(.170,.300,.055),sat(.5+n1*.45+n2*.25)), ol=mix(vec3(.255,.130,.032),vec3(.560,.360,.100),sat(.5+n1*.5+n2*.3)), gd=mix(vec3(.115,.092,.074),mix(yo,ol,smoothstep(.2,.8,yr.z+n1*.2)),yr.y*mead*.95); gd=mix(gd,vec3(.165,.155,.165)*(.9+.25*n2),(1.-mead)*.8);
           cs=mix(lit(gd*dim(),normalize(N+vec3(n2,0.,nz(xz*.16+9.))*.18),V,vP,.9,0.,ao,sh,.2,vec3(.1,.14,.03)),cs,smoothstep(.30,.70,sn+n2*.18)); }
-        gl_FragColor=vec4(fogged(mix(cs,cr,rock),vP),1.);
+        gl_FragColor=vec4(mix(fogged(mix(cs,cr,rock),vP),roofed,calm),1.);
       }`,
   });
   const s = new THREE.Mesh(g, m);
@@ -211,12 +231,13 @@ export function makeFarForest(scene, maps, r, geos) {
     g.instanceCount = l.length;
     const m = mat({
       world: 1, side: THREE.DoubleSide, extra: { vertexColors: true }, uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l } },
+      // Thousands of trees seen from so far would be black specks: they sink into the snow while the sheets rise, and the roof is quiet.
       vs: /* glsl */ `${FAR_H} attribute vec4 aT; attribute float aS; varying vec3 vP,vN; varying vec4 vC; varying vec3 vK;
-        void main(){ float y=farH(aT.xy); vec2 e=vec2(3.,0.); float st=max(abs(farH(aT.xy+e.xy)-farH(aT.xy-e.xy)),abs(farH(aT.xy+e.yx)-farH(aT.xy-e.yx)))/6.; float keep=step(st,1.05)*step(y,185.+aS*60.); float c=cos(aT.w),s=sin(aT.w); vec3 l=position*aT.z*1.12*foldTall(aT.xy); l.xz=mat2(c,-s,s,c)*l.xz; vec3 n=normal; n.xz=mat2(c,-s,s,c)*n.xz; vP=vec3(aT.x,y-.35-st*1.1,aT.y)+l*keep; vN=n; vC=color; vK=vec3(texture2D(uFL,aT.xy/${SPAN}.+.5).rg,aS); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+        void main(){ float y=farH(aT.xy); vec2 e=vec2(3.,0.); float st=max(abs(farH(aT.xy+e.xy)-farH(aT.xy-e.xy)),abs(farH(aT.xy+e.yx)-farH(aT.xy-e.yx)))/6.; float keep=step(st,1.05)*step(y,185.+aS*60.); float c=cos(aT.w),s=sin(aT.w); float grow=1.-smoothstep(.15,.75,uFoldA.w); if(grow<.03){ gl_Position=vec4(2.,2.,2.,1.); return; } vec3 l=position*aT.z*1.12*foldTall(aT.xy)*grow; l.xz=mat2(c,-s,s,c)*l.xz; vec3 n=normal; n.xz=mat2(c,-s,s,c)*n.xz; vP=vec3(aT.x,y-.35-st*1.1,aT.y)+l*keep; vN=n; vC=color; vK=vec3(texture2D(uFL,aT.xy/${SPAN}.+.5).rg,aS); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
       fs: /* glsl */ `${HEAD}${LIGHT}${SNOW} varying vec3 vP,vN; varying vec4 vC; varying vec3 vK;
         void main(){ vec3 N=normalize(vN),V=normalize(uCam-vP); if(!gl_FrontFacing) N=-N; vec3 c; float sh=mix(vK.x,1.,gTurn*.35)*gStar;
           if(uYear.x>0.){ vec4 yr=season(vP.xz,(vK.z-.5)*.09-.03+vP.y*.0009); sh=smoothstep(-.1,.4,dot(N,uSun)+.25)*mix(.55,1.,vK.x)*gStar; float la=step(.52,fract(vK.z*7.3));
-            vec3 g=mix(vec3(.030,.080,.040),vec3(.085,.170,.070),vC.r), y1=mix(vec3(.070,.150,.030),vec3(.180,.320,.070),vC.r), y2=mix(mix(vec3(.46,.16,.030),vec3(.70,.40,.065),fract(vK.z*13.)),vec3(.80,.52,.10),vC.r*.5); g=mix(g,mix(y1,y2,smoothstep(.2,.8,yr.z)),la*yr.y); c=lit(vC.b<.25?vec3(.10,.07,.055):g*(.75+.5*vK.z),N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1));
+            vec3 g=mix(vec3(.030,.080,.040),vec3(.085,.170,.070),vC.r), y1=mix(vec3(.070,.150,.030),vec3(.180,.320,.070),vC.r), y2=mix(mix(vec3(.60,.130,.020),vec3(.88,.38,.035),fract(vK.z*13.)),vec3(.98,.60,.08),vC.r*.5); g=mix(g,mix(y1,y2,smoothstep(.2,.8,yr.z)),la*yr.y); c=lit(vC.b<.25?vec3(.10,.07,.055):g*(.75+.5*vK.z),N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1))*mix(vec3(1.),EMBER,la*yr.y*yr.z);
             if(vC.b>.75){ vec3 cs=snowLit(vec3(.86,.90,.97),N,V,vP,vC.g,sh,0.); c=mix(c,cs,smoothstep(.35,.65,yr.x+nz(vP.xy*.9+vP.z*.7)*.2)); } gl_FragColor=vec4(fogged(c,vP),1.); return; }
           if(vC.b>.75) c=snowLit(vec3(.86,.90,.97),N,V,vP,vC.g,sh,0.); else { vec3 g=mix(vec3(.020,.056,.052),vec3(.055,.112,.075),vC.r)*(.75+.5*vK.z)*(1.+1.5*sat(gTurn*2.)); c=lit(vC.b<.25?vec3(.10,.07,.055):g,N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1)); } gl_FragColor=vec4(fogged(c,vP),1.); }`,
     });

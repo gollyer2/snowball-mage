@@ -1,6 +1,6 @@
 """The Worldfold Snowball: a valley folded like paper, five winters inside it, and one note.
 
-`python fold.py` makes all ten sounds, `python fold.py rise note` a few, `python fold.py --sheet` draws them to shots/sound.
+`python fold.py` makes all of them, `python fold.py rise note` a few, `python fold.py --sheet` draws them to shots/sound.
 They keep time with the picture, so every beat stands at a fixed second after the start of its file; tails run on underneath the
 next one. How loud each is against the others is decided here too: it prints the lines for levels.js.
 """
@@ -17,10 +17,11 @@ from materials import (chunks, crunch, crystal, ice_chirp, ice_tick, lumps, powd
 
 # How loud the loudest fifth of a second is when the game plays it with v = 1 (a thrown snowball is about -12); form and leave are heard
 # together with the music, everything after them in silence.
-LOUD = {'form': -15.5, 'leave': -18.5, 'flake': -24.0, 'crease': -15.0, 'rise': -10.5, 'days': -11.0, 'moments': -8.5, 'away': -10.5, 'note': -14.0, 'open': -9.3}
+LOUD = {'form': -15.5, 'leave': -18.5, 'flake': -24.0, 'crease': -15.0, 'rise': -11.5, 'days': -12.0, 'moments': -16.0, 'strike': -8.3, 'away': -12.0, 'breath': -17.0,
+        'note': -14.0, 'light': -16.0, 'open': -11.4, 'hiss': -18.4}
 CREASES = (1.14, 1.276, 1.412, 1.549, 1.685, 1.821)
 DAYS = (0.0, 0.72, 1.32, 1.80, 2.18)
-THUDS = (0.38, 0.505, 0.63, 0.755, 0.88, 1.005)                             # fold.js, back(): when each sheet lies flat
+THUDS = (0.359, 0.484, 0.608, 0.733, 0.858, 0.983)                             # fold.js, back(): when each sheet lies flat
 
 
 def rms(x):
@@ -313,38 +314,106 @@ THROWS = ('throw_a', 'hurl_b', 'ice_grow_a', 'fire_whoosh_a', 'throw_c', 'freeze
 
 
 def moments(r):
-    """Every throw of the fight, backwards, into one breath. Then all of them at once, and it is only snow: one enormous soft blow."""
-    m = Lay(3.6)
-    n, hit = m.n, 1.15
-    for i, nm in enumerate(THROWS):
-        x = dsp.decode(os.path.join(dsp.OUT, nm + '.mp3'))[:N(1.15)]
-        x = fade(x, 0, 0.15)[::-1]                                                    # it ends where the throw began
-        end = 0.38 + 0.73 * (1 - (1 - (i + 1) / len(THROWS)) ** 1.6)
-        rate = 0.9 + 0.35 * i / len(THROWS)
-        x = bent(x, rate)
-        t0 = end - len(x) / SR
-        if t0 < 0:
-            x, t0 = fade(x[N(-t0):], 0.12, 0), 0
-        m.add(fade(hp(x, 90, 2), 0, 0.006), -17 + 13 * i / len(THROWS), t0, r.uniform(-0.75, 0.75))
-    k = N(1.112)
-    e = np.exp(np.linspace(-6.5, 0, k)) * np.minimum(1, T(k) / 0.05)
-    air = np.stack([svf(white(k, r), curve(k, [(0, 420), (1.112, 2700)], True), 1.0, 'bp') for _ in range(2)], 1)
-    m.add(fade(air * e[:, None], 0.01, 0.012), -6)
-    sp = grains(k, r, 2600, e, (1300, 5200), (1, 4), 1.6, 12, 0.95, 0.4, -1.8)
-    m.add(fade(sp, 0.01, 0.01), -7)
-    y = ring_in(m.y, 0.08, 'snow') * scurve(n, [(0, 0.25), (0.6, 0.5), (1.095, 1), (1.128, 0.0), (3.6, 0.0)])[:, None]   # the held breath: 25 ms of nothing
-    b = Lay(2.45)
+    """Every throw of the fight, backwards: they leave their windows two by two, and where each of them stops, it hangs. The air between
+    them grows thinner and thinner, until there is only a rim of glass left of it; one breath in, and they fall on him."""
+    d, still, rush, hit = 1.32, 0.62, 1.17, 1.29                                      # seconds after 'said' (worldfold.js): the last one hangs, they start, they meet
+    m = Lay(d)
+    n = m.n
+    for i, nm in enumerate(THROWS[:14]):
+        end = 0.38 + 0.04 * (i // 2)
+        x = fade(dsp.decode(os.path.join(dsp.OUT, nm + '.mp3'))[:N(0.8)], 0, 0.15)[::-1]                          # it ends where the throw began
+        x = bent(x, 0.95 + 0.04 * (i // 2))
+        x, t0 = (fade(x[max(0, len(x) - N(end)):], 0.10, 0), max(0, end - len(x) / SR))
+        p = (0.95 - 0.12 * (i // 2)) * (-1) ** i
+        m.add(fade(hp(x, 140, 2), 0, 0.012), -8 + 0.4 * (i // 2), t0, p, 0.05)
+        m.add(ice_tick(r, 3000 + 260 * (i // 2) + 90 * (i % 2), 0.05, 0.4), -17, end, p)                          # and there it hangs
+    q = N(rush)                                                                       # the stillness: air that narrows and climbs until it is almost a tone
+    e = scurve(q, [(0, 0), (0.25, 0.5), (still, 0.8), (0.95, 0.5), (rush, 0.35)])
+    air = np.stack([svf(white(q, r), curve(q, [(0, 520), (still, 2100), (rush, 4700)], True), 1.2 + 9 * T(q) / rush, 'bp') for _ in range(2)], 1)
+    m.add(air * e[:, None], -12, 0, win=0.2)
+    e = scurve(q, [(0, 0), (0.3, 0), (0.8, 0.7), (rush - 0.02, 1), (rush, 0.9)])
+    rim = np.stack([sum(g * np.sin(TAU * np.cumsum(np.full(q, 2349.0 * k + b * s) * (1 + 0.006 * T(q))) / SR) for k, g, b in ((1, 1, 1.4), (2.76, 0.16, 2.3), (0.5, 0.25, 0.7))) for s in (0, 1)], 1)
+    m.add(rim * (e * (1 + 0.25 * drift(q, r, 9)))[:, None], -15, 0, win=0.2)
+    k = N(hit - 0.03)                                                                 # one breath in, and then for an instant nothing at all
+    e = np.exp(np.linspace(-15.0, 0, k))
+    air = np.stack([svf(white(k, r), curve(k, [(0, 420), (0.9, 900), (hit - 0.03, 3600)], True), 0.9, 'bp') for _ in range(2)], 1)
+    m.add(fade(air * e[:, None], 0.01, 0.006), 0)
+    m.add(fade(grains(k, r, 2600, e, (1300, 5200), (1, 4), 1.6, 12, 0.95, 0.4, -1.8), 0.01, 0.006), -5)
+    y = ring_in(m.y, 0.10, 'ice', 300)[:n]
+    return y * np.interp(np.arange(n), np.array([0, hit - 0.034, hit - 0.022, d]) * SR, [1, 1, 0, 0])[:, None]
+
+
+def strike(r):
+    """All of them in one instant: one deep clean blow, and everything that was ice is glass and bursts."""
+    b = Lay(2.6)
     j = b.n
-    b.add(weight(1.6, r, 112, 38, 0.05, 0.20, 1.9, 0.42, 6, 0.014), 5)
-    b.add(thump(1.5, 54, 26, 0.09, 0.42, 0.006, 1.3), 0)
-    b.add(whumpf(j, r, hit_env(j, 0.011, 0.075, 0.25), 2200, 170, 0.08), 2.5)
-    b.add(crunch(j, r, 2600, [(0, 0.1), (0.018, 1), (0.07, 0.8), (0.24, 0.25), (0.8, 0.03), (1.4, 0)], (300, 2400)), -4)
-    b.add(chunks(j, r, 380, [(0, 1), (0.08, 0.7), (0.5, 0.1), (1.2, 0)], (110, 620)), -3)
-    b.add(lumps(j, r, 60, [(0, 0), (0.15, 1), (0.6, 0.5), (1.6, 0)], (0.5, 2.0)), -10, 0.05)
-    b.add(powder(j, r, 9000, [(0, 0.2), (0.1, 1), (0.6, 0.5), (2.0, 0)], (1500, 7000)), -11)
-    x = ring_in(b.y, 0.2, 'snow', 90)
-    place(y, sat(norm(x, 0.95), 1.3) * db(2), hit)
-    return fade(y, 0.006, 1.1)
+    b.add(weight(1.6, r, 112, 36, 0.05, 0.20, 1.9, 0.42, 6, 0.004), 5)
+    b.add(thump(1.5, 58, 26, 0.09, 0.42, 0.003, 1.3), 1)
+    b.add(whumpf(j, r, hit_env(j, 0.002, 0.045, 0.16), 2600, 170, 0.05), 0)
+    g = Lay(2.6)
+    g.add(contact(N(0.02), 0.25, r, 0.1), -9, 0)
+    for i, q in enumerate(('D6', 'A5', 'E6', 'D7', 'A6', 'E7', 'B7')):                # the giants: seven bowls struck too hard, all in one
+        g.add(glass(N(2.2), note(q) * r.uniform(0.985, 1.015), r, 1.5 - 0.12 * i, 0.0008, 1.6, 3.0), -5 - 0.9 * i, 0.0015 * i, (0, -0.7, 0.7, -0.4, 0.45, -0.95, 0.95)[i])
+    g.add(grains(j, r, 420, [(0, 1), (0.03, 0.55), (0.12, 0.2), (0.5, 0.04), (1.2, 0)], (1900, 8200), (14, 60), 1.6, 10, 1.0, 0.4, -1.5), -1, 0.001)      # and the large clear splinters
+    for i in range(16):
+        g.add(ice_tick(r, r.uniform(2400, 7600), r.uniform(0.04, 0.12), 0.7), -11 - 0.5 * i, 0.03 + 0.5 * r.random() ** 1.6, r.uniform(-1, 1))
+    y = ring_in(b.y, 0.16, 'snow', 90)
+    y = y + lev(ring_in(g.y, 0.30, 'ice', 400), loudness(y, 0.05) - dsp.REF - 7.5)
+    return fade(sat(norm(y, 0.95), 1.25), 0.0004, 1.1)
+
+
+def breath(r):
+    """The white runs together into the ball: a breath in, through the lips, and closed with a touch of glass."""
+    end = 0.35
+    k, n = N(end), N(0.75)
+    m = Lay(0.75)
+    e = scurve(k, [(0, 0), (0.06, 0.25), (0.26, 0.85), (end - 0.02, 1), (end, 0)])
+    f = curve(k, [(0, 380), (0.2, 1100), (end, 5200)], True)
+    air = np.stack([svf(white(k, r), f, 1.6, 'bp') + 0.5 * svf(white(k, r), np.minimum(f * 2.4, 12000), 2.0, 'bp') for _ in range(2)], 1)
+    w = np.linspace(1.5, 0.0, k)[:, None]                                             # from everywhere into one point
+    air = air.mean(1, keepdims=True) + (air - air.mean(1, keepdims=True)) * w
+    m.add(air * e[:, None], 0)
+    s = paper(k, r, 420, e ** 1.5, 1.2, 0.5, 0.9)
+    m.add(s.mean(1, keepdims=True) + (s - s.mean(1, keepdims=True)) * w, -9)
+    m.add(ice_tick(r, 4700, 0.03, 0.4), -13, end)
+    m.add(glass(N(0.38), note('D7'), r, 0.45, 0.001, 0.4), -12, end)
+    return fade(m.y, 0.004, 0.2)
+
+
+def light(r):
+    """A light runs out along six frozen lines: every side branch it passes answers, farther and farther off."""
+    m = Lay(1.7)
+    k = N(0.62)
+    t = T(k)
+    for i, p in enumerate((0.0, 0.62, -0.62, 0.95, -0.95, 0.12)):
+        for c, d in enumerate((2.5, 4.5, 7, 10, 14, 19, 25, 33, 43, 56, 72, 92, 118)):  # metres; worldfold.js, dawn(): 1.5 + 30 s + 1500 s^3
+            s = np.roots([1500, 0, 30, 1.5 - d])
+            at = 0.03 + float(s[np.abs(s.imag) < 1e-6].real.max()) + 0.004 * i + r.uniform(0, 0.006)
+            v = -20 * np.log10(1 + d / 16) - 6 - (0 if i == c % 6 else 3.5)
+            x = glass(N(0.6), (2050 + 210 * c) * r.uniform(0.96, 1.04), r, 0.42, 0.0008, 0.9, 2.0) if (c + i) % 3 == 0 else ice_tick(r, (2300 + 330 * c) * r.uniform(0.92, 1.08), 0.045, 0.5)
+            m.add(x, v, at, p * min(1, d / 12))
+    e = scurve(k, [(0, 0), (0.05, 0.8), (0.18, 1), (0.42, 0.45), (0.62, 0)])
+    air = np.stack([svf(white(k, r), curve(k, [(0, 1700), (0.3, 5200), (0.62, 9000)], True), 3.0, 'bp') for _ in range(2)], 1)
+    m.add(width(air, 1.4) * (e * (0.7 + 0.5 * drift(k, r, 24)))[:, None], -13, 0, win=0.2)
+    return fade(ring_in(m.y, 0.34, 'ice', 600)[:m.n], 0.003, 0.7)
+
+
+def hiss(r):
+    """The powder the sheets drove before them runs out over the valley, on all sides, and lies down."""
+    n = N(4.4)
+    t = T(n)
+    m = Lay(4.4)
+    e = scurve(n, [(0, 0), (0.10, 0.6), (0.38, 1), (1.1, 0.55), (2.3, 0.2), (3.4, 0.05), (4.4, 0)])
+    far = curve(n, [(0, 11000), (0.5, 9000), (1.4, 5200), (2.6, 2900), (4.4, 1500)], True)      # the air takes the high notes, the farther the more
+    x = np.stack([hp(svf(white(n, r), far, 0.6), 900, 1) for _ in range(2)], 1) * np.clip(1 + 0.35 * np.stack([drift(n, r, 7), drift(n, r, 7)], 1), 0.3, 1.8)
+    m.add(x * e[:, None], 0, win=0.2)
+    m.add(svf(powder(n, r, 16000, e, (1700, 8000), 0.12), far, 0.6), -2, win=0.2)
+    for i in range(14):
+        u = 0.3 + 3.2 * r.random()
+        m.add(ice_tick(r, r.uniform(3400, 7000), 0.05, 0.4), -25 - 3 * u, u, r.uniform(-1, 1))
+    w = np.interp(t, [0, 0.6, 1.8, 4.4], [0.3, 1.0, 1.9, 2.1])[:, None]               # it leaves on every side at once
+    y = m.y.mean(1, keepdims=True) + (m.y - m.y.mean(1, keepdims=True)) * w
+    return fade(ring_in(y, 0.05, 'snow', 500)[:n], 0.02, 1.5)
 
 
 def away(r):
@@ -394,7 +463,6 @@ def away(r):
     out = np.zeros((n, 2))
     out[:k] = lev(low, 0)
     place(out, lev(hum, -10), 0)
-    place(out, lev(glass(N(0.024), note('D8'), r, 0.05, 0.001, 0), -20), 0.678)
     out = fade(out[:N(0.71)], 0.006, 0.006)
     return np.concatenate([out, np.zeros((n - len(out), 2))])
 
@@ -501,7 +569,8 @@ def open_(r):
     return fade(y, 0.001, 1.6)
 
 
-MAKE = {'form': form, 'flake': flake, 'crease': crease, 'rise': rise, 'days': days, 'moments': moments, 'away': away, 'note': note_, 'open': open_}
+MAKE = {'form': form, 'flake': flake, 'crease': crease, 'rise': rise, 'days': days, 'moments': moments, 'strike': strike, 'away': away, 'breath': breath, 'note': note_,
+        'light': light, 'open': open_, 'hiss': hiss}
 CHORD = {'a': 'A5', 'b': 'D6', 'c': 'E6', 'd': 'A6'}
 EXACT = {'days': 2.6, 'away': 0.9}
 
@@ -527,7 +596,7 @@ def render(name):
             last = len(pk) - int(np.argmax(pk[::-1] > pk.max() * db(-66)))
             y = fade(y[:last + N(0.02)], 0, 0.05)
         y = norm(y, db(-1))
-        push = {'rise': 5, 'moments': 6, 'open': 7.5, 'days': 5, 'form': 5, 'crease': 5, 'away': 3}.get(name, 0)      # hold the few highest peaks
+        push = {'rise': 5, 'moments': 2, 'strike': 7, 'hiss': 2, 'open': 7.5, 'days': 5, 'form': 5, 'crease': 5, 'away': 3}.get(name, 0)      # hold the few highest peaks
         if push:
             y = limit(y * db(push), db(-1), 0.002, 0.09)
         dsp.save(full, y, 192)
@@ -544,9 +613,9 @@ def sheet(path=None):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    names = ['form', 'leave_a', 'flake', 'crease', 'rise', 'days', 'moments', 'away', 'note', 'open']
-    beats = {'form': (1.03,) + CREASES + (1.96,), 'flake': (1.0,), 'days': DAYS + (2.6,), 'moments': (1.15,), 'away': (0.71,), 'open': THUDS, 'rise': (2.4,), 'crease': (0.7,)}
-    fig, ax = plt.subplots(8, 3, figsize=(21, 21), dpi=75, gridspec_kw=dict(height_ratios=[1, 2.7] * 4, hspace=0.22, wspace=0.09))
+    names = ['form', 'leave_a', 'flake', 'crease', 'rise', 'days', 'moments', 'strike', 'away', 'breath', 'note', 'light', 'open', 'hiss']
+    beats = {'form': (1.03,) + CREASES + (1.96,), 'flake': (1.0,), 'days': DAYS + (2.6,), 'moments': (0.62, 1.17, 1.29), 'breath': (0.35,), 'away': (0.71,), 'open': THUDS, 'rise': (2.4,), 'crease': (0.7,)}
+    fig, ax = plt.subplots(10, 3, figsize=(21, 26), dpi=75, gridspec_kw=dict(height_ratios=[1, 2.7] * 5, hspace=0.22, wspace=0.09))
     for a in ax.flat:
         a.axis('off')
     for i, nm in enumerate(names):
@@ -573,5 +642,5 @@ if __name__ == '__main__':
     if '--sheet' in sys.argv:
         sheet()
     else:
-        for w in want or ['form', 'leave', 'flake', 'crease', 'rise', 'days', 'moments', 'away', 'note', 'open']:
+        for w in want or ['form', 'leave', 'flake', 'crease', 'rise', 'days', 'moments', 'strike', 'away', 'breath', 'note', 'light', 'open', 'hiss']:
             print('LEVEL ' + json.dumps(render(w)), flush=True)

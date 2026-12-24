@@ -111,8 +111,9 @@ export class Spells {
     this.quick(0);
   }
   leftUp() { if (this.holding === 'left') this.let(); }
-  right() {
-    const id = this.spell, g = this.g;
+  great() { if (this.know.has('worldfold')) this.right('worldfold'); } // a key of its own: whatever is chosen stays chosen
+  right(id = this.spell) {
+    const g = this.g;
     if (g.pl.down || this.carry.toss() || this.auto?.keep) return;
     if (g.worldfold?.on && NODES[id]?.arm === 'time') { g.sound.play('ui_back', { v: 0.3, clear: true }); g.ui?.notReady(id); return; } // all of time is inside the fold already
     if (this.carry.on || this.flying) return;

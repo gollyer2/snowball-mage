@@ -1,6 +1,6 @@
 // What the game is about: five fires to put out, a snowflake to grow, a stove to beat. Also the title
 // view, Free Snow and going straight to the boss.
-import { clamp01, damp, smooth, TAU } from '../core/util.js';
+import { clamp, clamp01, damp, smooth, TAU } from '../core/util.js';
 import { setMood } from '../render/sky.js';
 import { heightAt, LAKE, overLake, SITES } from '../world/height.js';
 import { SKILLS } from './memories.js';
@@ -59,7 +59,7 @@ export class Story {
     const text = winter.text({
       when: Date.now(), boss: B?.on ? B.save() : this.wound, pick: this.waitTree, hp: p.down ? 100 : p.hp, less: mode === 'free' ? [...FREE.filter((k) => !s.know.has(k)), ...Object.keys(SKILLS).filter((k) => !g.mem.has(k))] : [],
       world: valley, out: g.hearths.filter((h) => h.counted || (mode === 'free' && h.out)).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
-      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw, mage: g.mem.save(),
+      time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, wait: Math.ceil(s.cd.worldfold || 0), flake: g.fold?.lies, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw, mage: g.mem.save(),
     });
     if (mode === 'long') this.text = text; yield; this.kept = winter.write(mode, text);
   }
@@ -75,7 +75,7 @@ export class Story {
     for (const h of g.hearths) if (w.out.includes(h.s.name)) { h.out = h.counted = true; h.v.z = 0; }
     // Three of the mage's skills once grew on the snowflake. They stay, and their points come back.
     const old = w.know.filter((k) => !NODES[k] && SKILLS[k]); if (!free) g.mem.load(w.mage, old);
-    for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k)), ...s.slots.filter((k) => !w.slots.includes(k))); s.pick = 0;
+    for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k)), ...s.slots.filter((k) => !w.slots.includes(k))); s.pick = 0; s.cd.worldfold = clamp(+w.wait || 0, 0, 90); g.fold.lay(w.flake); // the great fold recharges on, and its snowflake still lies there
     if (free) { for (const k of w.less || []) { s.know.delete(k); g.mem.know.delete(k); } g.mem.tell(); }
     Object.assign(this, { out: this.mode === 'long' ? w.out.length : this.out, flakes: 0, points: w.points + old.length, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
     this.place(w.at[0], w.at[1], w.yaw); this.gain(w.flakes);
@@ -102,7 +102,7 @@ export class Story {
     this.goal = mode === 'long' ? 'Knock each house down onto the stove burning inside it' : '';
     if (left && !left.quiet && !left.pick) this.later(1.8, () => (mode === 'free' ? g.ui.say('Back in the snow', 4.5, 'The valley is as you left it. Backspace puts it back') : g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out < 5 ? `${COUNT[5 - this.out]} left` : left.boss ? `With ${Math.max(1, Math.round(left.boss.hp * 100))}% of his fire left` : 'And he has not gone out')));
     if (mode === 'long' && !left) this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
-    if (mode === 'free' && !left) this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press Backspace to put it back'));
+    if (mode === 'free' && !left) this.later(1.2, () => g.ui.say('Free Snow', 6, 'Every spell is yours, the legendary one too: hold <kbd>G</kbd>. Backspace puts the valley back'));
     if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } const ask = this.ask; this.ask = null; if (!left || left.pick) this.later(0.5, () => { this.waitTree = true; ask ? ask() : g.ui.open('tree'); }); }
     if (left) this.resume(left);
     g.ui.begin(mode, left?.time > 60);
@@ -207,7 +207,7 @@ export class Story {
   }
 
   // Goes on in the finished valley with everything unlocked.
-  stay() { const g = this.g; g.fx.fall.want = 0.5; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.mem.all(); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 5, 'Every spell is yours now. Press Backspace to put the valley back'); g.boss.remain(); }
+  stay() { const g = this.g; g.fx.fall.want = 0.5; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.mem.all(); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 6, 'Every spell is yours now, the legendary one too: hold <kbd>G</kbd>. Backspace puts the valley back'); g.boss.remain(); }
 
   // ----------------------------------------------------------------------------------------- the mage falls
 
@@ -251,7 +251,8 @@ export class Story {
 
   update(dt) {
     const g = this.g; this.t += dt;
-    if (!g.paused) for (let i = this.wait.length - 1; i >= 0; i--) { const w = this.wait[i]; w.t -= dt; if (w.t <= 0) { this.wait.splice(i, 1); w.f(); } }
+    if (!g.paused && !g.worldfold?.on) for (let i = this.wait.length - 1; i >= 0; i--) { // while the valley is folded nothing else begins
+      const w = this.wait[i]; w.t -= dt; if (w.t <= 0) { this.wait.splice(i, 1); w.f(); } }
     if (this.mode === 'title') { this.view(); this.light(dt); return; }
     if (g.paused) return;
     if (g.playing && !this.over) this.time += dt;

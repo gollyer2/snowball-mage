@@ -378,7 +378,8 @@ export class Boss {
   // ------------------------------------------------------------------------------- five winters (worldfold.js)
 
   // Time stands still for him. What he was about to do does not happen any more; he himself stays as he is.
-  hold() { this.unmark(); this.marks = []; this.rings = []; this.grip = this.burn = null; this.knee = 0; this.sunk = this.down ? 1 : 0; this.hop0 = this.hop; this.tip0 = this.tip; this.pull0 = this.a.u.uPull.value.w; }
+  // Is he still climbing out of the ground, he comes up quickly first: it takes him all the same.
+  hold() { if (this.act === 'Climb') { this.do('Idle'); this.up = 1; } this.unmark(); this.marks = []; this.rings = []; this.grip = this.burn = null; this.knee = 0; this.sunk = this.down ? 1 : 0; this.hop0 = this.hop; this.tip0 = this.tip; this.pull0 = this.a.u.uPull.value.w; }
   // How far the winters have pressed him down: 0 as he stood, 1 on his knee.
   bow(k) { this.knee = k; const l = 1 - smooth(0, 0.8, k); this.hop = this.hop0 * l; this.tip = this.tip0 * l; this.a.u.uPull.value.w = this.pull0 * l; }
   // n moments out of his last seconds, none like the other: what he did, with his bones the way they were. f(i, act) is called for each while he
@@ -505,7 +506,7 @@ export class Boss {
     this.rate = damp(this.rate, (1 - this.cold * 0.5) * (1 + this.stage * 0.04), 5, dt);
     t *= this.rate; this.time += t; const real = t;
     if (this.still) t = 0; else if (back) this.replay(dt); else { this.watch(real / this.rate); if (this.grip || this.stiff > 0 || this.down || this.act === 'Rise') this.heldT = this.time; this.suffer(t); if (this.stiff > 0) { if (this.act === 'KneelLoop') this.o.sec -= t; t = 0; } this.live(t); this.held(real); this.sink(real); }
-    this.mix(back ? 0 : t);
+    if (this.up > 0) this.up -= dt; this.mix(back ? 0 : this.up > 0 ? dt : t);
 
     // Body on the ground: the lower of the two feet decides.
     const H = g.world.H, y = Math.min(heightAt(H, this.x + Math.cos(this.yaw) * 1.7, this.z - Math.sin(this.yaw) * 1.7), heightAt(H, this.x - Math.cos(this.yaw) * 1.7, this.z + Math.sin(this.yaw) * 1.7));

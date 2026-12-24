@@ -85,24 +85,24 @@ export class Fold {
     this.wob = k * 26; this.build(0.05 * Math.sin(Math.PI * clamp01(k)) * (k < 1 ? 1 : 0)); this.send(clamp01(sum)); this.rise = k > 0 && k < 1 ? k : 0;
   }
 
-  // The closed world falls into the point p, and past the eye on its way.
-  away(k, p) {
-    if (!this.on) return; const S = U.uFoldS.value; if (p) S.set(p[0], p[1], p[2], 1); const x = clamp01(k), s = Math.exp(-8.2 * Math.pow(x, 1.7)) * (1 - smooth(0.9, 1, x)); S.w = Math.max(s, 1e-4);
+  // The closed world falls into the point p, and past the eye on its way. out: it is a ball now, and all else is night.
+  away(k, p, out) {
+    if (!this.on) return; if (out) { U.uFoldS.value.w = 1e-4; U.uFoldC.value.z = 0; this.none(true); this.rise = 0; return; } const S = U.uFoldS.value; if (p) S.set(p[0], p[1], p[2], 1); const x = clamp01(k), s = Math.exp(-8.2 * Math.pow(x, 1.7)) * (1 - smooth(0.9, 1, x)); S.w = Math.max(s, 1e-4);
     const c = this.g.engine.cam.position, d = Math.hypot(c.x - S.x, c.y - S.y, c.z - S.z), near = ((this.o.r + 38) * s) / d; // the walls are at the eye when this is about one
     U.uFoldC.value.z = near > 1 ? smooth(1.9, 1.05, near) : smooth(0.74, 0.98, near); this.none(x >= 1 || near < 1); this.rise = 0;
   }
 
-  // It opens from the point under the mage's feet: tiny, past us, as large as it was, and the sheets fall flat one after another.
+  // It is there again, half shut, in the dark; a light runs out over it from under the mage's feet (post.js, uDawn), and in that light the sheets fall flat one after another.
   back(k) {
     if (!this.on) return; const x = clamp01(k), pl = this.g.pl, S = U.uFoldS.value; if (!this.foot) { this.foot = [pl.x, heightAt(this.g.world.H, pl.x, pl.z), pl.z]; for (const q of this.bend) q.fill(0.5); }
-    S.set(...this.foot, 1); S.w = Math.exp(-7.6 * Math.pow(1 - clamp01(x / 0.24), 1.6)); this.none(false); U.uFoldC.value.z = 0.55 * (1 - smooth(0, 0.05, x));
+    S.set(...this.foot, 1); this.none(false); U.uFoldC.value.z = 0;
     let sum = 0;
     for (let i = 0; i < 6; i++) {
       const L = 0.23 + 0.08 * ORDER[i], q = x / L, v = q < 1 ? 0.55 * (1 - Math.pow(q, 3)) : 0.030 * Math.exp(-(x - L) * 26) * Math.abs(Math.sin((x - L) * 42));
       for (let j = 0; j < 5; j++) this.bend[i][j] = v * (j ? Math.min(1, 0.55 + 0.45 * (1 - q)) : 1); sum += clamp01(v) / 6;
       if (q >= 1 && !(this.landed & (1 << i))) { this.landed |= 1 << i; this.land(i); }
     }
-    this.build(0); this.send(sum); this.lines = 0.42 * (1 - smooth(0.25, 0.7, x)); this.rise = 0;
+    this.build(0); this.send(sum); this.lines = 0.75 * (1 - smooth(0.3, 0.75, x)); this.rise = 0;
     if (x >= 1) this.off();
   }
 
@@ -124,9 +124,13 @@ export class Fold {
   // The snowflake in the ground of the valley, from the middle outwards, and the last light of the creases sinks into it.
   star(k) {
     const o = this.o, S = U.uStar.value, Q = U.uStarK.value; if (!o) return; if (k <= 0) { S.w = 0; return; }
-    if (!(S.w > 0) || this.cut !== o) { this.cut = o; S.set(o.x, o.z, o.a, clamp(o.r * 1.05 + 32, 72, 90)); Q.set(0, 0, 1, 0); this.old = 0; }
+    if (!(S.w > 0) || this.cut !== o) { this.cut = o; S.set(o.x, o.z, o.a, clamp(o.r + 9, 52, 80)); Q.set(0, 0, 1, 0); this.old = 0; }
     Q.x = clamp01(k) ** 0.8 * (S.w * 1.12 + 6); Q.z = 0.9 * (1 - smooth(0.45, 1, k));
   }
+
+  // For a world that is left and taken up again: where the great snowflake lies, and for how long already.
+  get lies() { const S = U.uStar.value; return S.w > 0 && !this.on ? [S.x, S.y, S.z, S.w, this.old || 0].map((v) => +v.toFixed(2)) : null; }
+  lay(l) { if (!Array.isArray(l) || l.length < 5 || !l.every(Number.isFinite)) return; U.uStar.value.set(l[0], l[1], l[2], l[3]); U.uStarK.value.set(l[3] * 1.12 + 6, 0, 0, 0); this.old = l[4]; }
 
   // ---------------------------------------------------------------------------------------- odds and ends
 

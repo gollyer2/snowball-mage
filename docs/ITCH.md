@@ -33,14 +33,18 @@ the oldest stove of all.
 - **Hold to pack a big one.** Let go, and it stays over your head while you walk, jump and take aim.
   Then turn the wheel: the more you wind up, the further it flies, up to 130 metres. Or climb on and
   ride it.
-- **Seventeen snowball powers.** A fire snowball. A comet. A snowball that stops time, one that rewinds
+- **Eighteen snowball powers.** A fire snowball. A comet. A snowball that stops time, one that rewinds
   it, and a black hole that swallows a barn and spits it out again. Every spell in the game is a snowball.
-- **A mage worth playing.** Skate on ice you lay yourself, run up walls, swing on your scarf, catch a
-  shot and throw it back, leave a snowman in your place. You learn these with Memories, and you earn
+- **One of them has to be won.** The Worldfold Snowball folds the valley like a sheet of paper, lets five
+  winters pass inside, and opens it again as a snowflake eighty metres wide. Your own shadow keeps it, out
+  on the frozen lake, and it knows what you threw last.
+- **A mage worth playing.** Skate on ice you lay yourself, run up walls, throw your scarf round anything you
+  can see, catch a shot and throw it back, leave a snowman in your place. You learn these with Memories, and you earn
   Memories by doing something worth remembering.
 - **Try it before you choose it.** Every spell and skill has a card with a moving picture, and a
   practice field one key away.
-- **Old Cinderbelly.** An iron stove as big as a church, and it can walk.
+- **Old Cinderbelly.** An iron stove as big as a church, and it can walk. It has three lives, and now and
+  then it gets thirsty.
 
 ### Theme: snowball
 
@@ -57,6 +61,7 @@ from far enough away, is a snowball too. If you jump from high enough, so are yo
 | Mouse wheel | Wind up and hurl the big one. With empty hands: choose a spell |
 | Right mouse or Q | Pack the chosen spell the same way |
 | 1 to 9 | Choose a spell |
+| G | Your legendary snowball, once you have won it |
 | Space | Jump, and again in the air |
 | Shift | A quick step through the snow. Hold it to skate |
 | E | Climb onto a big snowball and steer it |

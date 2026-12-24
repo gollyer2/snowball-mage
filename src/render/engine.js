@@ -127,7 +127,7 @@ export class Engine {
 
   // Behind the loading page: the driver builds all programs side by side ...
   async prepare() {
-    this.size(); this.pot = null; this.ripe = false;
+    this.size(); this.pot = null; this.ripe = this.dark = false;
     const { r, post } = this, l = [[this.main, post.scene], [this.over, post.scene], [this.soft, post.soft], [this.shadows, this.c0.t]], held = [], t0 = performance.now();
     this.shadows.traverse((o) => { if (o.material?.userData.two) o.material.userData.flat = true; }); // shadows are cast in the flat valley, always
     for (const [s] of l) s.traverse((o) => { if (o.material?.userData?.late) { held.push([o, o.material]); o.material = null; } });
@@ -139,36 +139,47 @@ export class Engine {
   // The LIVE versions (glsl.js) and whatever else only the great fold and the trial need, while the title is up or somebody plays:
   // first all of it is handed to the driver, a little in every picture; then it is left alone, for asking before it is done would
   // hold everything up; then each is drawn once, as small as a point, folded and in the middle of the years, so that nothing is
-  // left to be done in the great moment. ripe: it is ready.
-  brew() {
-    if (this.ripe) return; const { r, post } = this, t0 = performance.now();
+  // left to be done in the great moment. ripe: the spell is ready. dark: the trial too, which comes after it (all: that one as well).
+  brew(all) {
+    if (this.ripe && (this.dark || !all)) return;
+    try { this.boil(); } catch (e) { console.error(e); if (this.ripe) this.dark = true; this.ripe = true; this.pot = null; this.r.setRenderTarget(null); } // rather one hitch later than no game at all
+  }
+  boil() {
+    const { r, post } = this, gl = r.getContext(), t0 = performance.now(), asks = r.extensions.has('KHR_parallel_shader_compile');
     if (!this.pot) {
-      const list = [], seen = new Set();
-      for (const [s, t] of [[this.main, post.scene], [this.over, post.scene], [this.soft, post.soft]]) s.traverse((o) => { const m = o.material, u = m?.userData; if (u && (u.late || u.two) && !seen.has(m)) { seen.add(m); list.push({ o, m, s, t }); } });
-      this.pot = { list, i: 0, step: 0, t: 0 };
+      const list = [], seen = new Map(), at = [[this.main, () => post.scene], [this.over, () => post.scene], [this.soft, () => post.soft], [this.shadows, () => this.c0.t, () => this.c0.cam]]; // asked for anew each time: another size or quality makes new ones
+      for (const [s, t, c = () => this.cam] of at) s.traverse((o) => {
+        const m = o.material, u = m?.userData; if (!u || !(u.late || (u.two && !u.flat)) || !!u.trial !== this.ripe) return;
+        const l = seen.get(m) || seen.set(m, new Set()).get(m), k = `${!!o.isSkinnedMesh}${!!o.isInstancedMesh}`; if (!l.has(k)) { l.add(k); list.push({ o, m, s, t, c }); } // one material on two kinds of things is two programs
+      });
+      this.pot = { list, i: 0, step: 0, t: t0, t0 };
     }
     const b = this.pot, { list } = b, set = (m, on) => { if (m.userData.late) return; if (on) m.defines.LIVE = 1; else delete m.defines.LIVE; m.needsUpdate = true; };
-    if (b.step === 0) {
-      while (b.i < list.length && performance.now() - t0 < 2.5) { const { o, m, s, t } = list[b.i++], on = !!m.defines.LIVE; if (!on) set(m, true); r.setRenderTarget(t); r.compile(o, this.cam, s); b.list[b.i - 1].p = r.properties.get(m).currentProgram; if (!on) set(m, false); }
-      r.setRenderTarget(null); if (b.i >= list.length) { b.step = 1; b.t = t0; b.i = 0; }
+    if (b.step === 0) { const n = r.info.programs.length; // without that sign only one in every picture: the picture waits for each of them
+      while (b.i < list.length && performance.now() - t0 < 2.5 && (asks || r.info.programs.length === n)) { const q = list[b.i++], { o, m, s } = q, on = !!m.defines.LIVE; if (!on) set(m, true); r.setRenderTarget(q.t()); r.compile(o, q.c(), s); q.p = r.properties.get(m).currentProgram; if (!on) set(m, false); }
+      r.setRenderTarget(null); if (b.i >= list.length) { b.step = 1; b.t = t0; b.i = 0; if (!asks) { b.mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); } }
     } else if (b.step === 1) {
-      const asks = r.extensions.has('KHR_parallel_shader_compile');
-      if (asks ? list.every((q) => q.p?.isReady() ?? true) : t0 - b.t > Math.max(6000, this.took * 1.5)) b.step = 2;
+      // Firefox does not tell when they are done. A mark behind the last of them says that all have been read; what is still being
+      // built then, side by side, takes about a third of the time that all of them took behind the loading page.
+      if (b.mark && (gl.getSyncParameter(b.mark, gl.SYNC_STATUS) === gl.SIGNALED || t0 - b.t > 15000)) { gl.deleteSync(b.mark); b.mark = null; b.t = t0; }
+      if (asks ? list.every((q) => q.p?.isReady() ?? true) || t0 - b.t > 40000 : !b.mark && t0 - b.t > clamp(this.took * 0.35, 1500, 6000)) b.step = 2;
     } else {
       const F = U.uFold.value, A = U.uFoldA.value, C = U.uFoldC.value, Y = U.uYear.value, N = U.uNight.value, was = [F, A, C, Y, N].map((v) => v.clone()), star = U.uStar.value.w, clear = r.autoClear;
-      r.autoClear = false; F.w = 1; A.w = 0.7; C.x = 90; C.y = 1; Y.x = 1; Y.y = 2.4; N.x = 0.5; if (!star) U.uStar.value.w = 80;
-      while (b.i < list.length && performance.now() - t0 < 3) {
-        const { o, m, t } = list[b.i++], on = !!m.defines.LIVE, g = o.geometry, n = g.instanceCount, v = o.visible, c = o.frustumCulled, V = t.viewport.clone(); if (!o.parent) continue;
-        if (!on) set(m, true); o.visible = true; o.frustumCulled = false; if (g.isInstancedBufferGeometry && !(n > 0)) g.instanceCount = 1; t.viewport.set(0, 0, 1, 1);
-        r.setRenderTarget(t); r.render(o, this.cam);
-        t.viewport.copy(V); g.isInstancedBufferGeometry && (g.instanceCount = n); o.visible = v; o.frustumCulled = c; if (!on) set(m, false);
-      }
-      [F, A, C, Y, N].forEach((v, i) => v.copy(was[i])); U.uStar.value.w = star; r.autoClear = clear; r.setRenderTarget(null);
-      if (b.i >= list.length) { this.ripe = true; this.pot = null; }
+      try {
+        r.autoClear = false; A.w = 0.7; C.x = 90; C.y = 1; Y.x = 1; Y.y = 2.4; N.x = 0.5; if (!star) U.uStar.value.w = 80;
+        const seen = (b.seen ||= new Set()), k = seen.size;
+        while (b.i < list.length && performance.now() - t0 < 3 && (asks || seen.size === k)) {
+          const { o, m, s, t: to, c, p } = list[b.i++]; seen.add(p); const t = to(), on = !!m.defines.LIVE, g = o.geometry, n = g.instanceCount, v = o.visible, f = o.frustumCulled, V = t.viewport.clone(); if (!o.parent) continue;
+          if (!on) set(m, true); o.visible = true; o.frustumCulled = false; if (g.isInstancedBufferGeometry && !(n > 0)) g.instanceCount = 1; t.viewport.set(0, 0, 1, 1); F.w = s === this.shadows ? 0 : 1;
+          r.setRenderTarget(t); r.render(o, c());
+          t.viewport.copy(V); g.isInstancedBufferGeometry && (g.instanceCount = n); o.visible = v; o.frustumCulled = f; if (!on) set(m, false);
+        }
+      } finally { [F, A, C, Y, N].forEach((v, i) => v.copy(was[i])); U.uStar.value.w = star; r.autoClear = clear; r.setRenderTarget(null); }
+      if (b.i >= list.length) { if (this.ripe) this.dark = true; this.ripe = true; this.pot = null; }
     }
   }
   // About how many seconds that will still take.
-  get left() { if (this.ripe) return 0; const b = this.pot, all = Math.max(6, (this.took || 0) * 0.0015); return !b || b.step === 0 ? all + 3 : b.step === 1 ? Math.max(1.5, all + 1.5 - (performance.now() - b.t) / 1000) : 1; }
+  get left() { if (this.ripe) return 0; const b = this.pot; return !b ? 10 : b.step === 0 ? (b.i > 5 ? clamp(((performance.now() - b.t0) / 1000 / b.i) * (b.list.length - b.i) + 1, 1, 15) : 10) : b.step === 1 ? clamp(this.took * 0.00035, 2, 6) : 1; }
 
   // Which version is drawn. All of them while the valley is folded or the years run; what shows the old boss as long as he is old,
   // and the ground as long as the great snowflake lies in it.

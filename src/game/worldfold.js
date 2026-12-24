@@ -7,7 +7,9 @@
 import * as THREE from 'three';
 import { clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
 import { Flake } from '../render/flake.js';
-import { Moments } from '../render/moments.js';
+import { FOLD_COL, FOLD_N } from '../render/glsl.js';
+import { Moments, Tracks } from '../render/moments.js';
+import { U } from '../render/glsl.js';
 import { S } from '../render/particles.js';
 import { floorAt, heightAt } from '../world/height.js';
 import { K } from './kinds.js';
@@ -15,14 +17,19 @@ import { facing } from './windows.js';
 
 export const BEATS = { flake: 0, land: 1.0, crease: 1.2, rise: 1.9, days: 4.0, moments: 6.6, strike: 7.75, away: 8.0, past: 8.36, note: 8.95, drop: 9.62, open: 9.85, flat: 11.41, down: 12.35, end: 13.15 };
 const DAYS = [0, 0.72, 1.32, 1.8, 2.18, 2.6]; // when each of the five winters begins
-const FAR = 45, HEAPS = 45, IMAGES = 6, RING = 16, KEPT = 24;
+const FAR = 45, HEAPS = 45, IMAGES = 6, SMALL = 9, RING = 14, KEPT = 24, BALL = 0.38; // BALL: the world in his hand, metres
 const ORDER = [K.snow, K.ice, K.glacier, K.zero, K.moon, K.hole, K.frostfire, K.shock, K.fire, K.comet, K.ember]; // the string of pearls, from white to red
+// The line each kind draws when it strikes: its own colour, deep enough to be seen against all that white.
+const COLD = [0.18, 0.52, 1.1], HOT = [1.35, 0.36, 0.05], TRACK = { [K.snow]: [0.34, 0.60, 1.05], [K.ice]: COLD, [K.glacier]: COLD, [K.zero]: [0.22, 0.75, 1.15], [K.moon]: [0.50, 0.58, 0.80], [K.hole]: [0.07, 0.07, 0.24], [K.frostfire]: [0.06, 0.26, 1.2], [K.shock]: [1.25, 0.42, 0.22], [K.fire]: HOT, [K.comet]: [1.4, 0.52, 0.10], [K.ember]: HOT };
 const over = (a, b, t) => clamp01((t - a) / (b - a));
+
+// The portrait in the dark: from where round him (rad, from his front to his left) · how near · how high the eye and what it looks at · how far before him the middle of the picture is.
+const SHOT = { a0: 1.75, a1: 1.42, d0: 3.1, d1: 2.62, h: 1.5, y: 1.46, f: 0.42, fov: 38 };
 
 export class Worldfold {
   constructor(g) {
-    this.g = g; this.on = false; this.t = 0; this.flows = false; this.thrown = []; this.heaps = []; this.balls = []; this.after = 0;
-    this.flake = new Flake(g.engine); this.past = new Moments(g.engine, g.boss.a, IMAGES);
+    this.g = g; this.on = false; this.t = 0; this.flows = false; this.thrown = []; this.heaps = []; this.balls = []; this.after = 0; this.tip = 0.75; this.roll = 0.26; // how far its front leans up from the eye, how it is turned
+    this.flake = new Flake(g.engine); this.past = new Moments(g.engine, g.boss.a, IMAGES + 1); this.small = new Moments(g.engine, g.foes.pool[0].a, SMALL, 0); this.tracks = new Tracks(g.engine); this.glass = []; this.lights = [];
     this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.q0 = new THREE.Quaternion(); this.q1 = new THREE.Quaternion(); this.m = new THREE.Matrix4(); this.a1 = new THREE.Vector3(); this.a2 = new THREE.Vector3(); this.a3 = new THREE.Vector3();
   }
 
@@ -32,21 +39,28 @@ export class Worldfold {
   begin(e) {
     const g = this.g, H = g.world.H, pl = g.pl; if (this.on || !g.cur) return;
     if (pl.down || g.reversed || (g.boss.on && g.boss.hp <= 0) || !g.playing && !g.input.free) { g.parts.burst(e.p[0], e.p[1], e.p[2], 0.8, { n: 8, lumps: 16 }); if (g.spells.cd.worldfold > 0) g.spells.cd.worldfold = 0; return; } // nobody is there to fold it, or he is falling already
-    const b = g.lock.stove, him = b && Math.hypot(b.x - e.p[0], b.z - e.p[2]) < FAR ? b : null; let x = him ? him.x : e.p[0], z = him ? him.z : e.p[2];
-    const R = Math.hypot(x, z); if (!him && R > 118) { x *= 118 / R; z *= 118 / R; }
-    const dx = pl.x - x, dz = pl.z - z, d = Math.hypot(dx, dz); this.a = d > 0.5 ? Math.atan2(dx, dz) : g.camera.yaw; this.r = clamp(d + 16, 30, 70);
+    const b = g.lock.stove || (g.boss.on && g.boss.act === 'Climb' && g.boss.spheres ? g.boss : null), him = b && Math.hypot(b.x - e.p[0], b.z - e.p[2]) < FAR ? b : null; let x = him ? him.x : e.p[0], z = him ? him.z : e.p[2];
+    const R = Math.hypot(x, z); if (!him && R > 118) { x *= 118 / R; z *= 118 / R; } const D = Math.hypot(pl.x - x, pl.z - z); if (!him && D > 60) { x = pl.x + ((x - pl.x) * 60) / D; z = pl.z + ((z - pl.z) * 60) / D; } // the mage stands on the floor of it, however far he has thrown
+    const dx = pl.x - x, dz = pl.z - z, d = Math.hypot(dx, dz); this.a = d > 0.5 ? Math.atan2(dx, dz) : g.camera.yaw; this.roof = this.under(pl); this.turn0 = null; this.r = clamp(d + 16, this.roof ? 44 : 30, 80);
     this.x = x; this.z = z; this.y = floorAt(H, x, z); this.him = him; this.on = true; this.t = 0; this.done = {}; this.late = 0; this.hand = null; this.o = null; this.lands = 0;
     const s = Math.min(him ? 7 : 0, Math.max(0, d - 4)), c = g.engine.cam.position, l = Math.hypot(c.x - x, c.z - z) || 1; this.f = [x + ((c.x - x) / l) * s, 0, z + ((c.z - z) / l) * s]; // where the eye sees it past the mage this.f[1] = floorAt(H, this.f[0], this.f[2]);
     g.physics.send({ t: 'hush', x, z, r: this.r, sec: 24 }); g.stopped = true; g.hold = g.slowT = 0; g.fx.fall.still = true; g.camera.trauma = Math.min(g.camera.trauma, 0.15);
     if (him) { him.hold(); this.images = him.past(IMAGES, (i) => this.past.keep(i)); }
-    g.fold.onLand = (i) => this.landed(i);
-    g.fold.begin({ x, z, a: this.a, r: this.r }); g.winters.begin({ x, z, a: this.a });
-    g.sound.play('fold_flake', { v: 1, clear: true, spread: 0 }); g.ui?.scene(true);
+    g.camera.free = null; g.fold.onLand = (i) => this.landed(i);
+    g.fold.begin({ x, z, a: this.a, r: this.r }); g.winters.begin({ x, z, a: this.a }); this.hall = null; this.plan(); this.glass = []; this.mid = null;
+    this.say('flake', BEATS.flake); g.ui?.scene(true);
+  }
+
+  // Under a roof he would miss it all: how high that reaches (0: there is none). Then the eye goes out through it and looks from there.
+  under(p) {
+    const s = this.g.sight, y = p.y + 1.9; if (s.cast(p.x, y, p.z, 0, 1, 0, 16, 0.1, true).i < 0) return 0; let top = y + 1;
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const h = s.cast(p.x + i * 2.2, y + 26, p.z + j * 2.2, 0, -1, 0, 26, 0, true); if (h.i >= 0) top = Math.max(top, y + 26 - h.t); }
+    return Math.min(top, p.y + 13);
   }
 
   // Once, when time t has come.
   at(t, name, f) { if (this.t >= t && !this.done[name]) { this.done[name] = true; f(); return true; } return false; }
-  say(name) { this.g.sound.play('fold_' + name, { v: 1, clear: true, spread: 0 }); }
+  say(name, at) { this.g.sound.play('fold_' + name, { v: 1, clear: true, spread: 0, at }); } // at: the second of the spell it belongs to; then it halts where the picture halts (sound.js, follow)
 
   update(dt, L) {
     const { g } = this; this.old(dt); if (!this.on) return; if (dt <= 0) { this.pose(); return; }
@@ -55,19 +69,19 @@ export class Worldfold {
     g.fx.fall.still = !this.flows;
     g.sound.hush?.(t < B.open ? smooth(0, 0.35, t) : 1 - smooth(B.open + 0.4, B.flat + 0.6, t));
     this.first(t);
-    this.at(B.crease, 'crease', () => this.say('crease')); if (t > B.crease && t < B.away) F.creases(over(B.crease, B.rise + 0.05, t));
-    this.at(B.rise, 'rise', () => { this.say('rise'); g.camera.add(0.22); }); if (t > B.rise && t < B.away) F.shut(over(B.rise, B.days + 0.1, t));
-    this.at(B.days, 'days', () => this.say('days')); if (t > B.days - 0.15 && t < B.moments + 0.3) W.run(over(B.days, B.moments, t));
+    this.at(B.crease, 'crease', () => this.say('crease', B.crease)); if (t > B.crease && t < B.away) F.creases(over(B.crease, B.rise + 0.05, t));
+    this.at(B.rise, 'rise', () => { this.say('rise', B.rise); g.camera.add(0.22); }); if (t > B.rise && t < B.away) F.shut(over(B.rise, B.days + 0.1, t));
+    this.at(B.days, 'days', () => this.say('days', B.days)); if (t > B.days - 0.15 && t < B.moments + 0.3) W.run(over(B.days, B.moments, t));
     if (t > B.days) this.winters(t - B.days);
     if (t > B.moments - 0.12 && t < B.away + 0.8) W.still(over(B.moments - 0.12, B.moments + 0.25, t));
-    if (t > B.moments - 0.1 && t < B.away + 0.2) this.moments(t, dt);
-    this.at(B.away, 'away', () => this.say('away')); if (t > B.away && t < B.open + 0.02) this.away(t, dt);
+    this.at(B.days + 0.1, 'wings', () => this.wings()); if (t > B.days + 1.2 && t < B.strike + 0.1) g.windows.open(over(B.days + 1.2, B.moments - 0.12, t));
+    this.lights.length = 0; if (t > B.moments - 0.1 && t < B.past + 0.3) this.moments(t, dt); for (const l of this.lights) L.push(l);
+    this.at(B.away, 'away', () => this.say('away', B.away)); if (t > B.away && t < B.open + 0.02) this.away(t, dt);
     if (t > B.past - 0.02) W.dark(t < B.open ? over(B.past - 0.015, B.past + 0.1, t) : 1 - over(B.open, B.open + 0.5, t));
     if (t > B.open + 0.02) this.open(t, dt);
     this.pose(); this.eye(t); if (this.holds && t < B.open + 0.4) for (const o of g.balls.extra) if (o !== this.o && o === g.powers.third?.b) o.r = 0.001;
-    if (this.lamp) L.push(this.lamp); if (t > B.open + 0.5) { const k = smooth(B.open + 0.5, B.open + 1.3, t) * (1 - over(B.down, B.end, t)), pl = g.pl; L.push([pl.x, pl.y + 2.6, pl.z, 8, 2.2 * k, 2 * k, 1.8 * k]); if (this.him) L.push([this.x + Math.sin(this.a) * 6, this.y + 8, this.z + Math.cos(this.a) * 6, 17, 2.4 * k, 2.4 * k, 2.6 * k]); }
-    const q = this.o; if (q) { const c = g.engine.cam.position, l = Math.hypot(c.x - q.x, c.y - q.y, c.z - q.z) || 1; L.push([q.x, q.y, q.z, 7, 1.5 * this.glow, 1.9 * this.glow, 2.6 * this.glow], [q.x + ((c.x - q.x) / l) * 0.9, q.y + 0.75, q.z + ((c.z - q.z) / l) * 0.9, 3.4, 1.5, 1.8, 2.3]); }
-    if (t >= B.end) this.finish();
+    if (this.lamp) L.push(this.lamp); if (t > B.past) this.shine(t, L);
+    g.sound.follow?.(t); if (t >= B.end) this.finish();
   }
 
   // ------------------------------------------------------------------------------------------- one flake
@@ -81,7 +95,7 @@ export class Worldfold {
     const n = this.a3.set(c.x - p[0], (c.y - p[1]) * 0.6 + D * 0.26, c.z - p[2]).normalize(), x = this.a1.set(sx, 0, sz), y = this.a2.crossVectors(n, x).normalize(); x.crossVectors(y, n);
     this.q0.setFromRotationMatrix(this.m.makeBasis(x, y, n)); this.q0.multiply(this.q.setFromAxisAngle(this.v.set(0, 1, 0), sw * 0.75)).multiply(this.q.setFromAxisAngle(this.v.set(0, 0, 1), Math.PI / 6 + (1 - k) * 1.5));
     x.set(Math.sin(this.a), 0, Math.cos(this.a)); n.set(0, 1, 0); y.crossVectors(n, x); this.q1.setFromRotationMatrix(this.m.makeBasis(x, y, n)); this.q0.slerp(this.q1, lie);
-    const gone = smooth(B.crease + 0.15, B.rise + 0.2, t); this.flake.show(p, r * (1 + gone * 0.5), this.q0, smooth(0, 0.16, t) * (1 - gone), 0.95 + smooth(B.land - 0.05, B.land + 0.12, t) * 0.9 * (1 - gone), clamp(D / 9, 1, 2.1));
+    const gone = smooth(B.crease + 0.15, B.rise + 0.2, t); this.flake.show(p, r * (1 + gone * 0.5), this.q0, smooth(0.4, 0.58, t) * (1 - gone), 0.95 + smooth(B.land - 0.05, B.land + 0.12, t) * 0.9 * (1 - gone), clamp(D / 9, 1, 2.1));
     if (t < B.crease + 0.4) g.camera.after = { p, k: 0.9 * (1 - smooth(B.crease, B.crease + 0.4, t)) };
     this.dim = 0.5 * smooth(0, 0.3, t) * (1 - smooth(B.land + 0.05, B.crease + 0.35, t)); this.lamp = [p[0], p[1] + 0.5, p[2], 11, 0.9 * (1 - gone), 1.5 * (1 - gone), 2.4 * (1 - gone)]; // the whole valley holds its breath, and a little of its light
     this.at(B.land, 'land', () => { g.snow.press(2, f[0], f[2], r * 0.5, 0.03, 0.01); for (let i = 0; i < 14; i++) { const a = Math.random() * TAU; g.parts.dot(S.crystal, f[0], f[1] + 0.1, f[2], Math.cos(a) * r, 0.5 + Math.random(), Math.sin(a) * r, 0.7 + Math.random() * 0.5, 0.05, 0.01, [2, 2.6, 3.2], { drag: 2, pull: 1.4 }); } });
@@ -98,89 +112,190 @@ export class Worldfold {
 
   // ------------------------------------------------------------------------------- every moment at once
 
-  // Which snowballs come back, sorted like pearls on a string. Where fewer were thrown than make a ring, plain ones fill it up.
+  // Which snowballs come back: one of every kind that was thrown, then the latest of them, sorted from white to red like pearls. Where
+  // fewer were thrown than make a ring, plain ones fill it up. Each has its own window, and the place on the ring that lies nearest to it.
   string() {
-    const { g } = this, l = this.thrown.slice(), X = g.balls.extra; while (l.length < 14) l.push({ kind: K.snow, r: 0.2 + Math.random() * 0.5 });
-    l.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.r - b.r); const n = l.length, w = g.windows.list, H = g.world.H;
-    this.balls = l.map((q, i) => {
-      const from = w.length ? w[Math.floor(((i + 0.5) / n) * w.length)].p : [this.x + Math.sin(this.a + i) * 15, this.y + 5, this.z + Math.cos(this.a + i) * 15], r = clamp(0.62 + 0.42 * Math.sqrt(q.r), 0.8, 1.3), o = { x: from[0], y: from[1], z: from[2], r: 0.01, q: [0, 0, 0, 1], kind: q.kind, seed: Math.random(), hot: 0.5, raw: 0 };
-      X.push(o); return { o, r, from: [...from], i, wait: (i * 7 % n) / n * 0.22, u: 0, seat: (i / n) * TAU, spin: 1.5 + Math.random() * 2, ax: Math.random() * TAU };
+    const { g } = this, X = g.balls.extra, all = this.thrown.slice().reverse(), l = []; for (const q of all) if (!l.some((o) => o.kind === q.kind) && l.length < RING) l.push(q); for (const q of all) if (l.length < RING && !l.includes(q)) l.push(q); while (l.length < RING) l.push({ kind: K.snow, r: 0.3 + Math.random() * 0.6 });
+    l.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.r - b.r); const w = g.windows.list, half = RING / 2, V = this.V;
+    this.balls = l.map((q, i) => { // 0 at the lower left, round over the top, the last at the lower right
+      const left = i < half, j = left ? i : RING - 1 - i, o0 = w.find((o) => o.seat === (left ? 1 : -1) * (j + 1)), from = o0 ? o0.p : [V.m[0], V.m[1] + 3, V.m[2]], r = clamp(1.22 + 0.34 * Math.sqrt(q.r), 1.3, 1.66) * V.s, o = { x: from[0], y: from[1], z: from[2], r: 0.01, q: [0, 0, 0, 1], kind: q.kind, seed: Math.random(), hot: 0.6, raw: 0 };
+      X.push(o); return { o, r, from: [...from], i, wait: (half - 1 - j) * 0.04, u: 0, seat: 0.46 + (i / (RING - 1)) * (TAU - 0.92), spin: 1.2 + Math.random(), ax: Math.random() * TAU, tail: [...from], c: TRACK[q.kind] || TRACK[0], p: [...from] };
     });
   }
-  // Slot number a of the ring round him: tilted a little, turning slowly.
-  slot(a, R, out) { const c = Math.sin(a), s = Math.cos(a), T = 0.30; out[0] = this.x + c * R; out[2] = this.z + s * R; out[1] = this.y + 11.6 - (c * Math.sin(this.a) + s * Math.cos(this.a)) * R * T; return out; }
+  // A place on the ring round him, open below by a little, so that he stands free in it. It stands upright before the eye, leaning back, its lower edge beside his feet and its upper one behind and over him.
+  slot(a, R, out) { const V = this.hall || this.V, c = -Math.sin(a) * R, s = -Math.cos(a) * R, L = 0.44; out[0] = V.m[0] + V.r[0] * c + V.f[0] * s * L; out[2] = V.m[2] + V.r[1] * c + V.f[1] * s * L; out[1] = V.m[1] + s * 0.898; return out; }
+
+  // Where the star will stand once the hall is shut, and from where the mage, he under the star and all that comes round him are one
+  // picture. V: e the eye, f ahead, r to the right, D how far he is from it, p and fov how it looks, T half its height, m, R the ring, s how large
+  plan() {
+    const { g } = this, F = g.fold, o = F.o, t = F.tab, W = (FOLD_N + 1) * 4, pl = g.pl, d = Math.max(Math.hypot(pl.x - o.x, pl.z - o.z), 0.1), lean = clamp(F.top - (o.r - 16) - 8, 40, 76), S = Math.sin(o.a), C = Math.cos(o.a), b = clamp(34 - d, 7.4, 12); let top = 0.3;
+    for (const q of F.bend) q.fill(1); F.build(0); for (let q = 0; q < FOLD_COL; q++) { const a = o.a + ((q >> 2) + 0.5) * (TAU / 6), u = t[q * W + FOLD_N * 4], h = t[q * W + FOLD_N * 4 + 1], v = ((q & 3) / 2 - 1) * u * 0.57735, x = -S * lean + Math.sin(a) * u + Math.cos(a) * v, z = -C * lean + Math.cos(a) * u - Math.sin(a) * v; top = Math.max(top, Math.atan2(h - 1.8, Math.max(d + b - x * S - z * C, 1))); } for (const q of F.bend) q.fill(0); F.build(0);
+    let lo = 0.1, hi = 0.8; for (let i = 0; i < 20; i++) { const p = (lo + hi) / 2; if (Math.tan(top - p) > 1.62 * Math.tan(p + 0.03)) lo = p; else hi = p; }
+    let T = Math.tan(lo + 0.03) / 0.51, p = lo; if (T > 0.93) { T = 0.93; p = top - Math.atan(0.83 * T); } const asp = clamp(g.engine.cam.aspect || 1.78, 1.2, 2.4), h = b * clamp(Math.tan(Math.atan(0.91 * T) - p), 0.12, 0.3), side = clamp(0.43 * b * T * asp, 0.8, Math.max(1.2, d * 0.46));
+    this.V = { p, T, fov: (Math.atan(T) * 360) / Math.PI, b, h, side, d };
+    // Under a roof, or with a house in the way, the eye goes up and over it, as far as it has to.
+    const V = this.V; this.out = !!this.roof; this.stand(); if (!this.out && this.seen() && this.reach()) return V;
+    this.out = true; V.side = 0; for (let y = this.roof ? this.roof + 2.6 - Math.max(this.y, pl.y) : h; y < 17; y += 1.8) { V.h = Math.max(h, y); V.p = p - 0.14 * clamp01((V.h - h) / 4); V.b = clamp(V.h / Math.tan(Math.max(Math.atan(T) - V.p - 0.07, 0.2)), b, Math.max(b, this.r - d - 10)); this.stand(); if (this.seen()) break; }
+    return V;
+  }
+  // The same picture from where the mage is now.
+  stand() {
+    const V = this.V, pl = this.g.pl, dx = pl.x - this.x, dz = pl.z - this.z, d = Math.hypot(dx, dz); V.yaw = (d > 1.5 ? Math.atan2(dx, dz) : this.a) + Math.asin(clamp(V.side / Math.max(d, 0.1), 0, 0.5)); const s = Math.sin(V.yaw), c = Math.cos(V.yaw);
+    V.f = [-s, -c]; V.r = [c, -s]; V.e = [pl.x + c * V.side + s * V.b, Math.max(this.y, pl.y) + V.h, pl.z - s * V.side + c * V.b]; V.D = Math.max((this.x - V.e[0]) * V.f[0] + (this.z - V.e[2]) * V.f[1], 9);
+    V.R = clamp(0.60 * V.D * V.T, 9, 24); V.s = clamp(V.R / 11.5, 0.8, 1.9); V.m = [this.x, this.y + V.R * 0.898 + 1.5 * V.s + 0.35, this.z];
+  }
+  // Whether one sees him from there, and whether the eye gets there without going through a wall.
+  seen() { const { e, r } = this.V, y = this.y + (this.him ? 2.6 : 1.2), n = this.him ? 3 : 1.5; let k = 0; for (const o of [-n, 0, n]) { const x = this.x + r[0] * o - e[0], z = this.z + r[1] * o - e[2], v = y - e[1], l = Math.hypot(x, v, z); if (this.g.sight.cast(e[0], e[1], e[2], x / l, v / l, z / l, l, 0, true).t > l - 3) k++; } return k > 1; }
+  reach() { const e = this.V.e, pl = this.g.pl, x = e[0] - pl.x, y = e[1] - pl.y - 1.6, z = e[2] - pl.z, l = Math.hypot(x, y, z); return this.g.sight.cast(pl.x, pl.y + 1.6, pl.z, x / l, y / l, z / l, l + 0.4, 0.16, true).i < 0; }
+  // A place in this picture: x and y in half pictures from the middle of the horizon, z metres ahead.
+  spot(x, y, z) { const V = this.hall || this.V, X = x * V.T * clamp(this.g.engine.cam.aspect || 1.78, 1.2, 2.4) * z; return [V.e[0] + V.f[0] * z + V.r[0] * X, V.e[1] + y * V.T * z, V.e[2] + V.f[1] * z + V.r[1] * X]; }
+
+  // The still snowballs leave the line on which they were thrown and sail out into two wings, so that the way to him is free. Where the
+  // throw was short, more of them split off.
+  wings() {
+    const { g } = this, W = g.windows, n = W.list.length; this.stand(); const V = this.V, half = RING / 2;
+    for (let i = n; i < RING; i++) { const q = n ? W.list[i % n].p : [this.x, this.y + 7, this.z]; W.add([q[0], q[1], q[2]], 0.4, undefined, true); }
+    W.list.forEach((o, i) => { const left = i % 2 === 0, j = i >> 1, a = lerp(0.03, 1.04, j / (half - 1)), z = V.D * 0.80, p = this.spot((left ? -1 : 1) * 0.89 * Math.cos(a), 0.22 + 1.02 * Math.sin(a), z); o.day = left ? 0.03 + (0.44 * j) / (half - 1) : 0.97 - (0.40 * j) / (half - 1); p[1] = Math.max(p[1], floorAt(g.world.H, p[0], p[2]) + 2.4); o.seat = (left ? 1 : -1) * (j + 1); W.glide(o, p, clamp(0.074 * z * V.T, 1.45, 2.5) * (1 - 0.02 * j), 0.05 * i, 1.5, 1.2); });
+  }
 
   moments(t, dt) {
-    const { g } = this, B = BEATS, b = this.him, u = t - B.moments, H = g.world.H;
-    this.at(B.moments - 0.02, 'moments', () => { this.say('moments'); this.string(); });
-    g.windows.open(over(B.moments - 0.1, B.moments + 0.45, t)); this.at(B.strike - 0.05, 'let', () => g.windows.let());
-    // His own last seconds, each on the middle line of one sheet.
+    if (!this.hall) { this.stand(); this.hall = { ...this.V }; } // from now on everything keeps its place, wherever the mage goes
+    const { g } = this, B = BEATS, b = this.him, u = t - B.moments, H = g.world.H, V = this.hall, X = this.tracks;
+    this.at(B.moments - 0.09, 'moments', () => { this.string(); if (!b) this.freeze(); }); this.at(B.moments - 0.02, 'said', () => this.say('moments', B.moments - 0.02)); if (t >= B.past) { this.at(0, 'over', () => { this.sweep(); this.past.hide(); this.small.hide(); this.glass = []; X.begin(); X.end(); g.windows.clear(); }); return; }
+    const mid = this.mid || (b ? b.at('Belly', 0, 2.2, 0.5) : [this.x, this.y + 1.3, this.z]), gone = Math.max(0, t - B.strike - 0.12), burst = this.done.struck ? gone + 1e-3 : 0, breath = smooth(B.strike - 0.22, B.strike, t), lit = 0.15 + 0.9 * breath;
+    // His own last seconds, in a half circle behind him, one after the other, each looking at the one who struck him.
     if (b) for (let i = 0; i < this.images; i++) {
-      const c = this.a + ((i % 2 ? -1 : 1) * (Math.floor(i / 2) + 0.5) * TAU) / 6, R = 17.5 + (i % 3) * 1.1, x = this.x + Math.sin(c) * R, z = this.z + Math.cos(c) * R, k = over(i * 0.085, i * 0.085 + 0.42, u), end = over(B.strike + 0.02, B.strike + 0.2, t);
-      this.past.show(i, x, floorAt(H, x, z) - 0.05, z, c + Math.PI, 1 - (1 - k) ** 2, 1 - end, Math.exp(-u * 3 + i * 0.25) * 0.4 + smooth(B.strike - 0.05, B.strike + 0.06, t) * 1.4);
+      const j = i >> 1, L = i % 2 ? 1 : -1, p = this.spot(L * [0.235, 0.46, 0.70][j], 0, Math.max(V.D, 31) + [10, 3, -5][j]), k = over(i * 0.09, i * 0.09 + 0.42, u), y = floorAt(H, p[0], p[2]) - 0.05, dx = p[0] - this.x, dz = p[2] - this.z, l = Math.hypot(dx, dz) || 1;
+      this.past.show(i, p[0], y, p[2], Math.atan2(V.e[0] - p[0], V.e[2] - p[2]) - L * [0.10, 0.28, 0.42][j], 1 - (1 - k) ** 2, 1, Math.exp(-u * 3 + i * 0.25) * 0.3 + breath * 0.5 * (burst ? Math.exp(-gone * 4) : 1), burst, burst ? [(dx / l) * 1.6, 0.5, (dz / l) * 1.6] : null, 0, [1.12, 1.2, 1.22][j] * clamp(V.D / 36, 1, 1.4));
+      this.lights.push([p[0] - V.f[0] * 3, y + 1.5, p[2] - V.f[1] * 3, 10, 0.75 * k * lit, 1.25 * k * lit, 2 * k * lit]);
     }
-    const mid = b ? b.at('Belly', 0, 2.2, 0.5) : [this.x, this.y + 1.2, this.z], hit = over(B.strike, B.strike + 0.12, t), p = this.p || (this.p = [0, 0, 0]), breath = smooth(B.strike - 0.35, B.strike, t);
-    if (this.done.struck) return;
+    if (b && burst) this.past.show(IMAGES, b.x, b.y + b.hop, b.z, b.yaw, 1, 1, 0.5 * Math.exp(-gone * 4), burst, null, 0.16);
+    this.glass.forEach((q, i) => this.small.show(i, q.x, q.y, q.z, q.yaw, 1 - (1 - over(i * 0.05, i * 0.05 + 0.35, u)) ** 2, 1, breath * 0.6, burst, burst ? q.push : null, 0, 3.3)); // the ice has grown on them for five winters: larger than they were
+    if (this.done.struck) this.lights.push([mid[0], mid[1] + 1, mid[2], 46, 10 * Math.exp(-gone * 7), 13 * Math.exp(-gone * 7), 18 * Math.exp(-gone * 7)]);
+    // Out of its window, on a bow to its place; there it hangs. Then all of them in the same instant.
+    const hit = over(B.strike, B.strike + 0.12, t), still = smooth(0.35, 0.75, u) * (1 - smooth(B.strike - 0.3, B.strike, t)), p = this.p || (this.p = [0, 0, 0]); X.begin(); const turn = -0.34 * Math.exp(-(u + 0.1) * 2.5) - 0.045 * (1.15 - u); // it turns into its place, and at the blow two of them stand left and right before his feet
     for (const q of this.balls) {
-      const { o, from } = q, k = over(q.wait, q.wait + 0.62, u), e = 1 - (1 - k) ** 2.6; q.a = q.seat + this.a + u * 0.42; this.slot(q.a, 8.4 + breath * 1.8, p);
-      const up = 4 * k * (1 - k), sx = Math.cos(q.a), sz = -Math.sin(q.a); let x = lerp(from[0], p[0], e) + sx * up * 2.2, y = lerp(from[1], p[1], e) + up * 2.4, z = lerp(from[2], p[2], e) + sz * up * 2.2;
-      if (hit > 0) { const h = hit * hit; x = lerp(x, mid[0], h * 0.86); y = lerp(y, mid[1], h * 0.86); z = lerp(z, mid[2], h * 0.86); }
-      o.x = x; o.y = y; o.z = z; o.r = q.r * smooth(0, 0.35, k); q.u += dt * q.spin * (1 + breath * 5); const s = Math.sin(q.u / 2); o.q = [Math.sin(q.ax) * s, 0.8 * s, Math.cos(q.ax) * s, Math.cos(q.u / 2)]; const l = Math.hypot(...o.q); for (let j = 0; j < 4; j++) o.q[j] /= l; o.hot = 0.5 + breath * 0.7;
+      const { o, from } = q, k = over(q.wait, q.wait + 0.42, u + 0.06); this.slot(q.seat + turn, V.R * (1 + breath * 0.07), p); const way = [lerp(from[0], p[0], 0.42) - V.f[0] * 5 * V.s, Math.max(from[1], p[1]) + 1.5, lerp(from[2], p[2], 0.42) - V.f[1] * 5 * V.s], bow = (e, j) => (1 - e) * (1 - e) * from[j] + 2 * e * (1 - e) * way[j] + e * e * p[j], e = 1 - (1 - k) ** 2.2, was = 1 - (1 - Math.max(0, k - 0.30)) ** 2.2;
+      let x = bow(e, 0), y = bow(e, 1), z = bow(e, 2); const c = q.c;
+      if (k > 0 && k < 1) { const m = (e + was) / 2, M = [0, 1, 2].map((j) => 2 * bow(m, j) - (bow(was, j) + [x, y, z][j]) / 2); X.add([bow(was, 0), bow(was, 1), bow(was, 2)], M, [x, y, z], q.r * 0.62 * smooth(0, 0.3, k), 0.8 * (1 - smooth(0.7, 1, k)), c); }
+      if (hit > 0 || this.done.struck) {
+        const s = [x, y, z], at = (w) => s.map((v, j) => lerp(v, mid[j], w * 0.90)), w = this.done.struck ? 1 : hit * hit, tail = clamp01((t - B.strike - 0.055) / 0.15) ** 1.4, a = at(tail), h = at(w), l = q.shown || a; q.shown = this.done.struck ? h : [...h]; [x, y, z] = h; X.add(a, a.map((v, j) => (v + l[j]) / 2), l, q.r * 0.85, 1 - smooth(0.55, 1, tail), c); // l: where the ball is drawn in this picture, one behind
+      }
+      if (this.done.struck) continue; o.x = x; o.y = y; o.z = z; o.r = q.r * smooth(0, 0.45, k); q.u += dt * q.spin * (1 - 0.8 * still + breath * 4); const s = Math.sin(q.u / 2); o.q = [Math.sin(q.ax) * s, 0.8 * s, Math.cos(q.ax) * s, Math.cos(q.u / 2)]; const l = Math.hypot(...o.q); for (let j = 0; j < 4; j++) o.q[j] /= l; o.hot = 0.6 + breath * 0.6;
     }
-    if (hit >= 1) { this.done.struck = true; this.strike(mid); }
+    if (this.done.struck) this.blaze(mid, gone); X.end(); if (hit >= 1 && !this.done.struck) { this.done.struck = true; this.mid = mid; this.strike(mid); }
+    this.dim = this.done.struck ? 0.26 * (1 - smooth(0.02, 0.26, gone)) : 0.26 * smooth(B.strike - 0.5, B.strike - 0.05, t); // before the blow the hall holds its breath once more
   }
-  // All of them in the same instant. One white moment, no cloud: hardly anybody sees more than that each of them has struck him.
+  // The light of the blow: a star with six points like the one overhead, white, right on him. It is there at once and goes out slowly.
+  blaze(mid, u) {
+    const c = this.g.engine.cam, e = c.matrixWorld.elements, V = this.hall || this.V, k = Math.exp(-u * 5.5), w = V.D * V.T; if (k < 0.02) return; const l = (0.62 + 0.38 * smooth(0, 0.07, u)) * w; const near = [0, 1, 2].map((i) => mid[i] + (e[12 + i] - mid[i]) * 0.16);
+    for (let i = 0; i < 12; i++) { const a = (i * TAU) / 12 + Math.PI / 2, long = i % 2 === 0 ? 1 : 0.42, L = l * long * (i === 0 ? 1.15 : 1), x = Math.cos(a) * L, y = Math.sin(a) * L, tip = [0, 1, 2].map((j) => near[j] + e[j] * x + e[4 + j] * y); this.tracks.add(tip, tip.map((v, j) => (v + near[j]) / 2), near, w * (long === 1 ? 0.052 : 0.036) * (0.5 + 0.5 * k), Math.min(1, k * 1.25), [1.1, 1.5, 2.2]); }
+  }
+  // Without him it is the small ones who stand there, clear as glass.
+  freeze() {
+    const { g } = this, l = [...g.foes.by.values()].filter((f) => f.x !== undefined && f.last !== 4 && Math.hypot(f.x - this.x, f.z - this.z) < this.r).sort((a, b) => Math.hypot(a.x - this.x, a.z - this.z) - Math.hypot(b.x - this.x, b.z - this.z)), all = []; for (const f of l) if (all.length < SMALL && !all.some((q) => Math.hypot(q.x - f.x, q.z - f.z) < 5)) all.push(f); // whoever stands too close to another stays under his snow
+    this.glass = all.map((f, i) => { this.small.take(i, f.a); const dx = f.x - this.x, dz = f.z - this.z, d = Math.hypot(dx, dz) || 1; return { f, x: f.x, y: f.y, z: f.z, yaw: f.yaw, push: [(dx / d) * 1.6, 1, (dz / d) * 1.6] }; });
+  }
+  // All of them in the same instant: he, and every moment of him, break into large clear splinters, and time holds these in the air. Through
+  // the snow under him a ring runs out. No cloud.
   strike(mid) {
-    const { g } = this, b = this.him, seen = new Set(); let n = 0;
+    const { g } = this, b = this.him, seen = new Set(), at = [this.x, this.y, this.z]; this.say('strike');
+    if (b) this.past.take(IMAGES, b.a);
     for (const { o } of this.balls) {
-      const p = [o.x, o.y, o.z], d = [o.x - mid[0], 0.3, o.z - mid[2]], l = Math.hypot(...d) || 1; d.forEach((v, i) => { d[i] = v / l; });
-      if (n < 6 && !seen.has(o.kind)) { seen.add(o.kind); n++; g.shells.burst(p, { r: o.r, q: o.q, seed: o.seed, kind: o.kind, k: 8, d, floor: this.y, life: 1.15, hot: 1, heat: 1.2 }); g.impacts.star(p, o.kind === K.fire || o.kind === K.comet || o.kind === K.ember ? [1, 0.45, 0.13] : [0.55, 0.85, 1], 1.7, 0.25); } else for (let i = 0; i < 7; i++) g.parts.bit(g.parts.lump, 0, p[0], p[1], p[2], d[0] * 7 + (Math.random() - 0.5) * 9, 2 + Math.random() * 7, d[2] * 7 + (Math.random() - 0.5) * 9, 0.05 + Math.random() * 0.13, 0.7);
+      if (seen.size >= 5 || seen.has(o.kind)) continue; seen.add(o.kind); const d = [o.x - mid[0], 0.6, o.z - mid[2]], l = Math.hypot(...d) || 1; d.forEach((v, i) => { d[i] = v / l; }); g.shells.burst([o.x, o.y, o.z], { r: o.r * 0.9, q: o.q, seed: o.seed, kind: o.kind, k: 11, d, floor: this.y, life: 0.9, hot: 1, heat: 1.2 });
     }
-    this.sweep(); g.flash(1.1); g.camera.add(0.85); g.camera.punch(-6); g.fx.wave(mid, 60, 1.7, 0.5); if (b) b.flash = 1;
+    g.impacts.surge(at, { from: b ? 5 : 1.5, R: Math.min(this.r - 2, 36), h: 1.5, T: 1.15, n: 260, size: 1.1 }); g.impacts.surge(at, { from: b ? 4 : 1, R: Math.min(this.r - 6, 24), h: 0.7, T: 1.3, n: 0, wait: 0.12 });
+    this.sweep(true); g.flash(0.24); g.impacts.star(mid, [0.8, 1, 1.35], 7 * this.hall.s, 0.5); g.camera.add(0.7); g.camera.punch(-6); g.fx.wave(mid, 60, 1.7, 0.5); g.windows.shut(); if (b) b.flash = 0.8;
   }
-  sweep() { const X = this.g.balls.extra; for (const q of this.balls) { const i = X.indexOf(q.o); if (i >= 0) X.splice(i, 1); } this.balls = []; }
+  sweep(tracks) { const X = this.g.balls.extra; for (const q of this.balls) { const i = X.indexOf(q.o); if (i >= 0) X.splice(i, 1); } if (!tracks) this.balls = []; } // tracks: the balls are gone, the lines they drew are still there
 
   // ------------------------------------------------------------------------------- small enough to hold
 
   // The open hand, and the place over it.
   palm(dt) {
     const { g } = this, m = g.mage, b = m.b('HandL'), pl = g.pl, p = this.p2 || (this.p2 = [0, 0, 0]); if (b) this.v.setFromMatrixPosition(b.matrixWorld); else this.v.set(pl.x, pl.y + 1.3, pl.z);
-    const s = Math.sin(m.yaw), c = Math.cos(m.yaw); p[0] = lerp(this.v.x, pl.x + s * 1.08 + c * 0.2, 0.85); p[1] = clamp(this.v.y + 0.36, pl.y + 1.12, pl.y + 1.3); p[2] = lerp(this.v.z, pl.z + c * 1.08 - s * 0.2, 0.85); // well before him, so that his face is free
+    const s = Math.sin(m.yaw), c = Math.cos(m.yaw); const f = Math.max((this.v.x - pl.x) * s + (this.v.z - pl.z) * c + 0.35, 1.02); p[0] = pl.x + s * f + c * 0.14; p[1] = clamp(this.v.y + 0.3, pl.y + 1.24, pl.y + 1.34); p[2] = pl.z + c * f - s * 0.14; // right over the open mitten, and his face is free
     const h = this.hand; if (!h) return (this.hand = [...p]); for (let i = 0; i < 3; i++) h[i] = Math.abs(p[i] - h[i]) > 4 ? p[i] : damp(h[i], p[i], 11, dt); return h;
   }
   away(t, dt) {
-    const { g } = this, B = BEATS, h = this.palm(dt), k = over(B.away, 8.72, t), pl = g.pl;
-    this.at(B.away + 0.05, 'hold', () => { g.mage.act('Hand', { from: 0, len: B.drop - B.away + 0.2 }); });
-    g.fold.away(k, h); if (t < B.past + 0.5) g.white = Math.max(t < B.past ? g.white : 0, 1.5 * smooth(B.past - 0.09, B.past - 0.01, t) * (1 - smooth(B.past + 0.04, B.past + 0.24, t))); // one soft white moment; behind it the eye is already somewhere else
+    const { g } = this, B = BEATS, m = g.mage; if (t > B.past) { m.aimT = 0; m.face = this.a + Math.PI; if (!this.done.dark) { m.yaw = m.face; m.twist = m.pitch = 0; this.hand = null; } this.serve(1 - smooth(B.drop - 0.02, B.drop + 0.12, t)); } // behind the white he turns to the middle of the valley
+    const h = this.palm(dt), pl = g.pl, out = t > B.past, f = this.foot || (this.foot = [0, 0, 0]);
+    this.at(B.away + 0.05, 'hold', () => { g.mage.act('Halt', { from: 0, len: 0.9 }); }); const hd = g.mage.shot; if (hd?.name === 'Halt' && t < B.drop - 0.03) hd.t = Math.min(hd.t, 0.29); // the open hand stays under it until he lets it fall
+    if (t < B.drop) g.fold.away(over(B.away, 8.72, t), h, out); if (out) g.white = 0; else this.shutEye(t); // behind the white paper the eye is already somewhere else
     this.at(B.past, 'dark', () => { g.physics.send({ t: 'foldDark' }); g.shells.clear(); g.parts.clear(); g.blast.clear(); g.fx.clear(); }); // whatever was still in the air is outside of the world now
-    if (t > B.past) {
-      this.at(0, 'ball', () => { this.o = { x: h[0], y: h[1], z: h[2], r: 0.01, q: [0, 0, 0, 1], kind: K.fold, seed: 0.37, hot: 1, raw: 0, wide: 0.6, lit: 1 }; g.balls.extra.push(this.o); }); const o = this.o, u = t - B.past;
-      o.r = 0.34 * (1 + 1.6 * Math.exp(-u * 8)); const c = g.engine.cam.position; o.q = facing([c.x - o.x, c.y - o.y + 0.2, c.z - o.z], 0.26 - (1 - smooth(-0.1, B.drop - B.past + 0.25, u)) * TAU); o.wide = lerp(0.6, 1.35, smooth(0, 0.3, u)); o.hot = 0.85 + 0.9 * Math.exp(-u * 4); this.glow = 1.2 + 3 * Math.exp(-u * 5);
-      const w = over(B.drop, B.open + 0.02, t), f = this.foot || (this.foot = [0, 0, 0]); f[0] = pl.x + Math.sin(g.mage.yaw) * 0.75; f[2] = pl.z + Math.cos(g.mage.yaw) * 0.75; f[1] = Math.max(floorAt(g.world.H, f[0], f[2]), pl.y - 0.4);
-      o.x = lerp(h[0], f[0], w); o.z = lerp(h[2], f[2], w); o.y = lerp(h[1] + Math.sin(u * 2.4) * 0.02, f[1] + 0.2, w * w);
-      this.at(B.note, 'note', () => this.say('note'));
+    if (out) {
+      this.at(0, 'ball', () => { this.o = { x: h[0], y: h[1], z: h[2], r: BALL, q: [0, 0, 0, 1], kind: K.fold, seed: 0.37, hot: 1, raw: 0, wide: 0.6, lit: 1 }; g.balls.extra.push(this.o); }); const o = this.o, u = t - B.past, c = g.engine.cam.position, k = over(0, B.open - B.past, u);
+      // An evening passes in it while he looks: the last gold, the sun goes, the windows are lit, the moon comes over the lake.
+      o.hour = lerp(0.40, 0.79, k); o.q = facing([c.x - o.x, c.y - o.y + this.tip * Math.hypot(c.x - o.x, c.z - o.z), c.z - o.z], this.roll - (1 - (1 - k) ** 2) * 0.7);
+      let n = 0; for (let i = 0; i < 6; i++) n += lerp(0.4, 1, 0.5 + 0.5 * Math.sin(U.uTime.value * 1.05 + i * 0.55 + o.seed * 20)) / 6; o.wide = (lerp(0.9, 2.3, smooth(0.12, 0.5, u)) * 0.72) / n; o.lit = 1; o.hot = 0.8; // its creases breathe: here they stay open
+      const w = over(B.drop, B.open - 0.02, t); const sy = Math.sin(g.mage.yaw), cy = Math.cos(g.mage.yaw); f[0] = pl.x + sy * 0.85 + cy * 0.75; f[2] = pl.z + cy * 0.85 - sy * 0.75; f[1] = Math.max(floorAt(g.world.H, f[0], f[2]), pl.y - 0.4);
+      o.x = lerp(h[0], f[0], w); o.z = lerp(h[2], f[2], w); o.y = lerp(h[1] + Math.sin(u * 2.4) * 0.015, f[1] + BALL * 0.85, w * w);
+      this.at(B.note, 'note', () => this.say('note')); this.iris(t);
     }
-    this.at(B.open, 'open', () => this.say('open'));
+    if (t > B.drop) { g.fold.back(0); this.dawn(t); }
+    this.at(B.past + 0.01, 'breath', () => this.say('breath', B.past + 0.01)); this.at(B.open - 0.03, 'light', () => this.say('light', B.open - 0.03)); this.at(B.open, 'open', () => this.say('open', B.open));
+  }
+  // Six leaves of white paper shut before the eye, as the sheets did over the valley: the last one sees of it is how it falls into his hand.
+  shutEye(t) {
+    const { g } = this, B = BEATS, u = g.engine.post.u, k = over(B.away + 0.05, B.past - 0.05, t), h = this.hand; if (k <= 0 || !h) return; const v = this.v.set(h[0], h[1], h[2]).project(g.engine.cam);
+    u.uIris.value.set(clamp(v.x / 2 + 0.5, 0.2, 0.8), clamp(v.y / 2 + 0.5, 0.2, 0.8), 1.45 * (1 - k ** 1.35), 0.5 + (1 - k) * 0.9); u.uIrisK.value.set(1, 0, 1 - smooth(B.past - 0.055, B.past - 0.01, t), 1);
+  }
+  // The open mitten under the ball: fingers forward, the palm up, whatever the pose does with it. Where a pose stands still nobody writes the bone anew, so its own turn is kept and taken as the start.
+  serve(k) {
+    const m = this.g.mage, b = m.b('HandL'), f = m.b('FingersL'), h = m.b('ThumbL'); if (k <= 0 || !b || !f || !h) return;
+    const w = this.wrist || (this.wrist = { was: new THREE.Quaternion(), set: new THREE.Quaternion(), m: new THREE.Matrix4(), x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() }), { x, y, z } = w, s = Math.sin(m.yaw), c = Math.cos(m.yaw), up = -0.1;
+    if (b.quaternion.equals(w.set)) b.quaternion.copy(w.was); else w.was.copy(b.quaternion);
+    x.copy(f.position).normalize(); y.copy(h.position).addScaledVector(x, -h.position.dot(x)).normalize(); z.crossVectors(x, y); this.q0.setFromRotationMatrix(w.m.makeBasis(x, y, z)).invert(); // the hand's own axes: fingers, thumb, palm
+    x.set(s * Math.cos(up), Math.sin(up), c * Math.cos(up)); y.set(c, 0, -s); z.crossVectors(x, y); this.q1.setFromRotationMatrix(w.m.makeBasis(x, y, z)).multiply(this.q0);
+    b.parent.getWorldQuaternion(this.q0).invert(); b.quaternion.slerp(this.q0.multiply(this.q1), k); w.set.copy(b.quaternion); b.updateMatrixWorld(true);
+  }
+  // The white closes like an iris with six sides, turns, and runs together into the ball: where its edge stops, the ball is.
+  iris(t) {
+    const { g } = this, B = BEATS, u = g.engine.post.u, I = u.uIris.value, J = u.uIrisK.value, o = this.o, c = g.engine.cam; if (!o || t > B.past + 0.47) { J.x = 0; return; }
+    const v = this.v.set(o.x, o.y, o.z), D = v.distanceTo(c.position), R = o.r / Math.sqrt(Math.max(D * D - o.r * o.r, 0.01)) / Math.tan((c.fov * Math.PI) / 360) / 2; v.project(c); const k = over(B.past + 0.01, B.past + 0.36, t), e = lerp(k * k * (3 - 2 * k), 1 - (1 - k) ** 2.2, 0.55), wide = 1.9;
+    I.set(v.x / 2 + 0.5, v.y / 2 + 0.5, wide * Math.pow((R * 1.02) / wide, e), 0.5 - (1 - e) * 1.15); J.set(1 - smooth(B.past + 0.345, B.past + 0.46, t), smooth(0.62, 1, k), smooth(0.02, 0.3, k), 0);
+  }
+  // The light that runs out from the ball: first only as far as it shines while it falls, then along the six lines over the whole valley.
+  dawn(t) {
+    const { g } = this, B = BEATS, u = g.engine.post.u, D = u.uDawn.value, Q = u.uDawnK.value, f = this.foot, s = t - (B.open - 0.03); if (!f || t < B.drop || t > B.flat) { Q.set(0, 0, 0, 0); return; }
+    const far = s < 0 ? lerp(0.2, 1.5, over(B.drop, B.open, t)) : 1.5 + 30 * s + 1500 * s * s * s;
+    D.set(f[0], f[1], f[2], far); Q.set(1 - smooth(0.62, 1.0, s), smooth(-0.05, 0.05, s) * (1 - smooth(0.45, 1.0, s)), this.a, s < 0 ? 0.01 : 1 + 70 * s + 700 * s * s);
   }
   drop() { const X = this.g.balls.extra, i = X.indexOf(this.o); if (i >= 0) X.splice(i, 1); this.o = null; this.glow = 0; }
+  // Who is lit by what, from the dark on. The only light in the dark is the world in his hand, in the colour of its hour; behind him a little of the night, so that hat and cloak stand out of it.
+  shine(t, L) {
+    const { g } = this, B = BEATS, pl = g.pl, q = this.o, s = Math.sin(g.mage.yaw), c = Math.cos(g.mage.yaw), m = g.mage; const T = m.tint; T[0] = 0.62; T[1] = 0.56; T[2] = 0.42; m.glow = Math.min(m.glow, t < B.open + 0.6 ? 0.22 : 0.4); // his staff only glimmers
+    const at = (f, l, y, r, k, C) => L.push([pl.x + s * f + c * l, pl.y + y, pl.z + c * f - s * l, r, C[0] * k, C[1] * k, C[2] * k]);
+    if (q) {
+      const u = t - B.past, n = smooth(0.46, 0.58, q.hour), k = 0.9 + 1.5 * Math.exp(-u * 6), C = [lerp(2.3, 0.85, n), lerp(1.75, 1.35, n), lerp(1.35, 2.3, n)], e = g.engine.cam.position, l = Math.hypot(e.x - q.x, e.y - q.y, e.z - q.z) || 1; L.push([q.x, q.y + 0.1, q.z, 5, C[0] * k * 1.7, C[1] * k * 1.7, C[2] * k * 1.7]);
+      const kl = 0.95 + 1.6 * Math.exp(-u * 5); L.push([q.x + ((e.x - q.x) / l) * 1.0 + s * 0.75, q.y + 1.05, q.z + ((e.z - q.z) / l) * 1.0 + c * 0.75, 2.6, 2.0 * kl, 2.15 * kl, 2.4 * kl]); // and one that makes a round white body of it
+      at(0.75, 1.25, 1.95, 3.2, 0.55, C); at(-1.3, -0.9, 2.5, 4.5, 1, [0.35, 0.75, 1.9]); at(-1.2, 1.3, 0.8, 3.5, 0.7, [0.25, 0.5, 1.4]);
+    }
+    if (t > B.open - 0.05) { // cold white from the snow under him, then the gold of the day that comes in
+      const u = t - B.open, f = this.foot, k = smooth(-0.05, 0.06, u) * (1 - smooth(0.35, 1.1, u)), d = smooth(0.12, 0.45, u) * (1 - smooth(0.6, 1.3, u)); if (k > 0) { L.push([f[0], f[1] + 0.55, f[2], 6, 1.2 * k, 1.7 * k, 2.4 * k]); at(-1.0, 1.7, 2.1, 5, k * 0.7, [1.5, 1.9, 2.5]); } if (d > 0) at(-1.4, 1.2, 3, 6, d, [2.6, 2.0, 1.1]);
+    }
+    const w = smooth(B.open + 0.9, B.open + 1.5, t) * (1 - over(B.down, B.end, t)); if (w > 0 && this.him) L.push([this.x + s * -6, this.y + 8, this.z + c * -6, 17, 2.2 * w, 2.3 * w, 2.6 * w]);
+  }
+
+  dark() { this.g.mage && (this.g.mage.face = null); const u = this.g.engine.post.u; u.uIrisK.value.x = 0; u.uDawnK.value.set(0, 0, 0, 0); }
 
   // ---------------------------------------------------------------------------------------- it opens
 
   open(t) {
-    const { g } = this, B = BEATS; this.at(0, 'out', () => { const o = this.o || g.pl, q = g.parts; for (let i = 0; i < 34; i++) { const a = Math.random() * TAU, v = 1.5 + Math.random() * 3.5; q.bit(q.lump, 0, o.x, o.y, o.z, Math.sin(a) * v, 1 + Math.random() * 3, Math.cos(a) * v, 0.015 + Math.random() * 0.045, 0.8); q.dot(S.crystal, o.x, o.y, o.z, Math.sin(a) * v, 0.6 + Math.random() * 2, Math.cos(a) * v, 0.9, 0.05, 0.01, [2.4, 3, 3.8], { drag: 1.6, pull: 1.5 }); } this.drop(); g.camera.punch(5); });
-    const k = over(B.open, B.open + 1.56, t); if (k < 1) g.fold.back(k); else this.at(0, 'whole', () => g.fold.back(1)); g.fold.star(over(B.open + 0.5, B.flat + 0.1, t)); g.winters.end(over(B.open + 0.05, B.flat - 0.1, t));
+    const { g } = this, B = BEATS; const o = this.o; if (o) { const q = smooth(B.open, B.open + 0.16, t); o.r = BALL * (1 - q); o.y = this.foot[1] + o.r * 0.85; if (q >= 1) this.drop(); } this.dawn(t); // it goes into the snow without a sound, and becomes light
+    const k = over(B.open, B.open + 1.56, t); if (k < 1) g.fold.back(k); else this.at(0, 'whole', () => g.fold.back(1)); g.fold.star(over(B.open + 0.3, B.flat + 0.1, t)); g.winters.end(over(B.open + 0.05, B.flat - 0.1, t));
     this.at(B.flat, 'done', () => this.free());
   }
   // One of the six sheets lies flat again.
   landed(i) {
-    const { g } = this, a = this.a + (((i % 6) + 0.5) * TAU) / 6, H = g.world.H, q = g.parts; this.lands++; g.camera.add(0.26); g.camera.punch(0.8);
+    const { g } = this, a = this.a + (((i % 6) + 0.5) * TAU) / 6, H = g.world.H, q = g.parts; if (++this.lands === 6) this.say('hiss'); g.camera.add(0.26); g.camera.punch(0.8);
     for (let j = 0; j < 46 * q.quality; j++) { const w = a + (Math.random() - 0.5) * 1.05, R = this.r * (0.75 + Math.random() * 0.4), x = this.x + Math.sin(w) * R, z = this.z + Math.cos(w) * R, v = 3 + Math.random() * 6; q.bit(q.lump, 0, x, heightAt(H, x, z) + 0.1, z, -Math.sin(w) * v, 1.5 + Math.random() * 4, -Math.cos(w) * v, 0.04 + Math.random() * 0.12, 1.5); }
   }
   // The valley lies flat again. Time goes on, and only now is it told to him what these five winters have cost.
   free() { const { g } = this, b = this.him; g.physics.send({ t: 'foldEnd', far: this.r + HEAPS }); if (b && g.boss.on) b.foldEnd(); }
   finish() {
-    const { g } = this; this.on = this.flows = this.holds = false; this.years = 0; this.after = 4.5;
-    g.fold.back(1); g.fold.star(1); g.winters.end(1); g.fold.onLand = null; g.sound.hush?.(0); g.windows.clear(); this.past.hide(); this.flake.hide(); this.drop(); this.sweep(); this.thrown = [];
+    const { g } = this; this.on = this.flows = this.holds = false; this.years = 0; this.after = 4.5; g.fx.fall.still = !!g.stopped; // and the snow falls again
+    g.fold.back(1); g.fold.star(1); g.winters.end(1); g.fold.onLand = null; g.sound.hush?.(0); g.windows.clear(); this.past.hide(); this.small.hide(); this.glass = []; this.flake.hide(); this.drop(); this.dark(); this.sweep(); this.thrown = [];
     for (const f of g.foes.pool) f.sh = undefined; g.ui?.scene(false);
   }
 
@@ -188,7 +303,7 @@ export class Worldfold {
 
   // Puts a figure where the folded valley has taken the place it stands on.
   carry(root, x, y, z, yaw) {
-    const F = this.g.fold, o = F.at([x, y, z]), u = F.at([x, y + 1, z]), f = F.at([x + Math.sin(yaw), y, z + Math.cos(yaw)]); if (!o || !u || !f || o[0] === x && o[1] === y && o[2] === z && u[1] === y + 1) return 1;
+    const F = this.g.fold, o = F.at([x, y, z]), u = F.at([x, y + 1, z]), f = F.at([x + Math.sin(yaw), y, z + Math.cos(yaw)]); if (!o || !u || !f) return 1; if (this.t > BEATS.drop && Math.abs(o[0] - x) + Math.abs(o[1] - y) + Math.abs(o[2] - z) + Math.abs(u[1] - y - 1) < 1e-4) { root.position.set(x, y, z); root.quaternion.setFromAxisAngle(this.a1.set(0, 1, 0), yaw); root.scale.setScalar(1); return 1; } if (o[0] === x && o[1] === y && o[2] === z && u[1] === y + 1) return 1;
     const Y = this.a2.set(u[0] - o[0], u[1] - o[1], u[2] - o[2]), Z = this.a3.set(f[0] - o[0], f[1] - o[1], f[2] - o[2]), s = Y.length(); if (!(s > 1e-5) || !Number.isFinite(s)) return 0; Y.multiplyScalar(1 / s); const X = this.a1.crossVectors(Y, Z).normalize(); Z.crossVectors(X, Y);
     root.position.set(o[0], o[1], o[2]); root.quaternion.setFromRotationMatrix(this.m.makeBasis(X, Y, Z)); root.scale.setScalar(s); return s;
   }
@@ -200,7 +315,7 @@ export class Worldfold {
       if (f.x === undefined || f.last === 4) continue; const R = Math.hypot(f.x - this.x, f.z - this.z), mine = R < this.r + HEAPS; if (t > B.rise && R > this.r || moved) { const s = gone ? 0 : this.carry(f.a.root, f.x, f.y, f.z, f.yaw); if (s <= 0.002) { f.a.root.visible = false; for (const c of f.a.shadows) c.visible = false; f.sh = false; } else f.a.settle(); }
       if (!mine) continue; const Lk = f.a.u.uLook.value; Lk.x = Math.max(Lk.x, smooth(0, 0.35, age)); if (t > B.open) { f.a.root.visible = false; }
       let h = this.heaps.find((q) => q.id === id); if (!h && age > 0.05) { const o = { x: f.x, y: f.y, z: f.z, r: 0.01, q: [0, Math.random(), 0, 1], kind: K.snow, seed: Math.random(), raw: 0.55 }; const l = Math.hypot(...o.q); o.q = o.q.map((v) => v / l); h = { id, o, p: [f.x, f.y, f.z], t: 0 }; this.heaps.push(h); g.balls.extra.push(o); }
-      if (h) h.k = age;
+      if (h) h.k = age; const q = this.glass.length && this.glass.find((o) => o.f === f); if (q) { f.a.root.visible = false; for (const c of f.a.shadows) c.visible = !this.done.struck; f.sh = !this.done.struck; if (h) h.k = this.done.past || t > B.past ? age : age * (1 - smooth(B.moments - 0.1, B.moments + 0.25, t)); }
     }
     for (const h of this.heaps) if (h.id !== undefined) { const o = h.o, r = 0.74 * (h.k || 0), y = h.p[1] + r * 0.42 - 0.2; o.r = Math.max(0.01, r); [o.x, o.y, o.z] = [h.p[0], y, h.p[2]]; const R = Math.hypot(h.p[0] - this.x, h.p[2] - this.z); if (R > this.r || moved) { if (gone) o.r = 0.001; else { const a = g.fold.at([h.p[0], y, h.p[2]]), u = g.fold.at([h.p[0], y + 1, h.p[2]]); [o.x, o.y, o.z] = a; o.r *= clamp(Math.hypot(u[0] - a[0], u[1] - a[1], u[2] - a[2]), 0, 1); } } }
   }
@@ -217,27 +332,38 @@ export class Worldfold {
 
   // ------------------------------------------------------------------------------------------- the eye
 
-  // Looks up and opens wide while the hall closes overhead, comes back to him for his moments, and closes in on the ball in the dark.
+  // Goes back, up and out wide while the hall closes overhead, until everything lies in one picture; stays there; and closes in on the ball in the dark.
   eye(t) {
-    const { g } = this, B = BEATS, C = g.camera, pl = g.pl, d = Math.hypot(this.x - pl.x, this.z - pl.z), to = Math.atan2(pl.x - this.x, pl.z - this.z) + Math.asin(clamp(2.3 / (d + 0.1), 0, 0.5)); if (g.fly || C.free) return;
-    if (t > B.rise - 0.1 && t < B.moments - 0.25) C.guide = { k: 1, pitch: 0.30, yaw: d > 5 && t > B.rise + 0.3 ? to : undefined, back: 3.2, up: 1.5, side: 1.3, fov: 80, q: 2.4 };
-    else if (t >= B.moments - 0.25 && t < B.away + 0.15) C.guide = { k: 1, pitch: clamp(Math.atan2(7.2, d) - 0.05, 0, 0.45), yaw: d > 5 ? to : undefined, back: 1.8, up: 1.2, side: 1.5, fov: 76, q: 4.5 };
+    const { g } = this, B = BEATS, C = g.camera, pl = g.pl, d = Math.hypot(this.x - pl.x, this.z - pl.z); if (g.fly || C.free) return;
+    if (this.out && t > B.rise - 0.1 && t < B.past) { // out through the roof; the mouse still turns the eye
+      this.stand(); const V = this.V, o = this.turn0 || (this.turn0 = [C.yaw, C.pitch]), w = V.yaw + C.yaw - o[0], p = clamp(V.p + C.pitch - o[1], -1.3, 1.3), c = Math.cos(p);
+      const e = V.e, y = Math.max(e[1], heightAt(g.world.H, e[0], e[2]) + 1); C.film = { p: [e[0], y, e[2]], look: [e[0] - Math.sin(w) * c, y + Math.sin(p), e[2] - Math.cos(w) * c], fov: V.fov, k: over(B.rise - 0.1, B.rise + 1.7, t) };
+    } else if (t > B.rise - 0.1 && t < B.away + 0.15) { this.stand(); const V = this.V, far = V.b / Math.cos(V.p); C.guide = { k: 1, pitch: V.p, yaw: d > 2 ? V.yaw : undefined, back: far - C.want, up: V.h - C.up + Math.sin(V.p) * far, side: V.side - C.side, fov: V.fov, q: 1.55 }; } // one single slow movement, and then it stands
     if (t > B.away - 0.4 && t < B.past) C.low = (this.hand ? this.hand[1] : pl.y + 1.2) + 1.3 - 3 * (1 - smooth(B.away - 0.4, B.away + 0.15, t)); // the ground comes up to the height of the hand
     if (t < B.past) return;
-    // In the dark: slowly round to where one sees the face, the open hand and what floats over it. Then up like a crane, until the
-    // whole flake lies in the picture, him in the middle of it. Then back into the player's own hands.
-    const u = over(B.past, B.open, t), m = g.mage.yaw, w = m + lerp(2.15, 1.02, u * (2 - u) * 0.35 + smooth(0, 1, u) * 0.65), q = this.hand || [pl.x, pl.y + 1.6, pl.z], P = [pl.x + Math.sin(w) * 3.9, pl.y + 1.55, pl.z + Math.cos(w) * 3.9], Q = [lerp(pl.x, q[0], 0.5), pl.y + 1.32, lerp(pl.z, q[2], 0.5)];
-    P[1] = Math.max(P[1], heightAt(g.world.H, P[0], P[2]) + 0.6); let fov = 44;
-    const c = smooth(B.open + 0.02, B.open + 1.35, t); if (c > 0) {
-      const R = Math.max(d, 24) + 22, hi = 33 + (t - B.open) * 0.7, X = [this.x + Math.sin(this.a) * R, 0, this.z + Math.cos(this.a) * R]; X[1] = Math.max(Math.max(this.y, pl.y) + hi, heightAt(g.world.H, X[0], X[2]) + 9); const s = 1 - (1 - c) ** 1.6;
-      P[0] = lerp(P[0], X[0], s); P[1] = lerp(P[1], X[1], c); P[2] = lerp(P[2], X[2], s); const l = smooth(0.12, 1, c); Q[0] = lerp(Q[0], lerp(this.x, X[0], 0.1), l); Q[1] = lerp(Q[1], this.y + 1.5, l); Q[2] = lerp(Q[2], lerp(this.z, X[2], 0.1), l); fov = lerp(44, 62, l);
+    // In the dark: near to the ball and to the face that looks at it, slowly nearer still. When it falls the eye goes back and shows his feet and the
+    // snow around them; then up like a crane, until the whole flake lies in the picture, and back into the player's own hands.
+    const u = over(B.past, B.open, t), m = g.mage.yaw, q = this.hand || [pl.x, pl.y + 1.3, pl.z], T = this.shotT || SHOT, w = m + lerp(T.a0, T.a1, u * (2 - u)), D = lerp(T.d0, T.d1, smooth(0, 1, u) * 0.6 + u * 0.4), P = [pl.x + Math.sin(m) * T.f + Math.sin(w) * D, pl.y + T.h, pl.z + Math.cos(m) * T.f + Math.cos(w) * D], Q = [pl.x + Math.sin(m) * T.f, pl.y + T.y, pl.z + Math.cos(m) * T.f];
+    let fov = T.fov; const z = smooth(B.drop - 0.16, B.open + 0.24, t); if (z > 0) { const w2 = lerp(w, m + 2.5, z), D2 = lerp(D, 7.6, z); P[0] = pl.x + Math.sin(m) * T.f * (1 - z) + Math.sin(w2) * D2; P[2] = pl.z + Math.cos(m) * T.f * (1 - z) + Math.cos(w2) * D2; P[1] = lerp(P[1], pl.y + 2.1, z); Q[1] = lerp(Q[1], pl.y + 1.9, z); Q[0] += Math.sin(m) * z * 1.2; Q[2] += Math.cos(m) * z * 1.2; fov = lerp(fov, 60, z); } // round behind him, so that one sees the sheets fall
+    P[1] = Math.max(P[1], heightAt(g.world.H, P[0], P[2]) + 0.6); void q;
+    const c = smooth(B.open + 0.38, B.flat + 0.06, t); if (c > 0) {
+      const A = clamp(this.r + 9, 52, 80), R = A * 1.22, hi = A * 0.97 + (t - B.open) * 0.6, az = this.clearSky(R), X = [this.x + Math.sin(az) * R, 0, this.z + Math.cos(az) * R]; X[1] = Math.max(Math.max(this.y, pl.y) + hi, heightAt(g.world.H, X[0], X[2]) + 9); const s = 1 - (1 - c) ** 1.5;
+      P[0] = lerp(P[0], X[0], s); P[1] = lerp(P[1], X[1], c); P[2] = lerp(P[2], X[2], s); const l = smooth(0.12, 1, c), F = A * 0.42; Q[0] = lerp(Q[0], this.x + Math.sin(az) * F, l); Q[1] = lerp(Q[1], this.y, l); Q[2] = lerp(Q[2], this.z + Math.cos(az) * F, l); fov = lerp(fov, 62, l);
     }
     const e = smooth(0, 0.55, over(B.down, B.end, t)) * 0.75; Q[0] = lerp(Q[0], pl.x, e); Q[1] = lerp(Q[1], pl.y + 1.2, e); Q[2] = lerp(Q[2], pl.z, e); // on the way home it keeps the mage in sight
-    C.film = { p: P, look: Q, fov, k: 1 - over(B.down, B.end, t) };
+    C.film = { p: P, look: Q, fov, k: (1 - over(B.down, B.end, t)) ** 1.6 }; // it comes in softly, down to nothing
+  }
+
+  // From which side one looks down: behind him, unless a tower stands before the eye there.
+  clearSky(R) {
+    if (this.cs && this.cs[0] === this.x && this.cs[1] === this.a) return this.cs[2]; let best = this.a, low = 1e9;
+    for (const o of [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8]) { const a = this.a + o, x = this.x + Math.sin(a) * R, z = this.z + Math.cos(a) * R; let c = Math.abs(o) * 0.9; for (const s of this.g.world.structs) if (s.count > 60) { const d = Math.hypot(s.x - x, s.z - z); c += Math.max(0, 1 - d / 58) * 5; } if (c < low) { low = c; best = a; } }
+    this.cs = [this.x, this.a, best]; return best;
   }
 
   clear() {
-    const { g } = this, was = this.on; this.on = this.flows = this.holds = false; this.t = this.after = 0; this.done = {}; this.thrown = []; this.sweep(); this.drop(); this.dim = 0; this.lamp = null; const X = g.balls.extra; for (const h of this.heaps) { const i = X.indexOf(h.o); if (i >= 0) X.splice(i, 1); } this.heaps = []; this.years = 0;
-    this.flake.hide(); this.past.hide(); g.fold.onLand = null; g.sound.hush?.(0); if (was) g.sound.unfold?.(); if (g.boss) g.boss.knee = 0; g.camera.guide = null; if (was) { g.camera.led.fill(0); g.camera.lead.fill(0); g.camera.turned = 0; g.ui?.scene(false); for (const f of g.foes.pool) f.sh = undefined; }
+    const { g } = this, was = this.on; this.on = this.flows = this.holds = false; this.t = this.after = 0; this.done = {}; this.thrown = []; this.sweep(); this.drop(); this.dark(); this.dim = 0; this.lamp = null; const X = g.balls.extra; for (const h of this.heaps) { const i = X.indexOf(h.o); if (i >= 0) X.splice(i, 1); } this.heaps = []; this.years = 0;
+    this.flake.hide(); this.past.hide(); this.small.hide(); this.tracks.begin(); this.tracks.end(); this.glass = []; g.fold.onLand = null; g.sound.hush?.(0); if (was) g.sound.unfold?.(); if (g.boss) g.boss.knee = 0; if (was && g.boss?.root) { g.boss.root.scale.setScalar(1); g.boss.a.show(!!(g.boss.on || g.boss.still)); } // broken off while the world was in his hand: nobody else gives the stove its size back
+    g.camera.guide = null; if (was) { g.camera.led.fill(0); g.camera.lead.fill(0); g.camera.turned = 0; g.ui?.scene(false); for (const f of g.foes.pool) f.sh = undefined; }
   }
 }

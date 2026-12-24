@@ -1,7 +1,7 @@
 // What happens to the picture between the scene and the screen: soft shade in the corners, light
 // shafts, powder clouds at half size, glow, grading, clean edges.
 import * as THREE from 'three';
-import { HEAD, LIGHT, U } from './glsl.js';
+import { FOLD_COL, FOLD_N, HEAD, LIGHT, U } from './glsl.js';
 
 const VS = 'varying vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }';
 
@@ -34,6 +34,8 @@ export class Post {
       uCamM: { value: new THREE.Matrix4() },
       uWave: { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, 0, 0)) }, uAspect: { value: 1 }, uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLensZ: { value: new THREE.Vector3() },
       uGrade: { value: new THREE.Vector4(1, 0, 0, 0) }, uCold: { value: 0 }, uHurt: { value: 0 }, uWhite: { value: 0 }, uFade: { value: 0 }, uSharp: { value: 0.35 }, uVolK: { value: 1 }, uAOk: { value: 1 }, uGlowK: { value: 1 }, uEase: { value: 1 }, uRewind: { value: 0 }, uStage: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uIris: { value: new THREE.Vector4(0, 0, 0, 0) }, uIrisK: { value: new THREE.Vector4(0, 0, 0, 0) },   // the white that closes into the ball: middle on the screen, size in heights, turn · there, how round, how much one sees that it is paper, 1: the other way round, leaves that shut round a hole
+      uDawn: { value: new THREE.Vector4(0, 0, 0, 0) }, uDawnK: { value: new THREE.Vector4(0, 0, 0, 0) },   // the light that opens the world again: where it began, how far it is · how much is still hidden, its strength, direction of an arm, how far the lines have run
     };
     const u = { ...U, ...this.u };
     const LIN = 'uniform vec2 uZ; float lin(float d){ return uZ.x*uZ.y/(uZ.y-d*(uZ.y-uZ.x)); }';
@@ -55,10 +57,24 @@ export class Post {
     this.mBlur = pass(`varying vec2 vUv; uniform highp sampler2D uHalf; uniform sampler2D uCol; uniform vec2 uHalfPx;
       void main(){ float z=textureLod(uHalf,vUv,0.).r,s=0.,w=0.; for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){ vec2 p=vUv+(vec2(x,y)+.5)*uHalfPx; float k=exp(-abs(textureLod(uHalf,p,0.).r-z)*7./(.25+z*.03)); s+=texture2D(uCol,p).r*k; w+=k; } gl_FragColor=vec4(w>.01?s/w:texture2D(uCol,vUv).r); }`, u);
     this.mVol = pass(`${HEAD}${LIGHT} varying vec2 vUv; uniform highp sampler2D uHalf; uniform vec2 uTan; uniform mat4 uCamM;
-      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float in_=uFold.w*uFoldA.w, L=min(textureLod(uHalf,vUv,0.).r*k,mix(120.,330.,in_));
+      // In the closed hall: the column of light that comes down through the star, six-pointed in section, soft at its edges, and beside it clear air.
+      // Only the piece of the ray inside the column is walked along, so few steps are enough and nothing grains.
+      float inStar(vec2 q){ vec2 m; float u,w,c=foldSheet(q,m,u,w); int a=int(c)%${FOLD_COL}; return mix(texelFetch(uFoldT,ivec2(${FOLD_N},a),0).x,texelFetch(uFoldT,ivec2(${FOLD_N},(a+1)%${FOLD_COL}),0).x,fract(c))*(1.-.30*clamp((uFoldA.w-.6)*2.5,0.,1.))-u; }
+      vec3 column(vec3 rd,float L,float j){
+        vec3 s=uSun; if(s.y<.03) return vec3(0.); float zs=max(uFoldS.w,1e-3), R=(uFoldA.y*.44+3.)*zs; vec3 C=uFoldS.xyz+(vec3(uFold.x+uFoldL.x,uFold.z+uFoldC.w,uFold.y+uFoldL.y)-uFoldS.xyz)*zs, o=uCam-C;
+        float a=dot(o,s), b=dot(rd,s); vec3 p=o-s*a, d=rd-s*b; float A=max(dot(d,d),1e-5), B=dot(p,d), Q=B*B-A*(dot(p,p)-R*R); if(Q<=0.) return vec3(0.); Q=sqrt(Q);
+        float t0=max((-B-Q)/A,0.), t1=min((-B+Q)/A,L); if(rd.y>1e-3) t1=min(t1,(C.y-uCam.y)/rd.y); if(t1<=t0) return vec3(0.);
+        vec3 e1=normalize(cross(s,vec3(0.,0.,1.))), e2=cross(s,e1); const int N=26; float dt=(t1-t0)/float(N), S=0.;
+        for(int i=0;i<N;i++){ vec3 P=uCam+rd*(t0+(float(i)+j)*dt); float l=(C.y-P.y)/s.y, q=inStar((P.xz-C.xz+s.xz*l)/zs), v=smoothstep(-.7,1.1,q); if(v<=0.) continue; v*=.20+1.45*exp(-q*q*.11); v*=smoothstep(-6.,58.*zs,l); /* its skin is brighter than its heart: so one sees its edges, and what stands in it stays clear; and it does not veil the star */
+          vec3 h=(uShM0*vec4(P,1.)).xyz; vec2 e=abs(h.xy-.5); if(max(e.x,e.y)<.485&&h.z<1.) v*=.25+.75*texture(uShT0,h); // whoever stands in it draws his shade through it
+          vec2 y=vec2(dot(P,e1),dot(P,e2)); S+=v*(.80+.34*nz(y*.11+vec2(l*.010+uTime*.05,-l*.007))+.14*nz(y*.42-vec2(l*.02,uTime*.09))); }
+        S=1.-exp(-S*dt/zs*.085); return uSunCol*vec3(.94,.98,1.05)*S*(.46+.20*pow(sat(b),4.))*(1.-.25*uNight.x);
+      }
+      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float in_=uFold.w*uFoldA.w, shut=smoothstep(.55,.95,in_), L=min(textureLod(uHalf,vUv,0.).r*k,mix(120.,330.,in_));
+        if(shut>=1.){ gl_FragColor=vec4(column(rd,L,fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))),1.); return; }
         float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float s=0.,pt=0.; const int N=26;
         for(int i=0;i<N;i++){ float f=(float(i)+j)/float(N); float t=f*f*L; vec3 P=uCam+rd*t; float d=.35+.65*exp(-max(P.y+2.,0.)*.055); d*=.75+.5*nz(P.xz*.06+vec2(uTime*.12,P.y*.09)); d=mix(d,.55+.30*nz(P.xz*.05+vec2(uTime*.05,P.y*.04)),in_); s+=sunQuick(P)*d*(t-pt); pt=t; }
-        float c=max(dot(rd,uSun),0.); float ph=.10+.9*pow(c,6.)+.55*c*c; ph+=in_*1.5; /* the only sun in the closed hall is this one beam */ gl_FragColor=vec4(uFogSun*s*.0034*ph,1.); }`, u, { defines: { LIVE: 1 } });
+        float c=max(dot(rd,uSun),0.); float ph=.10+.9*pow(c,6.)+.55*c*c; vec3 o=uFogSun*s*.0034*ph*(1.-shut); if(shut>0.) o+=column(rd,L,j)*shut; gl_FragColor=vec4(o,1.); }`, u, { defines: { LIVE: 1 } });
     this.mVolBlur = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; void main(){ vec3 c=vec3(0.); for(int y=-2;y<=1;y++) for(int x=-2;x<=1;x++) c+=texture2D(uCol,vUv+(vec2(x,y)+.5)*uPx).rgb; gl_FragColor=vec4(c/16.,1.); }`, u);
     // Drawn over the solid scene: shade multiplied in, shafts and powder laid on top.
     this.mShade = pass(`varying vec2 vUv; uniform sampler2D uAO; uniform float uAOk; void main(){ float a=texture2D(uAO,vUv).r; a=mix(1.,a,uAOk); gl_FragColor=vec4(mix(vec3(.10,.11,.20),vec3(1.),a),1.); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, transparent: true });
@@ -71,7 +87,7 @@ export class Post {
       void main(){ vec3 a=g(vec2(-2.,2.)),b=g(vec2(0.,2.)),c=g(vec2(2.,2.)),d=g(vec2(-2.,0.)),e=g(vec2(0.)),f=g(vec2(2.,0.)),h=g(vec2(-2.,-2.)),i=g(vec2(0.,-2.)),j=g(vec2(2.,-2.)),k=g(vec2(-1.,1.)),l=g(vec2(1.,1.)),m=g(vec2(-1.,-1.)),n=g(vec2(1.,-1.));
         gl_FragColor=vec4(e*.125+(a+c+h+j)*.03125+(b+d+f+i)*.0625+(k+l+m+n)*.125,1.); }`, { ...u, uFirst: { value: 0 } });
     this.mUp = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform float uK; void main(){ vec3 c=texture2D(uCol,vUv).rgb*4.; for(int i=0;i<4;i++){ vec2 o=vec2(i<2?1.:-1.,(i&1)==0?1.:-1.); c+=texture2D(uCol,vUv+o*uPx).rgb; c+=2.*texture2D(uCol,vUv+(i<2?vec2(o.y,0.):vec2(0.,o.y))*uPx).rgb; } gl_FragColor=vec4(c/16.*uK,1.); }`, { ...u, uK: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
-    this.mGrade = pass(`${HEAD} varying vec2 vUv; varying float vG; uniform sampler2D uCol,uBloom,uWide; uniform float uWideN; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uEase,uRewind; uniform vec4 uStage; uniform vec2 uTan; uniform mat4 uCamM; uniform vec4 uGrade; uniform vec4 uLens[3]; uniform vec3 uLensZ; uniform highp sampler2D uDepth; ${LIN}
+    this.mGrade = pass(`${HEAD} varying vec2 vUv; varying float vG; uniform sampler2D uCol,uBloom,uWide; uniform float uWideN; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uEase,uRewind; uniform vec4 uStage, uIris, uIrisK, uDawn, uDawnK; uniform vec2 uTan; uniform mat4 uCamM; uniform vec4 uGrade; uniform vec4 uLens[3]; uniform vec3 uLensZ; uniform highp sampler2D uDepth; ${LIN}
       // Straight through the middle, a soft toe, a long shoulder; bright colours lean to white late.
       vec3 film(vec3 x){ float pk=max(x.r,max(x.g,x.b)); x=mix(x,vec3(dot(x,vec3(.3,.55,.15))),smoothstep(1.4,9.,pk)*.55);
         const float m=.22,S0=.532,S1=.532,C2=1./(1.-.532); vec3 w0=1.-smoothstep(vec3(0.),vec3(m),x),w2=step(vec3(S0),x),w1=1.-w0-w2; vec3 T=m*pow(max(x,vec3(1e-6))/m,vec3(1.30)),S=1.-(1.-S1)*exp(-C2*(x-S0)); x=T*w0+x*w1+S*w2;
@@ -90,6 +106,11 @@ export class Post {
         c=(c+gl/(1.+A*1.6))/(1.+A*2.1);
         // the mage's picture: whatever lies behind and before falls into the night
         if(uStage.x>.0){ float z=lin(textureLod(uDepth,vUv,0.).r); vec3 P=(uCamM*vec4((vUv*2.-1.)*uTan*z,-z,1.)).xyz-uStage.yzw; float q=smoothstep(1.05,2.7,length(P.xz)), l=dot(c,vec3(.25,.6,.15)); c=mix(c*mix(1.,.86,uStage.x*smoothstep(.5,1.,l)),vec3(.0045,.0078,.0265)+min(l,1.2)*vec3(.0105,.0185,.053),q*uStage.x); }
+        // Where the small world has touched the snow the light runs out along six lines of frost. What it has not reached yet is still outside of the world.
+        if(uDawnK.x+uDawnK.y>.0){ float dz=textureLod(uDepth,vUv,0.).r; if(dz<.9999995){ float z=lin(dz); vec3 P=(uCamM*vec4((vUv*2.-1.)*uTan*z,-z,1.)).xyz-uDawn.xyz; float l=length(P), h=length(P.xz), an=atan(P.x,P.z)-uDawnK.z, a=an-floor(an*.95492966+.5)*1.04719755, x=h*cos(a), y=abs(h*sin(a));
+          float ra=uDawn.w*(1.+.9*pow(.5+.5*cos(an*6.),7.)), in_=max(smoothstep(ra*1.03,ra*.66,l),smoothstep(3.6,2.6,h)*smoothstep(.16,.42,P.y)), w=max(.011,z*.00115), run=uDawnK.w, gr=max(smoothstep(.34,.12,P.y),smoothstep(3.5,6.,l));
+          float s=(exp(-y*y/(w*w))+.10/(1.+y*y/(w*w*30.)))*smoothstep(run,run*.86,x)*(1.+3.*exp(-max(run-x,0.)/(run*.05+.2))), rt=x-y*.57735, q=log(max(rt,.02)/.55)/.36, i=max(floor(q+.5),0.), xn=.55*exp(i*.36), Lb=xn*(mod(i,2.)<.5?.26:.44)*smoothstep(xn,xn*1.45,run), al=y*1.1547, r2=(rt-xn)*.866/w;
+          s+=exp(-r2*r2)*smoothstep(Lb,Lb*.93,al)*.75; c=mix(c,mix(vec3(.0026,.0044,.0115),c,in_),uDawnK.x); float f=(l-ra*.93)/(ra*.13+.12); c+=vec3(.62,.86,1.28)*(s*1.7+exp(-f*f)*.42)*uDawnK.y*gr*smoothstep(uDawn.w*7.,uDawn.w*2.,l); } }
         vec2 e=(vUv-.5)*vec2(min(uAspect/1.6,1.),1.); float vg=1.-dot(e,e)*.62; c*=vg;
         // stopped time: colour drains to a cold glassy blue away from the middle
         float g=dot(c,vec3(.25,.6,.15)); c=mix(c,g*vec3(.62,.82,1.22)+vec3(0.,.004,.012),uCold*.82);
@@ -98,7 +119,13 @@ export class Post {
         c=film(c);
         // blue lifts into the shadows, a little warmth into the lights
         float l=dot(c,vec3(.2126,.7152,.0722)); c+=vec3(-.004,.000,.012)*(1.-smoothstep(0.,.35,l)); c*=mix(vec3(1.),vec3(1.025,1.,.968),smoothstep(.4,.95,l));
-        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c=mix(c,vec3(.90,.95,1.),uFoldC.z); c*=1.-uFade;
+        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c=mix(c,vec3(.90,.95,1.),uFoldC.z);
+        // The white closes like an iris: a sheet with six sides, folded six times, turns and runs together into the ball in his hand. Outside of its edge it is night already.
+        if(uIrisK.x>.0){ vec2 v=(vUv-uIris.xy)*vec2(uAspect,1.); float l=length(v)+1e-5, R=uIris.z, an=atan(v.x,v.y)-uIris.w, s=floor(an*.95492966+.5), a=an-s*1.04719755, b=.5235988-abs(a), hx=mix(l*cos(a),l,uIrisK.y), px=1.3/float(textureSize(uCol,0).y), k=uIrisK.z, ho=uIrisK.w, in_=smoothstep(px,-px,(hx-R)*(1.-2.*ho)), R0=mix(R,.62,ho);
+          float x=l*cos(b), y=l*sin(b), rt=x-y*.57735, w1=R0*.006+px, cr=exp(-y*y/(w1*w1)), br=0.; for(int i=0;i<4;i++){ float xn=R0*(.30+.19*float(i))*(1.+ho*.6), d=(rt-xn)*.866/(R0*.0035+px*.8); br+=exp(-d*d)*smoothstep(R0*.20,R0*.19,y*1.1547); }
+          float f=.5+.5*cos(s*1.04719755+uIris.w-2.3); f=f*.72+.28*step(0.,a); vec3 w=vec3(.90,.95,1.)*mix(vec3(1.),mix(vec3(.60,.74,.95),vec3(1.05,1.03,1.),f),k); w=mix(w,vec3(.36,.56,.92),(cr*.75+br*.45)*k); w+=(1.-w)*exp(-pow((hx-R+mix(R*.015,-.009,ho))/(mix(R*.016,.008,ho)+px),2.))*mix(k,1.,ho);
+          vec3 o=ho>.5?c*(1.-.5*exp(-max(R-hx,0.)/.030)):c+vec3(.34,.56,1.)*(.55*exp(-max(hx-R,0.)/(R*.020+px*2.))+.22*exp(-max(hx-R,0.)/(R*.13+.004)))*step(.001,k); c=mix(c,mix(o,w,in_),uIrisK.x); }
+        c*=1.-uFade;
         vec3 s=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
         s+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)/255.; gl_FragColor=vec4(s,dot(s,vec3(.299,.587,.114))); }`, u, {
       // how much of the picture is too bright

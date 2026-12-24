@@ -87,7 +87,7 @@ float starAt(vec3 F,vec3 s){
   #else
   if(uFold.w<=0.||uFoldA.w<=0.) return 1.; F=uFoldS.xyz+(F-uFoldS.xyz)/max(uFoldS.w,1e-3); vec3 q=F-vec3(uFold.x,uFold.z,uFold.y); float Y=uFoldC.w; if(q.y>Y) return 1.; if(s.y<.01) return 0.; s.y+=(1.-uFoldA.w)*(1.-uFoldA.w)*1.1; // while they rise a low sun still looks over them for a while: their shade comes over the floor from one side
   vec2 m; float u,w,l=0.; vec4 R; for(int i=0;i<2;i++){ l=(Y-q.y)/s.y; float c=foldSheet(q.xz+s.xz*l-foldLean(Y),m,u,w); int a=int(c)%${FOLD_COL}; R=mix(texelFetch(uFoldT,ivec2(${FOLD_N},a),0),texelFetch(uFoldT,ivec2(${FOLD_N},(a+1)%${FOLD_COL}),0),fract(c)); Y=max(R.y,q.y+.1); }
-  float e=.25+l*(.0075+.30*clamp((.92-uFoldA.w)*5.,0.,1.)); return smoothstep(-e,e,R.x-u)*smoothstep(.01,.10,s.y);
+  float e=.25+l*(.0075+.30*clamp((.92-uFoldA.w)*5.,0.,1.)); return smoothstep(-e,e,R.x*(1.-.30*clamp((uFoldA.w-.6)*2.5,0.,1.))-u)*smoothstep(.01,.10,s.y); // shut, the column of light is a little slimmer than its window
   #endif
 }
 #ifdef FOLDED
@@ -113,8 +113,8 @@ void foldIn(vec3 P){
   ZERO_FOLD gF=gP=P; if(uFold.w<=0.) return; vec2 m; vec3 M,N; float z; vec3 F=foldAll(P,m,M,N,z), Q=vec3(m.y,0.,-m.x), v=uCam-F, a=vec3(m.x,0.,m.y);
   gF=F; gCam=P+a*dot(v,M)+vec3(0.,1.,0.)*dot(v,N)+Q*dot(v,Q); gSun=a*dot(uSun,M)+vec3(0.,1.,0.)*dot(uSun,N)+Q*dot(uSun,Q); gTurn=1.-N.y; gStar=starAt(F,uSun);
   float c=uFoldA.w; gAmb=mix(vec3(1.),uFoldG*mix(1.12,.88,sat((F.y-uFold.z)*uFoldL.z)),c*c*(3.-2.*c));
-  // the patch of sun lights the whole hall from where it lies
-  if(uFoldP.w>0.){ vec3 o=uFoldP.xyz-F; float l=length(o)+1.; o/=l; gFrom=a*dot(o,M)+vec3(0.,1.,0.)*dot(o,N)+Q*dot(o,Q); gBack=uSunCol*uFoldP.w*(.30+1.5/(1.+l*l*.0009)); }
+  // the column of light in the middle, from the star down to the patch, lights the whole hall: its walls full, its roof from the side, and that draws every form
+  if(uFoldP.w>0.){ float zs=max(uFoldS.w,1e-3); vec3 B=uFoldS.xyz+(vec3(uFold.x+uFoldL.x,uFold.z+uFoldC.w,uFold.y+uFoldL.y)-uFoldS.xyz)*zs, ab=B-uFoldP.xyz, o=uFoldP.xyz+ab*clamp(dot(F-uFoldP.xyz,ab)/max(dot(ab,ab),1e-6),0.,.94)-F; float l=length(o)+.01; o/=l; l/=zs; gFrom=a*dot(o,M)+vec3(0.,1.,0.)*dot(o,N)+Q*dot(o,Q); gBack=uSunCol*uFoldP.w*(1.8+17./(1.+l*.035)); }
   #ifdef WORLD
   if(uFoldC.y>0.) gLine=foldLines(P);
   #endif
@@ -155,21 +155,27 @@ vec3 h31(float p){ return h33(vec3(p,p*1.7+3.1,p*.31+7.7)); }
 vec4 nz4(vec2 p){ p=p*(1./256.)*4.; vec2 f=fract(p*64.-.5), i=floor(p*64.-.5); f=f*f*(3.-2.*f); return textureLod(uNoise,(i+f+.5)/64.*.25,0.)*2.-1.; }
 float nz(vec2 p){ return nz4(p).x; }
 uniform vec4 uYear, uNight;
-// The time of year at a place of the flat valley: it begins in the middle and reaches the peaks last, with a ragged front.
+// Gold in blue light is mustard: in the hall the golden walls throw their own light at each other.
+const vec3 EMBER=vec3(1.95,1.02,.55);
+vec3 gFront=vec3(0.); // the frost that runs ahead of the snow
+// The valley as long as it seems once it is folded up: on the sheets every doubling of the way is the same piece of wall.
+vec2 hallAt(vec2 p){ vec2 d=p-uYear.zw; float l=length(d)+1e-3, r=uFoldA.y; return l>r?d/l*(r+55.*log(l/r)):d; }
+// The time of year at a place of the flat valley: it begins in the middle, runs to the walls and up them, and comes to the star last.
 // x snow, y green, z gold, w bare wet earth. lag: what is earlier or later than the ground, in years.
 vec4 season(vec2 p, float lag){
   #ifndef LIVE
   return vec4(1.,0.,0.,0.);
   #else
   if(uYear.x<=0.) return vec4(1.,0.,0.,0.);
-  float n=nz(p*.013+2.)*1.0+nz(p*.041+5.)*.62+nz(p*.13+7.)*.30+nz(p*.43)*.20, y=uYear.y-(1.-exp(-distance(p,uYear.zw)/55.))*.50+n*.085-.06-lag; if(y<=0.||y>=5.) return vec4(1.,0.,0.,0.);
-  float f=fract(y), thaw=smoothstep(.06,.18,f), fall=smoothstep(.80,.95,f), green=smoothstep(.13,.27,f), old=1.-smoothstep(.86,.99,f); // under the snow nothing is left of it
-  return vec4(1.-thaw+fall,green*old,smoothstep(.50,.68,f)*old,sat(thaw*(1.-green)+fall*(1.-fall)*2.));
+  vec2 q=hallAt(p); float n=nz(q*.026+2.)+nz(q*.075+5.)*.55+nz(q*.24+7.)*.30+nz(q*.8)*.16, h=length(q), y=uYear.y-min(h/uFoldA.y,1.)*.19-max(h-uFoldA.y,0.)*.0016+n*.034-.06-lag; if(y<=0.||y>=5.) return vec4(1.,0.,0.,0.);
+  float f=fract(y), thaw=smoothstep(.06,.13,f), fall=smoothstep(.80,.87,f), green=smoothstep(.10,.20,f), old=1.-smoothstep(.86,.95,f); // under the snow nothing is left of it
+  float e=(f-.828)/.011; gFront=(uSunCol*.55+uZen*.10)*vec3(.80,.94,1.12)*exp(-e*e)*uYear.x;
+  return vec4(1.-thaw+fall,green*old,smoothstep(.46,.60,f)*old,sat(thaw*(1.-green)+fall*(1.-fall)*2.));
   #endif
 }
 vec4 season(vec2 p){ return season(p,0.); }
 // Grass, needles and rock give back a fifth of what snow does. In the folded hall, where all light is second hand, the eye opens for them.
-float dim(){ return 1.+uFold.w*uFoldA.w*step(1e-5,uYear.x); }
+float dim(){ return 1.+uFold.w*uFoldA.w*uYear.x; }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*nz(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 `;
 
@@ -342,14 +348,16 @@ const NAMES = Object.keys(STILL), USES = new RegExp(`(\\buniform\\s+(?:(?:low|me
 const TWO = `#ifdef LIVE\n${NAMES.map((n) => `#define q_${n} ${n}\n`).join('')}#else\n${NAMES.map((n) => `#define q_${n} ${STILL[n]}\n`).join('')}#endif\n`;
 const two = (s) => { let n = 0; const t = s.replace(USES, (m, d, u) => d || (n++, `q_${u}`)); return n ? TWO + t : s; };
 export const MATS = [];                                // every material there is
-let late = 0;
+let late = 0, trial = false;
 // Whatever is made in here is seen in the great fold or in the trial and nowhere else: it need not be there when play begins.
-export const later = (f) => { late++; try { return f(); } finally { late--; } };
+// alone: only the trial shows it, and that has more time than the spell.
+export const later = (f, alone = false) => { late++; trial = alone; try { return f(); } finally { late--; trial = false; } };
 
 function folded(vs) { const s = vs.replace(/viewMatrix\*vec4\(/g, 'viewMatrix*fold4(').replace(/viewMatrix\*w\b/g, 'viewMatrix*fold4(w)'); return s === vs || s.includes(FOLD) ? s : FOLD + s; }
 function seen(fs) { if (!fs.includes(FOLD)) return fs; const i = fs.lastIndexOf('void main(){') + 12; return `#ifdef LIVE\n#define FOLDED\n#endif\n${fs.slice(0, i)}\n#ifdef FOLDED\nfoldIn(${/varying vec3 [^;]*\bvP\b/.test(fs) ? 'vP' : ''});\n#endif\n${fs.slice(i)}`; }
 
-// world: a part of the valley. The creases run over it, and it shrinks and grows with the rest.
+// world: a part of the valley. The creases run over it, and it shrinks and grows with the rest. flat: it is not drawn into the picture
+// but into a map of the flat valley, and needs no LIVE version.
 export function mat(o) {
   const vs = two(folded(o.vs)), fs = two(seen(o.fs)), has = (n) => vs.includes(TWO) && new RegExp(`q_${n}\\b`).test(vs.slice(TWO.length)) || fs.includes(TWO) && new RegExp(`q_${n}\\b`).test(fs.slice(TWO.length));
   const m = new THREE.ShaderMaterial({
@@ -359,6 +367,6 @@ export function mat(o) {
     ...(o.extra || {}),
   });
   if (o.world) WORLD.push(m);
-  m.userData = { late: !!(late || o.late), two: vs.includes(TWO) || fs.includes(TWO), age: has('uAge'), star: has('uStar') }; MATS.push(m);
+  m.userData = { late: !!(late || o.late), trial, flat: !!o.flat, two: vs.includes(TWO) || fs.includes(TWO), age: has('uAge'), star: has('uStar') }; MATS.push(m);
   return m;
 }

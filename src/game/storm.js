@@ -2,6 +2,7 @@
 // which there is nothing left to see. Whoever goes on walks out of it again with the valley in front of them: the
 // simulation puts the mage back a few steps further in and turns everything round (sim.js, around), and the page turns
 // the view, the coat and the scarf along with it, all by the same angle and in the same picture.
+import { BEATS } from './worldfold.js';
 import * as THREE from 'three';
 import { clamp, damp, lerp, smooth } from '../core/util.js';
 import { HEAD, LIGHT, mat, U } from '../render/glsl.js';
@@ -72,7 +73,8 @@ export class Storm {
     const { g, u } = this, { pl } = g, r = Math.hypot(pl.x, pl.z), eye = g.engine.cam.position, seen = g.fly ? Math.hypot(eye.x, eye.z) : r;
     if (!g.playing && !g.fly && !this.k) return;
     // Fast enough to have closed in on whoever flies out there, slow enough to let go of them step by step.
-    const want = smooth(NEAR, WHITE, seen); this.hold = Math.max(0, this.hold - dt / 2.1); const h = smooth(0, 0.8, this.hold), to = Math.max(want, h);
+    const F = g.worldfold, calm = F?.on ? smooth(0.3, 1.6, F.t) * (1 - smooth(BEATS.flat, BEATS.end, F.t)) : 0, want = smooth(NEAR, WHITE, seen) * (1 - calm); // what is folded has no edge, and no storm
+    this.hold = Math.max(0, this.hold - dt / 2.1); const h = smooth(0, 0.8, this.hold), to = Math.max(want, h);
     this.k = Math.abs(to - this.k) < 0.0005 ? to : damp(this.k, to, to > this.k ? 5 : 2.2, dt); const k = this.k, on = k > 0.002 || seen > 104;
     this.air.visible = on; this.snow.visible = k > 0.004;
     if (!on) return;
@@ -83,7 +85,7 @@ export class Storm {
     const S = u.uS.value, wx = S.x * (-Math.cos(a) * 0.45 - Math.sin(a) * 0.9) * v, wz = S.z * (-Math.sin(a) * 0.45 + Math.cos(a) * 0.9) * v, q = 1 - Math.exp(-dt * 1.4);
     f.x = lerp(f.x, wx, q); f.z = lerp(f.z, wz, q); f.y = lerp(f.y, -1.8 - 1.6 * this.gust, q);
     const D = u.uGo.value, s = dt * (g.stopped ? 0.05 : 1); D.x += S.x * f.x * s; D.y += f.y * s; D.z += S.z * f.z * s; u.uFlow.value.copy(f);
-    u.uK.value.set(smooth(104, 136, seen), k, lerp(146, 106, smooth(104, 150, seen)), Math.min(1, k * 1.7) * (0.75 + 0.25 * this.gust));
+    u.uK.value.set(smooth(104, 136, seen) * (1 - calm), k, lerp(146, 106, smooth(104, 150, seen)), Math.min(1, k * 1.7) * (0.75 + 0.25 * this.gust));
     // White is what the light of the hour makes of snow.
     const [A, B] = this.c; A.copy(U.uZen.value).multiplyScalar(1.6).add(B.copy(U.uFogCol.value).multiplyScalar(0.95)); const l = A.r * 0.3 + A.g * 0.55 + A.b * 0.15; u.uTint.value.setRGB(lerp(A.r, l, 0.55), lerp(A.g, l, 0.55), lerp(A.b, l, 0.5));
     B.copy(U.uSunCol.value); const n = B.r * 0.3 + B.g * 0.55 + B.b * 0.15; u.uTintSun.value.setRGB(lerp(B.r, n, 0.6), lerp(B.g, n, 0.6), lerp(B.b, n, 0.6)).multiplyScalar(0.3);

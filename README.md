@@ -50,6 +50,7 @@ npm run pack       # builds, then writes release/snowball-mage.zip for itch.io
 | `node tools/strength.mjs walls hail,cinder` | Throws spells at the same four buildings (`foes`: into the same crowd): the five snowballs on the cards come from this |
 | `node tools/clips.mjs cinder,hail` | Films the moving pictures on the cards from the game itself (`draft`: only a sheet to look at) |
 | `node tools/reload.mjs winter` | Plays, leaves, comes back and compares the two worlds piece by piece (`fight`, `stove`, `pick`, `free`; `crash`: the page is killed in the middle of play) |
+| `node tools/check-sim.mjs walls grab` | Walks 25 km and asks at every stop what stood in the way; throws the scarf at 200 random places |
 | `node tools/names.mjs` | Makes sure that every name used in the code exists |
 | `node tools/firefox.mjs FOLDER boss 70` | Plays the boss fight in the Firefox that is installed (`release 12`: the finished build, `look`: pictures with trees in the way) |
 | `node tools/release.mjs` | Unpacks the zip and plays it in a frame, as itch.io shows it, with real clicks and keys |

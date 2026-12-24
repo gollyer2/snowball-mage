@@ -11,8 +11,10 @@ const SETS = {
   boss_plate: 'ab', boss_death: '', hurt: 'ab', down: '', victory: '',
   step_out: 'ab', step_in: 'ab', ghost_break: 'abc', skate_push: 'abcd', skid: 'ab', perfect: '', wind1: '', wind2: '', wind3: '', wind4: '', wind5: '', hurl: 'abc', poof: 'ab',
   stomp: 'ab', twirl: 'ab', catch: 'ab', decoy: '', trick1: '', trick2: '', trick3: '', trick4: '', memory: '',
-  fold_form: '', fold_leave: 'abcd', fold_flake: '', fold_crease: '', fold_rise: '', fold_days: '', fold_moments: '', fold_away: '', fold_note: '', fold_open: '',
+  fold_form: '', fold_leave: 'abcd', fold_flake: '', fold_crease: '', fold_rise: '', fold_days: '', fold_moments: '', fold_strike: '', fold_away: '', fold_breath: '', fold_note: '', fold_light: '', fold_open: '', fold_hiss: '',
 };
+// The last beat inside each of them (tools/audio/fold.py). Up to there a sound goes with the picture, after it it only dies away.
+const LAST = { fold_form: 1.96, fold_flake: 1.02, fold_crease: 0.76, fold_rise: 2.2, fold_days: 2.6, fold_moments: 1.29, fold_away: 0.71, fold_breath: 0.36, fold_light: 0.5, fold_open: 1.0 };
 const LOOPS = ['roll_loop', 'charge_loop', 'wind_loop', 'fire_loop', 'well_loop', 'slide_loop', 'skate_loop'];
 const MUSIC = ['music_title', 'music_valley', 'music_action', 'music_boss'];
 
@@ -126,7 +128,8 @@ export class Sound {
   }
 
   // The Worldfold's own sounds. They keep time with the picture, so nothing about them is left to chance: no spread, no late start.
-  // o: v, rate, p (only for which side it comes from and how far), wet: how much of it rings in the folded world
+  // o: v, rate, p (only for which side it comes from and how far), wet: how much of it rings in the folded world, at: the second of the
+  // spell to which its beginning belongs; with it, it follows the picture (follow)
   playFold(name, set, o, now) {
     let id = name, v = (o.v ?? 1) * (LEVEL[name] ?? 1), pan = 0;
     if (set) {                                    // the still snowballs: one chord, note after note
@@ -141,22 +144,40 @@ export class Sound {
       const dx = o.p[0] - this.ear[0], dy = o.p[1] - this.ear[1], dz = o.p[2] - this.ear[2], d = Math.hypot(dx, dy, dz) + 0.01;
       v *= 1 / (1 + (d / (o.ref ?? 40)) ** 1.4); pan = clamp(((dx * this.right[0] + dz * this.right[2]) / d) * clamp(d / 5, 0, 1), -1, 1) * 0.7;
     }
-    const s = this.c.createBufferSource(), g = this.c.createGain(), one = { s, g, v, rate: set ? 1 : o.rate ?? 1, name }; // a chord stays a chord
-    s.buffer = e.b; s.playbackRate.value = one.rate; g.gain.value = v; s.connect(g);
-    let out = g;
+    const bus = this.c.createGain(), one = { s: null, g: null, bus, b: e.b, v, rate: set ? 1 : o.rate ?? 1, name, at: o.at, last: LAST[name] ?? 0, armed: 0 }; // a chord stays a chord
+    let out = bus;
     if (this.c.createStereoPanner && Math.abs(pan) > 0.02) { const p = this.c.createStereoPanner(); p.pan.value = pan; out.connect(p); out = p; }
     out.connect(this.fold);
     if (o.wet) { const w = this.c.createGain(); w.gain.value = o.wet; out.connect(w); w.connect(this.vast); }
     const at = now + (o.delay || 0);
     if (name === 'fold_away') {                   // the world leaves, and takes every sound with it that is still in the air
-      for (const q of this.folds) { q.g.gain.cancelScheduledValues(at); q.g.gain.setValueAtTime(q.v, at); q.g.gain.linearRampToValueAtTime(0, at + 0.7); }
+      for (const q of this.folds) { q.left = true; if (!q.s) { this.folds.delete(q); continue; } q.g.gain.cancelScheduledValues(at); q.bus.gain.setValueAtTime(1, at); q.bus.gain.linearRampToValueAtTime(0, at + 0.7); }
       this.gone = true;
-    } else if (name !== 'fold_note') this.gone = false;
+    } else if (name !== 'fold_note' && name !== 'fold_breath') this.gone = false;
     if (name === 'fold_form') this.dip(0.35);
-    s.start(at, e.at);
-    this.folds.add(one);
-    s.onended = () => { this.folds.delete(one); g.disconnect(); };
+    this.folds.add(one); return this.run(one, 0, at);
+  }
+
+  // Lets it sound from this second of its file on; what sounded of it before makes way without a click.
+  run(q, from, when) {
+    const s = this.c.createBufferSource(), g = this.c.createGain(), now = this.c.currentTime; s.buffer = q.b; s.playbackRate.value = q.rate; s.connect(g); g.connect(q.bus);
+    if (from > 0) { g.gain.value = 0; g.gain.setTargetAtTime(q.v, now, 0.01); } else g.gain.value = q.v;
+    if (q.s) { const old = q.g; old.gain.cancelScheduledValues(now); old.gain.setTargetAtTime(0, now, 0.01); q.s.stop(now + 0.08); }
+    q.s = s; q.g = g; q.t0 = when - from / q.rate; q.armed = 0; s.start(when, from);
+    s.onended = () => { g.disconnect(); if (q.s !== s) return; q.s = null; if (q.at === undefined || q.left) { this.folds.delete(q); q.bus.disconnect(); } }; // one that has run ahead of a halting picture is still wanted
     return s;
+  }
+
+  // Asked with every picture, with the time t of the spell. A clock runs on when the picture halts, a spell does not: so every sound that
+  // still has beats before it holds its breath as soon as no picture comes, and goes on from where the picture is.
+  follow(t) {
+    if (!this.c || this.held) return; const now = this.c.currentTime;
+    for (const q of this.folds) {
+      if (q.at === undefined || q.left) continue; const want = (t - q.at) * q.rate, G = q.g.gain;
+      if (want >= q.last) { q.at = undefined; if (!q.s) { this.folds.delete(q); q.bus.disconnect(); } else { G.cancelScheduledValues(now); G.setTargetAtTime(q.v, now, 0.01); } continue; }
+      if (!q.s || Math.abs((now - q.t0) * q.rate - want) > 0.06) { this.slips = (this.slips || 0) + 1; this.run(q, Math.max(0.001, want), now); }
+      if (now - q.armed > 0.03) { const g = q.g.gain; if (q.armed) { g.cancelScheduledValues(now); g.setTargetAtTime(q.v, now, 0.01); } g.setTargetAtTime(0, now + 0.16, 0.03); q.armed = now; }
+    }
   }
 
   // 0..1: how far the door to everything else is shut. Quick, and never with a click.
@@ -167,18 +188,20 @@ export class Sound {
     if (on === this.held || !this.c) return;
     this.held = on; const now = this.c.currentTime;
     for (const q of this.folds) {
-      q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(on ? 0 : q.v, now, 0.012);
+      if (!q.s || q.out) continue; if (on) q.stood = now; else if (q.at !== undefined && !q.left) { this.run(q, Math.max(0.001, (q.stood - q.t0) * q.rate), now); continue; } // exactly where the picture stood
+      q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(on ? 0 : q.v, now, 0.012); q.armed = 0;
       q.s.playbackRate.setValueAtTime(on ? 0 : q.rate, on ? now + 0.06 : now);
     }
   }
 
   // One of them is over before its time.
-  cut(name) { if (!this.c) return; const now = this.c.currentTime; for (const q of this.folds) if (q.name === name) { q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(0, now, 0.04); q.s.stop(now + 0.3); } }
+  cut(name) { if (!this.c) return; const now = this.c.currentTime; for (const q of this.folds) if (q.name === name) this.leave(q, now, 0.04, 0.3); }
+  leave(q, now, k, sec) { q.left = q.out = true; if (!q.s) { this.folds.delete(q); return; } q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(0, now, k); q.s.stop(now + sec); }
 
   // Broken off in the middle: whatever still sounds of it dies away, and the door is open.
   unfold() {
     this.still = 0; this.gone = false; if (!this.c) return; const now = this.c.currentTime;
-    for (const q of this.folds) { q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(0, now, 0.08); try { q.s.stop(now + 0.6); } catch { /* it had ended */ } }
+    for (const q of this.folds) this.leave(q, now, 0.08, 0.6);
   }
 
   // Sounds that go on: asked for every frame with how loud and how high.

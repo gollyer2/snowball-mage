@@ -107,7 +107,7 @@ export class Game {
     const [mage, cinder, boss] = await figures; this.icicles = new Icicles(e, w.H, this.parts, this.sound);
     this.mage = new Mage(this, mage); this.moves = new Moves(this); this.echo = new Echo(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.wrecks = new Wrecks(this, cinder, this.foes.pool[0].a.parts.get('Cinderling_Body').material.uniforms); this.boss = new Boss(this, boss);
     this.story = new Story(this); this.storm = new Storm(this, vol);
-    later(() => { this.fold = new Fold(this); this.winters = new Winters(this); this.windows = new Windows(this); this.worldfold = new Worldfold(this); this.shadow = new Shadow(this, mage); });
+    later(() => { this.fold = new Fold(this); this.winters = new Winters(this); this.windows = new Windows(this); this.worldfold = new Worldfold(this); }); later(() => { this.shadow = new Shadow(this, mage); }, true);
     this.sound.load();
     step(0.8); performance.mark('built');
     this.snow.warm(); await e.prepare();
@@ -118,7 +118,7 @@ export class Game {
     this.bind(); this.guard();
     this.ui?.apply();
     this.last = performance.now(); this.frame(this.last); e.warm();
-    if (import.meta.env.DEV && !/Firefox/.test(navigator.userAgent)) while (!e.ripe) { e.brew(); await new Promise((ok) => setTimeout(ok, 0)); } // a test does not wait for it
+    if (import.meta.env.DEV && !/Firefox/.test(navigator.userAgent)) while (!e.dark) { e.brew(true); await new Promise((ok) => setTimeout(ok, 0)); } // a test does not wait for it
     step(1); performance.mark('warm');
     this.last = performance.now();
     this.running = true; this.run();
@@ -157,10 +157,11 @@ export class Game {
       else if (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyF') this.move.dash = 1; // F too: five quick taps on Shift bring up a Windows dialog
       else if (k === 'KeyE') { if (!this.shadow?.ask() && !s.mount()) this.move.ride = 1; }
       else if (k === 'KeyQ') s.right();
+      else if (k === 'KeyG') s.great();
       else if (k === 'KeyM') { this.sound.muted = !this.sound.muted; }
       else { const n = SLOTS.indexOf(k); if (n >= 0) s.choose(n); }
     };
-    on.keyup = (k) => { if (k === 'KeyQ') s.rightUp(); else if (k === 'KeyR') this.powers.let(); };
+    on.keyup = (k) => { if (k === 'KeyQ' || k === 'KeyG') s.rightUp(); else if (k === 'KeyR') this.powers.let(); };
     on.unlock = () => this.ui?.unlocked();
   }
 
@@ -273,11 +274,12 @@ export class Game {
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
     this.portrait?.update(dt);
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0, this.echo?.room || 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, keep: pl.dive ? 42 : pl.hook && pl.hook !== 3 ? 22 : 0, pull: pl.hook === 2 || pl.hook === 4, aside: this.shadow?.solid ? 0.42 : 0, lean: (this.mage?.roll || 0) + (this.powers?.tilt || 0) });
+    if (!this.fly && !(this.paused && this.worldfold.on)) camera.update(dt, { // in the fold the eye is led, and nobody leads it while the game is held
+      x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0, this.echo?.room || 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, keep: pl.dive ? 42 : pl.hook && pl.hook !== 3 ? 22 : 0, pull: pl.hook === 2 || pl.hook === 4, aside: this.shadow?.solid ? 0.42 : 0, lean: (this.mage?.roll || 0) + (this.powers?.tilt || 0) });
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || (!this.portrait?.on && (camera.free || camera.mix > 0.02)) ? 0 : 1);
 
-    e.brew(); e.begin();
+    if (!this.playing || this.ui?.view !== 'play' || spells.know.has('worldfold') || spells.ripe()) e.brew(!this.playing || !spells.know.has('worldfold')); e.begin(); // whoever cannot throw it yet does not pay for it while playing
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
     this.powers?.before(dt * rate, L); this.echo?.update(dt * rate, L);

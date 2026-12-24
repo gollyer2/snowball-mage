@@ -23,7 +23,7 @@ const LEAF = { tree: 'The Mage', mage: 'Snowballs' };
 const LEAFS = (on) => `<div class="leafs">${['tree', 'mage'].map((k) => `<button data-do="${k}" class="${k === on ? 'on' : ''}"><i class="tok"></i><span>${k === 'tree' ? 'Snowballs' : 'The Mage'}</span></button>`).join('')}</div>`;
 const FOOT = (v) => `<div class="foot"><span><kbd>Tab</kbd> back to the snow</span><span><kbd>E</kbd> ${LEAF[v]}</span></div>`;
 // What each skill is asked for, said once right after it has been learned.
-const HOW = { wind: '<kbd>Shift</kbd> twice, for two steps in a row', wall: 'Jump at a wall and keep running', scarf: 'Hold <kbd>Space</kbd> in the air to glide', hook: 'Hold <kbd>R</kbd> and your scarf grabs what you look at', dive: '<kbd>C</kbd> in the air turns you into the snowball', catch: `${mouse('left')} just before a shot hits you, and you catch it`, decoy: '<kbd>X</kbd> leaves a snowman in your place', hop: '<kbd>Space</kbd> on a snowball makes it jump', trick: 'Tap <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> in the air on your snowball' };
+const HOW = { wind: '<kbd>Shift</kbd> twice, for two steps in a row', wall: 'Jump at a wall and keep running', scarf: 'Hold <kbd>Space</kbd> in the air to glide', hook: '<kbd>R</kbd> throws your scarf round whatever you look at', dive: '<kbd>C</kbd> in the air turns you into the snowball', catch: `${mouse('left')} just before a shot hits you, and you catch it`, decoy: '<kbd>X</kbd> leaves a snowman in your place', hop: '<kbd>Space</kbd> on a snowball makes it jump', trick: 'Tap <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> in the air on your snowball' };
 const HEX = 'M50 3L92 27 92 77 50 101 8 77 8 27z';
 const at = (id) => { const n = NODES[id], a = (ARM[n.arm] * Math.PI) / 180, r = n.arm === 'mix' ? MIX[n.tier] : OUT[n.tier]; return [Math.cos(a) * r, Math.sin(a) * r]; };
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -75,6 +75,7 @@ export class Ui {
       <span>${mouse('wheel')}</span><span>Wind up and hurl the big one. The more you turn, the further it flies. Turn back to put it away. A click throws it too.</span>
       <span>${mouse('right')} or <kbd>Q</kbd></span><span>Pack the chosen spell the same way. Those from the sky fly up when you let go.</span>
       <span><kbd>1</kbd> to <kbd>9</kbd> or the wheel</span><span>Choose a spell, while your hands are empty.</span>
+      <span><kbd>G</kbd></span><span>Pack your legendary snowball, once you have won it.</span>
       <span><kbd>Space</kbd></span><span>Jump, and jump again in the air.</span>
       <span><kbd>E</kbd></span><span>Climb onto a big snowball and steer it. The one over your head is put down first. <kbd>Shift</kbd> up there makes it surge forward.</span>
       <span><kbd>Tab</kbd></span><span>What you can learn: your snowballs with points, the Mage with Memories. <kbd>T</kbd> on a card lets you try it out first.</span>
@@ -82,7 +83,7 @@ export class Ui {
       <span><kbd>Backspace</kbd></span><span>Put the valley back, in Free Snow.</span>
       <span><kbd>Esc</kbd> <kbd>M</kbd></span><span>Pause. Sound on and off.</span></div><div><h3>Once the Mage has learned it</h3><div class="list">
       <span><kbd>Space</kbd></span><span>Hold it in the air to glide.</span>
-      <span><kbd>R</kbd></span><span>Hold it to throw your scarf at what you look at: swing, pull yourself up, or pull an enemy in. Pressing the wheel does the same.</span>
+      <span><kbd>R</kbd></span><span>Throw your scarf round whatever you look at, the ground too. It pulls you there. Hold it to swing, or to pull an enemy in. Pressing the wheel does the same.</span>
       <span><kbd>C</kbd></span><span>In the air: come down as the snowball.</span>
       <span><kbd>X</kbd></span><span>Leave a snowman in your place.</span>
       <span>${mouse('left')}</span><span>Just before a shot hits you: catch it. Once more: throw it back.</span>
@@ -308,7 +309,7 @@ export class Ui {
     const list = (l) => l.map((k) => NODES[k].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
     const quiet = g.story.mode === 'free' && !n.spell;
     let state; if (quiet) state = has ? 'Click to leave it out.' : 'Click to add it.'; else if (has) state = n.legend ? 'Won from your own shadow. It stays yours in every world.' : 'You know this.'; else if (n.legend) state = g.story.mode === 'boss' ? 'Win it first in the Long Winter, over the frozen lake.' : miss.length ? 'It costs no point. Learn all of Gravity and Time first.' : 'Your shadow is waiting over the frozen lake.'; else if (n.late && s.spent() < LATE_AT) state = `Opens once you have spent ${token('pt', LATE_AT)} So far ${token('pt', s.spent())}`; else if (miss.length) state = `Needs ${list(miss)} first.`; else state = g.story.points > 0 ? `Click to grow it for ${token('pt', 1)}` : `Costs ${token('pt', 1)} You have ${token('pt', 0)} Break things to earn more.`;
-    const how = n.spell ? (has ? `${KEYS[i] ? `<kbd>${KEYS[i]}</kbd> chooses it, ` : ''}${mouse('right')} casts it.` : `A spell. ${mouse('right')} casts it.`) : 'Always at work once you have it.';
+    const how = n.legend ? (has ? '<kbd>G</kbd> packs it, whatever spell you have chosen.' : 'A legendary snowball. <kbd>G</kbd> will pack it.') : n.spell ? (has ? `${KEYS[i] ? `<kbd>${KEYS[i]}</kbd> chooses it, ` : ''}${mouse('right')} casts it.` : `A spell. ${mouse('right')} casts it.`) : 'Always at work once you have it.';
     const p = this.pages.tree.querySelector('.side'); p.style.setProperty('--c', COLOR[n.arm]);
     p.style.setProperty('--a', ACCENT[n.arm] || '#fff'); this.card(p, id, n, `<p class="how">${how}</p><p class="${quiet || (can && !has && g.story.points > 0) ? 'go' : 'how'}">${state}</p>`);
   }
@@ -404,7 +405,7 @@ export class Ui {
   // --------------------------------------------------------------------------------------- while playing
 
   slots() {
-    this.e.slots.innerHTML = this.g.spells.slots.map((id, i) => slot(id, KEYS[i] || '')).join('');
+    this.e.slots.innerHTML = this.g.spells.slots.map((id, i) => slot(id, NODES[id].legend ? 'G' : KEYS[i] || '')).join('');
     this.slotEls = {}; for (const d of this.e.slots.children) this.slotEls[d.dataset.s] = { d, cd: d.querySelector('.cd'), p: -1 };
     this.pickChanged(true);
   }
