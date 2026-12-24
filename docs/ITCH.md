@@ -9,12 +9,14 @@ Everything to paste, in the order the itch.io form asks for it.
 | Short description | You only ever learned one spell. You learned it very, very well. |
 | Classification | Games |
 | Kind of project | HTML |
+| Release status | Released |
 | Pricing | No payments |
 | Uploads | `release/snowball-mage.zip`, tick "This file will be played in the browser" |
 | Embed | Click to launch in fullscreen |
 | Frame options | Tick "Automatically start on page load" off; mobile friendly off; fullscreen button on |
 | Genre | Action |
 | Tags | snowball, destruction, wizards, physics, third-person, winter, webgl, boss-battle, singleplayer |
+| AI question | Yes. Tick code, graphics, sound and text |
 | Cover | `release/cover.jpg` (630 x 500) |
 | Screenshots | `release/shot-1.jpg` to `release/shot-6.jpg` |
 | Input | Mouse, keyboard |
