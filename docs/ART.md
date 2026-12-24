@@ -179,7 +179,8 @@ crooked little pipe, a door for a mouth with two crooked teeth, two little dampe
 one 1024 set. Armature `Cinderling`: `Root > Body > (Door, Pipe, LegFL, LegFR, LegBL, LegBR)`; meshes
 `Cinderling_Body`, `Cinderling_Fire` (material `fire`). Clips: `Idle` (loop 1.6 s, hopping on the spot, door
 chattering), `Run` (loop 0.5 s, a mad scuttle), `Leap` (0.6 s, holds), `Dizzy` (loop 1 s), `Frozen` (0.2 s, holds: startled),
-`Die` (0.8 s, legs give way).
+`Die` (0.8 s, legs give way; no longer played, `src/render/wreck.js` breaks the figure apart instead). When a figure
+comes out of Blender anew, run `tools/icicles.mjs` again: it finds where icicles hang and where snow can settle.
 
 ---
 
@@ -256,7 +257,8 @@ tile), `wood` (grain along the picture's x, knots, cracks), `plaster` (trowelled
 crackle, lime), `slate` (cleft layers), `iron` (hammered/cast, soot, rust in G), `hay` (straw along x), `cloth` (felted
 weave), `ice` (internal cracks, bubbles, frost in B), `snow` (soft wind-packed surface with fine crystals, very gentle
 large forms), `rock` (cliff, bigger planes), `grass` (short pale winter grass, matted blades from above), `dirt` (frozen
-earth, pebbles).
+earth, pebbles). `frost` (window ferns) comes out of `tools/frost.py` and has its own meaning: `_n` B = height, `_c` R =
+when each spot froze, G = how thick the rime lies, B = cracks in the clear ice.
 
 ---
 

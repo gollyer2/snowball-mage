@@ -156,6 +156,12 @@ Whatever a snowball does to the valley stays done, and every kind leaves somethi
 - **Where a fire has thawed the ground** there is grass, not snow: steps and landings throw turf and earth and
   sound soft, snowballs leave white splashes on top of it, ice leaves hoarfrost.
 - **The lake** keeps the scratches of the skates and of everything that slides over it.
+- **Frozen enemies** grow frost ferns and then icicles, which fall when they thaw or are shaken
+  (`src/render/icicles.js`). **Beaten enemies** break into 24 pieces of their own, and those stay lying there
+  (`src/render/wreck.js`).
+- **Old Cinderbelly** freezes over where he falls. Icicles grow, snow settles on him and drifts up around him, and
+  whoever stays in the valley finds him there as a statue (`settle` and `drift` in `src/game/boss.js`). The last
+  pictures look for their own best view of him and the mage (`src/game/finale.js`).
 - The Rewind Snowball takes all of it back, down to the snow on the branches. Nothing may play a second time
   by itself afterwards (`rewound` in `src/game/react.js`).
 
