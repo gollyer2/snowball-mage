@@ -121,7 +121,7 @@ export function dev(g) {
       };
       const f = () => {
         const t = g.time, p = g.pl;
-        if (g.ui.view === 'tree' && !st.points) g.ui.open('play');
+        if (g.ui.view === 'tree' && !(st.points && want.some((k) => s.can(k)))) g.ui.open('play');
         if (st.points > 0) { const id = want.find((k) => s.can(k)); if (id && st.learn(id)) { say(`learned ${id}, ${st.points} left`); s.pick = Math.max(0, s.slots.indexOf(id)); } }
         if (g.mem.points > 0) { const id = ['wind', 'heart', 'coat', 'catch', 'third', 'wall', 'hush', 'curve', 'scarf', 'hop', 'decoy', 'hook', 'dive', 'trick', 'guard'].find((k) => g.mem.pay(k)); if (id && g.mem.learn(id)) say(`remembered ${id}, ${g.mem.points} left`); }
         if (st.falls > falls) { falls = st.falls; say(`fell (${falls})`); }

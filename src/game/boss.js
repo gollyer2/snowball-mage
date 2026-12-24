@@ -247,8 +247,8 @@ export class Boss {
     const on = u > 0.66 && u < 1.68;
     if (on) {
       if (!this.cup) { this.cup = { x: 0, y: 0, z: 0, r: 0.1, q: [0, 0, 0, 1], kind: K.snow, seed: Math.random(), hot: 0, raw: 0.6 }; E.push(this.cup); }
-      const c = this.cup, k = smooth(1.36, 1.66, u), a = 1.25 * (1 - k); c.raw = 0.6 * (1 - smooth(0.7, 1.1, u)); c.r = 1.35 * smooth(0.6, 0.95, u) * (1 - 0.55 * k);
-      c.x = lerp(f[0] + (dx / l) * a, m[0], k); c.y = lerp(f[1] + 0.95, m[1], k); c.z = lerp(f[2] + (dz / l) * a, m[2], k);
+      const c = this.cup, k = smooth(1.36, 1.66, u), a = 1.75 * (1 - k); c.raw = 0.6 * (1 - smooth(0.7, 1.1, u)); c.r = 1.6 * smooth(0.6, 0.95, u) * (1 - 0.6 * k);
+      c.x = lerp(f[0] + (dx / l) * a, m[0], k); c.y = lerp(f[1] + 1.05, m[1], k); c.z = lerp(f[2] + (dz / l) * a, m[2], k);
       const q = g.parts; if (dt > 0 && Math.random() < dt * 26) q.puff(P.powder, c.x + (Math.random() - 0.5) * c.r, c.y - c.r * 0.6, c.z + (Math.random() - 0.5) * c.r, 0, -0.6, 0, 0.8, 0.25, 0.7, { a: 0.5, drag: 1, pull: 3 });
     } else this.cut();
     if (past(1.68)) { this.flash = Math.max(this.flash, 0.35); g.sound.play('steam', { p: m, v: 1.1, rate: 0.75, ref: 80 }); g.sound.play('freeze', { p: m, v: 0.35, rate: 0.5, ref: 60 }); g.camera.boom(m, 0.22); this.sizzle = 0.75; g.react.steam({ p: m, r: 4 }); }
@@ -311,7 +311,7 @@ export class Boss {
   hit(e) {
     if (!this.on || this.hp <= 0 || this.act === 'Climb') return;
     const g = this.g, drinks = this.act === 'Drink', open = this.down || drinks || this.o?.reel, wide = this.o?.suck && this.t > this.o.suck[0] && this.t < this.o.suck[1], part = e.part, W = this.worth(e); if (!W) return;
-    let [d, k] = W; const what = W[2], fresh = W[3], big = d > 600, s = e.s || 0, full = s > 0.42, rise = lerp(0.34, 1, s);
+    let [d, k] = W; const what = W[2], fresh = W[3], big = d > 600, s = e.s || 0, full = s > 0.3, rise = lerp(0.34, 1, s);
     // Fire and frost at once: whatever cold or heat is in his iron already goes into one great crack.
     let crack = 0;
     if (what === K.shock) { crack = Math.max(this.cold, clamp01((this.embers.length + this.glow) / SPOTS)); d *= 1 + crack * (e.area ? 1.35 : 0.35); k *= 1 + crack; if (e.area) { if (crack > 0.2) this.split(e, crack); this.cold = 0; this.embers.length = 0; this.glow = 0; } }
@@ -502,7 +502,7 @@ export class Boss {
     this.ash -= t;
     if (this.ash <= 0 && k > 0.1) {
       this.ash = 0.06; const c = this.at('Chimney', 0, 2.2, 0), q = g.parts;
-      q.puff(P.dark, c[0], c[1], c[2], (Math.random() - 0.5) * 1.4, 3.2 + Math.random() * 1.6, (Math.random() - 0.5) * 1.4, 3.4, 0.7, 3.4, { a: 0.5 * k, c: [0.13, 0.12, 0.14], drag: 0.7, pull: -0.9, swirl: 1.4 });
+      if (this.act !== 'Drink') q.puff(P.dark, c[0], c[1], c[2], (Math.random() - 0.5) * 1.4, 3.2 + Math.random() * 1.6, (Math.random() - 0.5) * 1.4, 3.4, 0.7, 3.4, { a: 0.5 * k, c: [0.13, 0.12, 0.14], drag: 0.7, pull: -0.9, swirl: 1.4 });
       if (Math.random() < 0.7) q.dot(S.spark, c[0], c[1], c[2], (Math.random() - 0.5) * 3, 5 + Math.random() * 3, (Math.random() - 0.5) * 3, 1.6, 0.07, 0.02, [10, 3.6, 0.8], { drag: 0.8, pull: -0.4, swirl: 2 });
       if (this.act === 'Climb') { const a = Math.random() * TAU, r = 3 + Math.random() * 3; q.puff(P.steam, this.x + Math.cos(a) * r, this.y + 0.2, this.z + Math.sin(a) * r, Math.cos(a), 3, Math.sin(a), 2, 1, 3.4, { a: 0.7, drag: 1 }); }
     }
@@ -561,13 +561,13 @@ export class Boss {
   }
   // The embers in his iron, and the places where it has gone soft. All of them glow through the paint (actor.js).
   smoulder(t) {
-    const g = this.g, q = g.parts, u = this.a.u.uHot.value; let j = 0, d = 0;
+    const g = this.g, q = g.parts, u = this.a.u.uHot.value, live = 1 - 0.8 * clamp01(this.cold * 1.6 - 0.6); let j = 0, d = 0; // under ice it only glimmers
     for (const e of this.embers) { e.t -= t; d += HEAT * clamp01(e.t / 2); }
     this.embers = this.embers.filter((e) => e.t > 0);
     for (const [l, big] of [[this.embers, 0], [this.soft0, 1]]) for (const e of l) {
-      e.k = damp(e.k, big ? 1 : clamp01(e.t / 3), 5, t); const p = this.v.copy(e.p).applyMatrix4(e.b.matrixWorld); if (j < u.length) u[j++].set(p.x, p.y, p.z, e.k * (big ? 0.92 : 1) + (big ? 1 : 0));
-      if (Math.random() < t * (big ? 5 : 16) * q.quality) q.puff(P.flame, p.x + (Math.random() - 0.5) * 0.7, p.y + (Math.random() - 0.3) * 0.5, p.z + (Math.random() - 0.5) * 0.7, 0, 1.4 + Math.random(), 0, 0.35 + Math.random() * 0.25, 0.4, 0.12, { a: 0.8 * e.k, drag: 1, pull: -1 });
-      if (Math.random() < t * 7) q.dot(S.spark, p.x, p.y, p.z, (Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.9, 0.05, 0.015, [10, 3.8, 0.8], { drag: 0.6, pull: 0.6 });
+      e.k = damp(e.k, big ? 1 : clamp01(e.t / 3), 5, t); const p = this.v.copy(e.p).applyMatrix4(e.b.matrixWorld); if (j < u.length) u[j++].set(p.x, p.y, p.z, e.k * live * (big ? 0.92 : 1) + (big ? 1 : 0)); if (this.stiff > 0) continue;
+      if (!big && Math.random() < t * 9 * q.quality) q.puff(P.flame, p.x + (Math.random() - 0.5) * 0.5, p.y + (Math.random() - 0.3) * 0.4, p.z + (Math.random() - 0.5) * 0.5, 0, 1 + Math.random() * 0.8, 0, 0.3 + Math.random() * 0.2, 0.17, 0.05, { a: 0.6 * e.k, drag: 1, pull: -1 });
+      if (Math.random() < t * (big ? 9 : 6)) q.dot(S.spark, p.x, p.y, p.z, (Math.random() - 0.5) * 3, 1 + Math.random() * 3, (Math.random() - 0.5) * 3, 0.9, 0.05, 0.015, [10, 3.8, 0.8], { drag: 0.6, pull: 0.6 });
     }
     while (j < u.length) u[j++].w = 0;
     if (d > 0) this.lose(d * t * g.story.hard.tough, null);
