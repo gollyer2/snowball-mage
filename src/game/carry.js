@@ -8,7 +8,7 @@ import { NODES } from './spells.js';
 import { aim, at, fallOf, fastOf } from './throw.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k;
-const REST = 0.2, FULL = 0.07, CLICK = 3; // how long the wheel has to stand still · the same at full strength · what a click is worth
+const REST = 0.2, FULL = 0.07, CLICK = 3; // how long the wheel has to stand still · the same at full strength · what a click is worth, unless it is meant for the stove
 const PALE = [1.7, 1.85, 2.1], SHINE = [1.9, 2.5, 3.2];
 
 export class Carry {
@@ -28,10 +28,13 @@ export class Carry {
   // d: +1 a notch harder, −1 one softer
   wheel(d) {
     const o = this.on; if (!o || o.go) return;
-    if (d > 0) { if (o.step < 5) { o.step++; this.notch(o); } o.wait = o.step >= 5 ? FULL : REST; } else if (o.step > 0) { o.step--; o.wait = REST; this.g.sound.play('ui_back', { v: 0.25, rate: 0.8, clear: true }); this.g.ui?.gauge(o.step, -1); } else this.away();
+    if (d > 0) { if (o.step < 5) { o.step = Math.max(o.step + 1, this.strong); this.notch(o); } o.wait = o.step >= 5 ? FULL : REST; } else if (o.step > 0) { o.step--; o.wait = REST; this.g.sound.play('ui_back', { v: 0.25, rate: 0.8, clear: true }); this.g.ui?.gauge(o.step, -1); } else this.away();
   }
   // Without a wheel: a click, or somebody who knows how strong it has to be.
-  toss(step = CLICK) { const o = this.on; if (!o || o.go) return false; if (o.step < step) { o.step = step; this.notch(o); } o.wait = 0.1; return true; }
+  toss(step = CLICK) { const o = this.on; if (!o || o.go) return false; step = Math.max(step, this.strong); if (o.step < step) { o.step = step; this.notch(o); } o.wait = 0.1; return true; }
+
+  // Whatever is meant for the stove goes with full strength, 5, straight away.
+  get strong() { const q = this.s.aim(true).on; return q && !q.foe ? 5 : 0; }
 
   // One notch: the snowball is drawn back, pulls the air in, and light runs along its seams.
   notch(o) {
@@ -123,7 +126,7 @@ export class Carry {
   // The line and the ring: where a click would throw it, or what the wheel has made of it so far.
   look(dt) {
     const { g } = this, o = this.on, L = g.aimLine; if (!o) { L?.hide(); this.mark = null; return; }
-    const n = o.step || CLICK, from = this.leaves(o.r), w = this.way(from, o.r, n, o.kind), hit = g.sight.path(from, w.v, o.r, o.kind === K.snow && o.r > 0.85, fallOf(o.kind), w.on), c = TINT[o.kind] || TINT[0];
+    const n = o.step || Math.max(CLICK, this.strong), from = this.leaves(o.r), w = this.way(from, o.r, n, o.kind), hit = g.sight.path(from, w.v, o.r, o.kind === K.snow && o.r > 0.85, fallOf(o.kind), w.on), c = TINT[o.kind] || TINT[0];
     this.line = damp(this.line, o.go ? 0 : o.step ? 1 : 0.5, 14, dt); this.land = [hit.q[0] - from[0], hit.q[2] - from[2]];
     L?.show(from, w.v, hit, o.r, c, o.step / 5, this.line, fallOf(o.kind));
     const d = Math.hypot(hit.q[0] - g.pl.x, hit.q[2] - g.pl.z); this.mark = hit.wall || hit.air || o.go ? null : { k: 'land', x: hit.q[0], z: hit.q[2], r: Math.max(o.r * 1.3 + 0.25, d * 0.02), f: -1, c: [c[0] * (0.6 + this.line * 0.5), c[1] * (0.6 + this.line * 0.5), c[2] * (0.6 + this.line * 0.5)] };

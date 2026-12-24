@@ -209,7 +209,7 @@ export class React {
 
   glacier(e) { this.g.impacts.spikes(e); }
   spike(e) { this.g.impacts.spike(e); }
-  zero(e) { this.g.impacts.zero(e); }
+  zero(e) { this.g.impacts.zero(e); this.g.boss?.chilled(e); }
   zeroEnd(e) { this.g.impacts.zeroEnd(e); }
 
   // ------------------------------------------------------------------------------------ gravity, sky
@@ -228,6 +228,7 @@ export class React {
     if (w) { on(w, this.g.clock); on(w.h, this.fx.now ?? this.g.clock); }
     this.g.boss?.trap(e);
   }
+  skyNear(e) { this.g.boss?.shadowed(e.sec); }
   bossCrash(e) { this.g.boss?.crash(e); }
   foePulled(e) { this.s.play('cinder_hop', { p: e.p, v: 0.6, rate: 1.7, gap: 0.03 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 8, [10, 4, 1], { speed: 3 }); }
   // Swallowed: nothing is left of it but a spark or two, and the hole is a little larger for a moment.

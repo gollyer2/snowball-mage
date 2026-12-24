@@ -70,6 +70,10 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
   #ifdef FROST
   ${FROST}
   #endif
+  // Places where the iron glows (uHot: where, and how hard; over 1: a wide one).
+  #ifdef HOT
+  uniform vec4 uHot[HOT];
+  #endif
   // A piece of a broken one: inside (1) or right in the break (.6) · how hot still · how cold · how close to a break
   #ifdef CAP
   uniform vec4 uCap; varying float vH; varying vec4 vS;
@@ -132,6 +136,11 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
       c=mix(c,ic,film*(1.-rime)); if(rime>0.) c+=uSunCol*glint(vP,V,length(vP-uCam))*rime*sh*1.6; }
     #endif
     // Snow on it: what has settled on the upper sides, a coat, and the edge along which it turns to powder. All of it is lit in one go.
+    float hk=0.;
+    #ifdef HOT
+    { float q=nz(vR.xy*1.7+vR.z*1.3)*.5+.5, q2=nz(vR.zy*5.1-vR.x*4.3)*.5+.5; for(int i=0;i<HOT;i++) if(uHot[i].w>0.){ float b=step(1.,uHot[i].w), d=distance(vP,uHot[i].xyz)/mix(1.35,2.5,b); hk=max(hk,(uHot[i].w-b)*(1.-smoothstep(.12,1.,d+(q-.5)*.55+(q2-.5)*.3))); }
+      if(hk>.003){ c*=1.-.75*min(1.,hk*1.6); float h=hk*(.90+.10*sin(uTime*6.+vR.y*3.+q*5.)); c+=vec3(1.,.09+.50*h*h,.010+.22*h*h*h)*h*h*(1.1+4.4*h*h); } }
+    #endif
     float st=0., sa=ao, ss=sh, sg=.4; vec3 Ns=N0, sc=vec3(.88,.92,.98);
     if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12), kz=uKind.z+LOOK.x*.30; if(kz<.999) t*=smoothstep(1.02-kz,1.30-kz,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; st=t; Ns=normalize(mix(N,N0,.6)); }
     #ifdef CAP
@@ -150,7 +159,7 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
         c*=mix(1.,.72,smoothstep(th-.10,th,m)*(1.-t)); Ns=normalize(mix(Ns,Nc,t)); sa=mix(sa,mix(.66,1.,smoothstep(th,th+.22,m)),t); sc=mix(sc,vec3(.80,.86,.95),t); sg=mix(sg,.7,t); st=max(st,t); } }
     #endif
     if(ed>0.){ float t=sat(ed*1.5); Ns=normalize(mix(Ns,N0,t)); sa=mix(sa,1.,t); ss=max(sh,.4*t); sg=mix(sg,.8,t); st=max(st,t); }
-    if(st>.004) c=mix(c,snowLit(sc,Ns,V,vP,sa,ss,sg),st);
+    st*=1.-min(1.,hk*2.); if(st>.004) c=mix(c,snowLit(sc,Ns,V,vP,sa,ss,sg),st);
     if(ed>0.) c+=vec3(.35,.62,.95)*pow(ed,3.)*1.3*sat(ed*1.5);
     c+=vec3(1.4,1.15,.9)*LOOK.z*(.4+1.4*pow(1.-nv,2.));
     gl_FragColor=vec4(fogged(c,vP),1.);
@@ -206,13 +215,13 @@ let WHITE, FLAT, ORM;
 
 // o: { snow: how much settles on top, bump: strength of the relief, emit: strength of the glow, crystal: colour,
 //      frost: it can freeze over, and one picture of ferns is this many metres wide, coat: snow on cloth and warmth from
-//      within, cap: snow lies this many metres thick on it at most, open: how much sky each corner has above it (0…f) }
+//      within, hot: in so many places it can be made to glow, cap: snow lies this many metres thick on it at most, open: how much sky each corner has above it (0…f) }
 export class Actor {
   constructor(engine, gltf, o = {}) {
     WHITE = WHITE || flat(255, 255, 255, true); FLAT = FLAT || flat(128, 128, 255); ORM = ORM || flat(255, 255, 255);
     this.engine = engine; this.o = o;
     this.root = o.clone ? cloneRig(gltf.scene) : gltf.scene;
-    this.u = look(); this.u.uSeed.value = Math.random();
+    this.u = look(); this.u.uSeed.value = Math.random(); if (o.hot) this.u.uHot = { value: Array.from({ length: o.hot }, () => new THREE.Vector4()) };
     this.clips = new Map(gltf.animations.map((c) => [c.name, c]));
     this.bones = new Map(); this.meshes = []; this.shadows = []; this.parts = new Map();
     const found = [];
@@ -238,7 +247,7 @@ export class Actor {
       if (s.normalMap) defines.BUMP = 1;
       if (own.uEmC.value.lengthSq() > 0) defines.EMIT = 1;
       if (this.o.frost) { defines.FROST = 1; own.uSize = { value: this.o.frost }; }
-      if (this.o.coat) defines.COAT = 1;
+      if (this.o.coat) defines.COAT = 1; if (this.o.hot) defines.HOT = this.o.hot;
       if (this.o.cap) { defines.CAP = 1; seamless(m.geometry, skin ? this.o.open : ''); own.uCap = { value: new THREE.Vector4(0, skin ? this.o.cap : this.o.cap * 0.5, 0, 0) }; }
     }
     if (this.o.see && fs !== CRYSTAL) defines.SEE = 1; // so large that he may stand between the eye and the mage

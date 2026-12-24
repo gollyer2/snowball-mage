@@ -848,7 +848,7 @@ export class Sim {
   // loose is not held for as long.
   trap(q, on) {
     const B0 = this.boss, a = B0.p; if (q.held || B0.calm) return;
-    if (!on) { let d = 1e9; for (let k = 0; k < 5; k++) d = Math.min(d, Math.hypot(a[k * 4] - q.x, a[k * 4 + 1] - q.y, a[k * 4 + 2] - q.z) - a[k * 4 + 3]); if (d > 1.4 + q.R * 0.09) return; }
+    if (!on) { let d = 1e9; for (let k = 0; k < 5; k++) d = Math.min(d, Math.hypot(a[k * 4] - q.x, a[k * 4 + 1] - q.y, a[k * 4 + 2] - q.z) - a[k * 4 + 3]); if (d > 1.4 + q.R * 0.2) return; }
     const soft = B0.soft ?? 1, soon = soft < 0.7, sec = lerp(1.7, 3.3, soft) + q.size * lerp(0.7, 2.1, soft), f = Math.min(0.96, q.t / q.life), rem = soon ? sec : Math.max(sec, q.life - q.t);
     q.held = 1; q.life = rem / (1 - f); q.t = f * q.life; // it grows on as it did, only more slowly
     this.ev.push({ e: 'trap', id: q.id, p: [q.x, q.y, q.z], sec: rem, r: q.R, s: q.size, soon });
@@ -1156,11 +1156,13 @@ export class Sim {
       const q = this.rains[k];
       q.t += DT;
       const f = clamp01(q.t / q.life);
-      // Meant for somebody: until shortly before it comes down it goes along with them.
-      if (q.to !== undefined && q.life - q.t > 0.3) {
+      // Meant for somebody: until shortly before it comes down it goes along with them. The stove never gets away from it, and in the last
+      // second its shadow nails him to the spot.
+      const rem = q.life - q.t, him = q.to < 0; if (him && !q.near && rem < 1 && this.boss) { q.near = 1; this.ev.push({ e: 'skyNear', sec: rem }); }
+      if (q.to !== undefined && rem > (him ? DT : 0.3)) {
         const e = q.to < 0 ? null : this.foes.find((o) => o.id === q.to && o.state !== 'dead'), b = q.to < 0 ? this.boss : null; let x = e?.x, z = e?.z;
         if (b) { x = z = 0; const n = b.p.length / 4; for (let i = 0; i < n; i++) { x += b.p[i * 4] / n; z += b.p[i * 4 + 2] / n; } }
-        if (x !== undefined) { const ux = x - q.x, uz = z - q.z, l = Math.hypot(ux, uz); if (l > 0.05) { const m = Math.min(l, 14 * DT); q.x += (ux / l) * m; q.z += (uz / l) * m; q.y = floorAt(this.H, q.x, q.z); if (this.n60 % 3 === 0) this.ev.push({ e: 'skyAt', id: q.id, p: [q.x, q.y, q.z] }); } } else q.to = undefined;
+        if (x !== undefined) { const ux = x - q.x, uz = z - q.z, l = Math.hypot(ux, uz); if (l > 0.05) { const m = Math.min(l, (him ? 70 : 18) * DT); q.x += (ux / l) * m; q.z += (uz / l) * m; q.y = floorAt(this.H, q.x, q.z); if (this.n60 % 3 === 0) this.ev.push({ e: 'skyAt', id: q.id, p: [q.x, q.y, q.z] }); } } else q.to = undefined;
       }
       if (q.kind === KIND.moon) {
         // What is loose under the moon grows light and rises to meet it.

@@ -1,7 +1,7 @@
 // Everything drawn over the picture: what to do, how you are, the snowflake, the menus.
 import './style.css';
 import { clamp, clamp01, damp } from '../core/util.js';
-import { LIFE } from '../game/boss.js';
+import { BAR as LIFE, barOf } from '../game/boss.js';
 import { HARD } from '../game/hard.js';
 import { LATE_AT, NODES } from '../game/spells.js';
 import { DEEDS, SKILLS } from '../game/memories.js';
@@ -48,7 +48,7 @@ export class Ui {
       <svg class="aim" viewBox="0 0 100 100"><g class="tck" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><g class="ga"><path class="ga0" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga0" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga0" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga0" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga0" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/><path class="ga1" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga1" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga1" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga1" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga1" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/></g></svg>
       <div class="marks"></div><svg class="grab" viewBox="-20 -20 40 40"><path class="o" d="${RING}"/><path class="t" d="${RING}"/></svg><svg class="got" viewBox="-20 -20 40 40"><circle class="o" r="15"/><circle class="t" r="15"/></svg>
       <div class="top"><div class="fires">${FIRES.map((f) => `<i class="lit">${edged(f)}</i>`).join('')}</div><div class="goal edge"></div>
-        <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar">${BAR}<span class="took big edge"></span></div><div class="bar stance">${BAR}</div></div></div>
+        <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar"><span class="lives"><i></i><i></i><i></i></span>${BAR}<span class="took big edge"></span></div><div class="bar stance">${BAR}</div></div></div>
       <div class="say"><div class="big edge"></div><p class="edge"></p></div>
       <div class="hint edge"></div><div class="tricks"></div><div class="deed">${endSvg()}<b class="big edge"></b><p class="edge"></p></div>
       <div class="low"><div class="health">${edged('heart')}<div class="dashes"><i>${edged('wind')}${edged('wind')}</i><i>${edged('wind')}${edged('wind')}</i><span class="gear">${['coat', 'decoy', 'guard'].map((k) => `<b>${edged(k)}${edged(k)}</b>`).join('')}</span></div><div class="bar">${BAR}</div></div>
@@ -56,7 +56,7 @@ export class Ui {
         <div class="meter"><div class="pts"><kbd>Tab</kbd><i class="tok"></i><i class="tok"></i></div><svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="42"/><circle class="r1" cx="50" cy="50" r="42"/><circle class="r2" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="0 200"/></svg>${icon('flake')}</div></div>`;
     r.append(this.hud);
     const q = (s) => this.hud.querySelector(s);
-    this.e = { aim: q('.aim'), ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tck'), gauge: q('.ga'), notch: [...this.hud.querySelectorAll('.ga1')], marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), stance: q('.stance'), took: q('.took'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], gear: [...this.hud.querySelectorAll('.gear b')], grab: q('.grab'), got: q('.got'), tricks: q('.tricks'), deed: q('.deed'), deedB: q('.deed b'), deedP: q('.deed p'), spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: this.hud.querySelectorAll('.pts .tok') };
+    this.e = { aim: q('.aim'), ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tck'), gauge: q('.ga'), notch: [...this.hud.querySelectorAll('.ga1')], marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), lives: [...this.hud.querySelectorAll('.lives i')], stance: q('.stance'), took: q('.took'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], gear: [...this.hud.querySelectorAll('.gear b')], grab: q('.grab'), got: q('.got'), tricks: q('.tricks'), deed: q('.deed'), deedB: q('.deed b'), deedP: q('.deed p'), spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: this.hud.querySelectorAll('.pts .tok') };
     this.e.hpBar.style.setProperty('--b', 'var(--red)'); this.e.bossBar.style.setProperty('--b', 'var(--ember)'); this.e.stance.style.setProperty('--b', 'var(--gold)');
     this.pages = {};
     const pickHard = HARD.map((h, i) => `<button data-do="h-${i}">${h.name}</button>`).join('');
@@ -412,7 +412,7 @@ export class Ui {
   // The stove felt that: the crosshair jumps, the more the better it was.
   hit(p, d = 60, well) { this.hitT = Math.max(this.hitT || 0, clamp(0.55 + d / 900, 0.55, 1.7)); if (well) this.e.aim.classList.add('well'); this.wellT = well ? 0.3 : this.wellT; }
   // How much one throw has taken off him so far. It counts on for as long as the blows keep coming.
-  dealt(n) { const e = this.e.took, big = n >= 1500; e.textContent = Math.round(n).toLocaleString('en'); if (!(this.tookT > 0) || n > (this.tookN || 0) * 1.12 + 40) { e.classList.remove('on'); void e.offsetWidth; } this.tookN = n; this.tookT = 1.7; e.classList.toggle('much', big); e.classList.add('on'); }
+  dealt(n) { const e = this.e.took, big = n >= 12000; e.textContent = Math.round(n).toLocaleString('en'); if (!(this.tookT > 0) || n > (this.tookN || 0) * 1.12 + 40) { e.classList.remove('on'); void e.offsetWidth; } this.tookN = n; this.tookT = 1.7; e.classList.toggle('much', big); e.classList.add('on'); }
   fade(to, sec) { this.veil.style.transition = `opacity ${sec}s`; this.veil.style.opacity = to; }
 
   ending() { const g = this.g, s = g.stats, st = g.story; this.pages.end.querySelector('.stats').innerHTML = [['Time', clock(st.time) + (st.record ? ', your best yet' : '')], ['Snowballs thrown', s.thrown], ['Pieces knocked down', s.broken], ['Rides taken', s.rides]].map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join(''); }
@@ -446,7 +446,10 @@ export class Ui {
     const due = `${st.points} ${g.mem.points} ${g.mem.know.size}`; if (due !== this.last.pts) { this.last.pts = due; const m = this.due(), [x, y] = E.pts; if (st.points > 0) count(x, 'pt', st.points); if (m > 0) count(y, 'me', m); x.classList.toggle('on', st.points > 0); y.classList.toggle('on', m > 0); E.meter.classList.toggle('has', (st.points > 0 || m > 0) && this.mode !== 'free'); }
     if (st.goal !== this.last.goal) { this.last.goal = st.goal; E.goal.innerHTML = st.goal; }
     if (this.bossOn && g.boss) {
-      bar(E.bossBar, clamp01(g.boss.hp / LIFE), clamp01(g.boss.show / LIFE)); const [v, down] = g.boss.stance; this.stanceK = damp(this.stanceK || 0, v, down ? 30 : 12, dt); bar(E.stance, this.stanceK, this.stanceK); if (down !== this.last.down) { this.last.down = down; E.boss.classList.toggle('down', down); }
+      const B = g.boss, [low] = barOf(B.stage), wait = B.over ? 0 : 1; // the next bar fills up when he gets up again
+      this.bossK = damp(this.bossK ?? 1, wait * clamp01((B.hp - low) / LIFE), wait && (this.bossK ?? 1) < 0.02 + clamp01((B.hp - low) / LIFE) - 0.03 ? 4 : 40, dt); this.bossS = damp(this.bossS ?? 1, wait * clamp01((B.show - low) / LIFE), 9, dt);
+      bar(E.bossBar, this.bossK, Math.max(this.bossK, this.bossS)); const out = B.stage; if (out !== this.last.lives) { this.last.lives = out; E.lives.forEach((q, i) => { q.classList.toggle('out', i < out); }); }
+      const [v, down] = g.boss.stance; this.stanceK = damp(this.stanceK || 0, v, down ? 30 : 12, dt); bar(E.stance, this.stanceK, this.stanceK); if (down !== this.last.down) { this.last.down = down; E.boss.classList.toggle('down', down); }
       if (this.tookT > 0) { this.tookT -= dt; if (this.tookT <= 0) { E.took.classList.remove('on'); this.tookN = 0; } }
     }
     if (this.wellT > 0) { this.wellT -= dt; if (this.wellT <= 0) E.aim.classList.remove('well'); }

@@ -38,6 +38,9 @@ kbd { font: 700 .86em/1 'Grenze', serif; display: inline-flex; align-items: cent
 .boss b { font-size: calc(var(--u) * 1.75); }
 .bar { position: relative; width: 100%; height: calc(var(--u) * .95); }
 .bar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.boss .lives { position: absolute; right: calc(100% + var(--u) * .75); top: 50%; transform: translateY(-54%); display: flex; gap: calc(var(--u) * .32); }
+.boss .lives i { width: calc(var(--u) * 1.15); height: calc(var(--u) * 1.25); border: calc(var(--u) * .17) solid #0c1230; border-radius: 50% 50% 16% 16% / 46% 46% 10% 10%; background: radial-gradient(circle at 50% 72%, #ffe3a0, #ff9a3c 42%, #b8380f 88%); box-shadow: 0 0 calc(var(--u) * .9) rgba(255, 122, 40, .5); transition: background .4s, box-shadow .4s, opacity .4s; }
+.boss .lives i.out { background: #1b2247; box-shadow: none; opacity: .7; animation: lifeOut .55s cubic-bezier(.2, 1.6, .4, 1); } @keyframes lifeOut { 0% { transform: scale(1.9) rotate(-14deg); filter: brightness(3); } }
 .boss .stance { width: 44%; height: calc(var(--u) * .46); margin-top: calc(var(--u) * .1); } .boss.down .stance { animation: down .5s infinite alternate; } @keyframes down { to { filter: brightness(1.5); transform: scaleX(1.03); } }
 .boss .took { position: absolute; left: calc(100% + var(--u) * .8); top: 50%; transform: translateY(-56%); font-size: calc(var(--u) * 1.9); color: var(--snow); opacity: 0; transition: opacity .35s, color .2s; white-space: nowrap; } .boss .took.on { opacity: 1; transition: none; animation: took .3s cubic-bezier(.2, 1.7, .4, 1); } .boss .took.much { color: var(--gold); font-size: calc(var(--u) * 2.7); } @keyframes took { from { transform: translateY(-56%) scale(1.5) rotate(-4deg); } }
 

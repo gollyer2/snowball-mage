@@ -379,7 +379,7 @@ export class Skills {
   bend(q, dt = DT) {
     const { s } = this, c1 = s.pl.up.curve; let to = null, w = 5.4;
     if (q.seek !== undefined) { w = 7; if (q.seek < 0) { if (s.boss) { const a = s.boss.p; let b = 1e9; for (let k = 0; k < a.length; k += 4) { const d = Math.hypot(a[k] - q.x, a[k + 1] - q.y, a[k + 2] - q.z); if (d < b) { b = d; to = [a[k], a[k + 1], a[k + 2]]; } } } } else { const f = s.foes.find((o) => o.id === q.seek && o.body); if (f) to = [f.x, f.y + 0.42, f.z]; } }
-    if (!to) { const m = this.meant(q, Math.hypot(q.vx, q.vy, q.vz), false); if (m) { w = c1 ? 7 : 2.8; to = [m[0], m[1] + 0.5 * q.g * m[3] * m[3], m[2]]; } }
+    if (!to) { const m = this.meant(q, Math.hypot(q.vx, q.vy, q.vz), false); if (m) { w = c1 || q.to < 0 ? 7 : 2.8; to = [m[0], m[1] + 0.5 * q.g * m[3] * m[3], m[2]]; } }
     if (!to) { if (!c1) return; to = this.almost(q.x, q.y, q.z, q.vx, q.vy, q.vz, 4.6); }
     if (!to) return;
     const v = Math.hypot(q.vx, q.vy, q.vz) + 1e-3, dx = to[0] - q.x, dy = to[1] - q.y, dz = to[2] - q.z, d = Math.hypot(dx, dy, dz) + 1e-3, c = clamp((q.vx * dx + q.vy * dy + q.vz * dz) / (v * d), -1, 1), a = Math.acos(c); if (a < 1e-3) return;
@@ -390,11 +390,11 @@ export class Skills {
   // The same for a big one, which has more of a mind of its own.
   lean(b, v) {
     const { s } = this, c1 = s.pl.up.curve; if (!b.hurled || b.wave || b.air < 0.05 || (!c1 && b.to === undefined)) return;
-    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9; const G2 = b.kind === 5 ? 0.75 : 6.5, most = c1 ? 32 : 17;
+    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9; const G2 = b.kind === 5 ? 0.75 : 6.5, him = b.to < 0, most = him ? 60 : c1 ? 32 : 17; // the stove is hard to miss
     // How far beside its way somebody stands, how far above or below, and how soon it gets there. One even curve takes it to them.
     const see = (X, Y, Z, r) => {
-      const dx = X - b.x, dz = Z - b.z, t = dx * x + dz * z, m = dz * x - dx * z, T = t / f, q = t + Math.abs(m) * 3; if (t < 1.2 || t > 36 || q > w || Math.abs(m) - r > Math.min(4 + b.r, 1 + t * 0.42)) return;
-      const h = Y + b.r * 0.35 - (b.y + v.y * T - G2 * T * T); if (Math.abs(h) > 3 + b.r + r) return; w = q; a = Math.abs(m) < r + b.r * 0.4 ? 0 : clamp((2.3 * m) / (T * T), -most, most); up = Math.abs(h) < r + b.r * 0.4 ? 0 : clamp((2.3 * h) / (T * T), -most, most * 0.5);
+      const dx = X - b.x, dz = Z - b.z, t = dx * x + dz * z, m = dz * x - dx * z, T = t / f, q = t + Math.abs(m) * 3; if (t < 1.2 || t > (him ? 80 : 36) || q > w || Math.abs(m) - r > (him ? 3 + b.r + t * 0.6 : Math.min(4 + b.r, 1 + t * 0.42))) return;
+      const h = Y + b.r * 0.35 - (b.y + v.y * T - G2 * T * T); if (Math.abs(h) > 3 + b.r + r + (him ? 9 : 0)) return; w = q; a = Math.abs(m) < r + b.r * 0.4 ? 0 : clamp((2.3 * m) / (T * T), -most, most); up = Math.abs(h) < r + b.r * 0.4 ? 0 : clamp((2.3 * h) / (T * T), -most, most * 0.5);
     };
     const m = this.meant(b, f, true); if (m) see(m[0], m[1], m[2], m[4] * 0.3);
     else if (c1) {

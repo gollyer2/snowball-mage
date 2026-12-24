@@ -12,7 +12,7 @@ export { K };
 
 // arm: which arm of the snowflake, tier: how far out. need: what has to be learned first. form: how it is packed (forge.js).
 export const NODES = {
-  hands: { name: 'Bigger Snowballs', arm: 'snow', tier: 1, text: 'Pack snowballs twice as fast, and half as big again.' },
+  hands: { name: 'Bigger Snowballs', arm: 'snow', tier: 1, text: 'Pack snowballs faster, and half as big again.' },
   flurry: { name: 'Snowball Storm', arm: 'snow', tier: 2, need: ['hands'], cd: 6, text: 'Twenty snowballs circle over your head, then all fly to the same place.' },
   avalanche: { name: 'Snowball Avalanche', arm: 'snow', tier: 3, need: ['flurry'], cd: 12, text: 'Smash one snowball into the ground. Twenty-seven giant ones roll past you and over whatever is in front.' },
   hail: { name: 'Ice Snowball', arm: 'ice', tier: 1, kind: K.ice, form: 'ice', cd: 2.2, text: 'Goes straight through walls and leaves them brittle. Hit them again and they shatter.' },
@@ -33,7 +33,7 @@ export const NODES = {
 for (const k in NODES) { NODES[k].id = k; NODES[k].need = NODES[k].need || []; NODES[k].spell = !!NODES[k].cd; }
 export const LATE_AT = 6; // points spent before gravity and time open
 
-const SKY = { comet: { r: 1.2, T: 0.95, mark: 9, next: 10 }, moon: { r: 1.35, T: 1.25, mark: 12, next: 17 } }; // hurled up into the sky, to come down again; next: how much farther its echo falls
+const SKY = { comet: { r: 1.2, T: 0.8, mark: 9, next: 10 }, moon: { r: 1.35, T: 0.95, mark: 12, next: 17 } }; // hurled up into the sky, to come down again; next: how much farther its echo falls
 
 export class Spells {
   constructor(game) {
@@ -184,7 +184,7 @@ export class Spells {
     this.flying = { r, kind: K[id], t: 0, T: 0.16, up: 1 };
     this.later(0.16, () => {
       const f = this.flying, c = this.forge.core; this.flying = null; if (!f) return;
-      const at = [f.x, f.y, f.z], d = [dx / l, dz / l], q = [p[0] + d[0] * S.next, p[1], p[2] + d[1] * S.next], to = Lock.mark(on).to; this.star(id, r, at, c, p, d, to); this.forge.clear(); g.camera.add(0.34);
+      const at = [f.x, f.y, f.z], d = [dx / l, dz / l], q = [p[0] + d[0] * S.next, p[1], p[2] + d[1] * S.next], b = g.lock.stove, to = b && Math.hypot(p[0] - b.x, p[2] - b.z) < 18 ? -1 : Lock.mark(on).to; this.star(id, r, at, c, p, d, to); this.forge.clear(); g.camera.add(0.34);
       this.fire(null, { form: id, kind: K[id], r, at, go: (a, F) => { this.star(id, r, a, F.core, q, d, to); F.clear(); } });
     });
   }
@@ -241,7 +241,7 @@ export class Spells {
       const ride = g.pl.ride > 0, right = this.holding === 'right', id = this.casting, sky = right && SKY[id], F = this.forge;
       if (sky) { this.mark = this.below(); this.markR = sky.mark; }
       if ((sky || (this.held > 0.24 && !ride)) && !this.flying && (F.on || !F.busy)) {
-        if (!F.on) { this.kind = right ? NODES[id].kind ?? K[id] : 0; const quick = this.know.has('hands'); if (sky) F.begin(id, sky.r, sky.T); else F.begin(right ? NODES[id].form : 'snow', this.maxR() * (right ? 0.72 : 1), right ? (quick ? 1.4 : 1.75) : quick ? 1.95 : 2.6); }
+        if (!F.on) { this.kind = right ? NODES[id].kind ?? K[id] : 0; const quick = this.know.has('hands'); if (sky) F.begin(id, sky.r, sky.T); else F.begin(right ? NODES[id].form : 'snow', this.maxR() * (right ? 0.72 : 1), right ? (quick ? 0.8 : 1.1) : quick ? 0.86 : 1.25); }
         this.charge = F.update(dt);
       } else if (ride && !right && this.held > 0.2 && g.time - this.lastThrow > 0.2) this.quick(0);
     }

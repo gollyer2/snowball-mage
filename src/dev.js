@@ -103,8 +103,9 @@ export function dev(g) {
     async go(sec, f) { const t0 = g.time; let n = 0; g.script = () => { n++; }; const it = 0.5; while (g.time - t0 < sec) { await g.film('x_go', it, 99999, null, null, 60, [320, 180]); if (f && f()) break; } g.script = null; return n; },
     // Plays by itself with the player's own controls: play('long', 900) or play('boss', 300). T.log tells what happened.
     log: [],
-    // o.human: sees a sign late or not at all, aims a little off, hesitates between throws.
-    async play(mode, sec, { human = 0, style = '', want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo'] } = {}) {
+    // o.human: sees a sign late or not at all, aims a little off, hesitates between throws. o.real: a good deal clumsier than that; stands still while
+    // packing, holds on for too long, throws whatever happens to be ready, and takes a break when it should not.
+    async play(mode, sec, { human = 0, real = 0, style = '', want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo'] } = {}) {
       while (!g.running) await wait(60);
       g.input.free = true; await g.ui.start(mode); if (mode === 'boss') g.ui.open('play');
       const log = (this.log = []), say = (t) => log.push(`${g.story.time.toFixed(0)}s ${t}`), D = (a, x, z) => Math.hypot(a.x - x, a.z - z);
@@ -112,10 +113,10 @@ export function dev(g) {
       const rnd = Math.random, got = { hurt: 0, coat: 0, perfect: 0, catch: 0 }, known = new WeakMap(); let pain = 0, ax = null, ay = 0, wx = 0, wy = 0;
       for (const k in got) if (g.react[k]) { const q = g.react[k].bind(g.react); g.react[k] = (e) => { got[k]++; if (k === 'hurt') pain += e.d; q(e); }; }
       // Whether a person would have seen this one by now, and in time.
-      const sees = (m, first = 0.26, more = 0.36, miss = 0.2) => { if (!human) return true; let q = known.get(m); if (!q) known.set(m, (q = { t: g.time, after: first + rnd() * more, miss: rnd() < miss, off: (rnd() - 0.5) * 5 })); return !q.miss && g.time - q.t >= q.after && q; };
+      if (real) human = 1; const sees = (m, first = 0.26, more = 0.36, miss = 0.2) => { if (!human) return true; if (real) { first += 0.14; more += 0.1; miss = Math.min(0.75, miss * 2); } let q = known.get(m); if (!q) known.set(m, (q = { t: g.time, after: first + rnd() * more, miss: rnd() < miss, off: (rnd() - 0.5) * 5 })); return !q.miss && g.time - q.t >= q.after && q; };
       const aim = (x, y, z) => {
         const c = g.engine.cam.position, dx = x - c.x, dy = y - c.y, dz = z - c.z; let yaw = Math.atan2(-dx, -dz), pitch = Math.max(-1.2, Math.min(1.1, Math.atan2(dy, Math.hypot(dx, dz))));
-        if (human) { const h = Math.sqrt(g.dt) * 0.06, n = () => rnd() + rnd() + rnd() + rnd() - 2, k = 1 - Math.exp(-g.dt * 9); wx += -wx * 1.6 * g.dt + n() * 1.7 * h; wy += -wy * 1.6 * g.dt + n() * 1.1 * h; if (ax === null) { ax = yaw; ay = pitch; } ax += Math.atan2(Math.sin(yaw + wx - ax), Math.cos(yaw + wx - ax)) * k; ay += (pitch + wy - ay) * k; yaw = ax; pitch = ay; }
+        if (human) { const h = Math.sqrt(g.dt) * (real ? 0.13 : 0.06), n = () => rnd() + rnd() + rnd() + rnd() - 2, k = 1 - Math.exp(-g.dt * (real ? 5 : 9)); wx += -wx * 1.6 * g.dt + n() * 1.7 * h; wy += -wy * 1.6 * g.dt + n() * 1.1 * h; if (ax === null) { ax = yaw; ay = pitch; } ax += Math.atan2(Math.sin(yaw + wx - ax), Math.cos(yaw + wx - ax)) * k; ay += (pitch + wy - ay) * k; yaw = ax; pitch = ay; }
         look(yaw, pitch);
       };
       const f = () => {
@@ -162,14 +163,15 @@ export function dev(g) {
           if (!hold && t > next) { s.left(); s.leftUp(); next = t + 0.3 + human * rnd() * 0.35; }
           return;
         }
+        if (real && hold && !(b.on && b.o?.suck && d < 26)) go = [];
         aim(tx, ty, tz); key(...go); far = d;
         if (g.speed < 1 && go.length) { stuck += g.dt; if (stuck > 0.8) { g.move.jump = 1; stuck = 0; } } else stuck = 0;
         if (after > t) return;
         if (!hold && t > next) {
-          const can = style === 'shift' ? [] : s.slots.filter((k) => !(s.cd[k] > 0) && k !== 'breath' && k !== 'rewind' && k !== 'echo'), ready = can.length ? s.slots.indexOf(can.reduce((a, c) => (NODES[c].cd > NODES[a].cd ? c : a))) : -1; // the biggest that is there
-          if (ready >= 0 && s.slots.length) { s.pick = ready; s.right(); hold = t + (s.holding ? 1.5 : 0.1); this.how = 'right'; } else { s.left(); hold = t + 1.45; this.how = 'left'; }
+          const can = style === 'shift' ? [] : s.slots.filter((k) => !(s.cd[k] > 0) && k !== 'breath' && k !== 'rewind' && k !== 'echo'), ready = can.length ? s.slots.indexOf(real ? can[(rnd() * can.length) | 0] : can.reduce((a, c) => (NODES[c].cd > NODES[a].cd ? c : a))) : -1; // the biggest that is there
+          if (ready >= 0 && s.slots.length) { s.pick = ready; s.right(); hold = t + (s.holding ? 1.15 + real * rnd() * 0.7 : 0.1); this.how = 'right'; } else { s.left(); hold = t + 1.2 + real * rnd() * 0.7; this.how = 'left'; }
         }
-        if (hold && t > hold) { if (this.how === 'right') s.rightUp(); else s.leftUp(); hold = 0; next = t + 0.25 + human * (0.15 + rnd() * 0.6); jx = (Math.random() - 0.5) * 5; jy = (Math.random() - 0.5) * 5; }
+        if (hold && t > hold) { if (this.how === 'right') s.rightUp(); else s.leftUp(); hold = 0; next = t + 0.25 + human * (0.15 + rnd() * 0.6) + real * rnd() * 0.9; jx = (Math.random() - 0.5) * 5; jy = (Math.random() - 0.5) * 5; }
       };
       const t0 = g.time; this.stop = false;
       while (g.time - t0 < sec && !this.stop) { g.script = f; await g.film('x_go', 1, 99999, null, null, 60, [320, 180]); if (end && g.time > end + 9) break; }

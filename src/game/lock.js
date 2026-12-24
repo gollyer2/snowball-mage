@@ -4,7 +4,7 @@ import { heightAt } from '../world/height.js';
 
 const MID = 0.42, SMALL = 0.45;                // the middle of a small one above its feet, and how big it is
 const EDGE = [1.4, 0.55], WIDE = [0.03, 0.04]; // how far past somebody still counts: the stove, a small one; and more for every metre
-const LONG = 1.2;                              // the farthest a throw looks ahead, in seconds
+const LONG = 1.7;                              // the farthest a throw looks ahead, in seconds
 
 export class Lock {
   constructor(game) { this.g = game; this.list = []; this.res = { on: null, him: null }; }
