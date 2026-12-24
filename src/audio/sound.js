@@ -11,10 +11,10 @@ const SETS = {
   boss_plate: 'ab', boss_death: '', hurt: 'ab', down: '', victory: '',
   step_out: 'ab', step_in: 'ab', ghost_break: 'abc', skate_push: 'abcd', skid: 'ab', perfect: '', wind1: '', wind2: '', wind3: '', wind4: '', wind5: '', hurl: 'abc', poof: 'ab',
   stomp: 'ab', twirl: 'ab', catch: 'ab', decoy: '', trick1: '', trick2: '', trick3: '', trick4: '', memory: '',
-  fold_form: '', fold_leave: 'abcd', fold_flake: '', fold_crease: '', fold_rise: '', fold_days: '', fold_moments: '', fold_strike: '', fold_away: '', fold_breath: '', fold_note: '', fold_light: '', fold_open: '', fold_hiss: '',
+  fold_form: '', fold_leave: 'abcd', fold_flake: '', fold_crease: '', fold_rise: '', fold_days: '', fold_moments: '', fold_strike: '', fold_away: '', fold_breath: '', fold_note: '', fold_light: '', fold_open: '', fold_hiss: '', fold_fall: '', fold_blow: '',
 };
 // The last beat inside each of them (tools/audio/fold.py). Up to there a sound goes with the picture, after it it only dies away.
-const LAST = { fold_form: 1.96, fold_flake: 1.02, fold_crease: 0.76, fold_rise: 2.2, fold_days: 2.6, fold_moments: 1.29, fold_away: 0.71, fold_breath: 0.36, fold_light: 0.5, fold_open: 1.0 };
+const LAST = { fold_form: 1.96, fold_flake: 1.02, fold_crease: 0.76, fold_rise: 2.2, fold_days: 2.6, fold_moments: 1.29, fold_away: 0.71, fold_breath: 0.36, fold_light: 0.5, fold_open: 1.0, fold_fall: 1.34 };
 const LOOPS = ['roll_loop', 'charge_loop', 'wind_loop', 'fire_loop', 'well_loop', 'slide_loop', 'skate_loop'];
 const MUSIC = ['music_title', 'music_valley', 'music_action', 'music_boss'];
 

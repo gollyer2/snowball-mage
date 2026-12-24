@@ -14,8 +14,9 @@ import { S } from '../render/particles.js';
 import { floorAt, heightAt } from '../world/height.js';
 import { K } from './kinds.js';
 import { facing } from './windows.js';
+import { Worldfall } from './worldfall.js';
 
-export const BEATS = { flake: 0, land: 1.0, crease: 1.2, rise: 1.9, days: 4.0, moments: 6.6, first: 7.55, turn: 9.25, strike: 10.35, away: 11.0, past: 11.36, note: 11.95, drop: 12.62, open: 12.85, flat: 14.41, down: 15.35, end: 16.15 }; // first: they strike him one by one; turn: time runs back; strike: all of them at once
+export const BEATS = { flake: 0, land: 1.0, crease: 1.2, rise: 1.9, days: 4.0, moments: 6.6, first: 7.55, turn: 9.25, strike: 10.35, away: 11.0, past: 11.36, note: 11.95, drop: 12.62, open: 12.85, flat: 14.41, fall: 14.6, hit: 16.05, look: 17.5, down: 19.3, end: 20.1 }; // first: they strike him one by one; turn: time runs back; strike: all of them at once; fall: the valley itself comes down on him, hit: it is there, look: the eye goes up and shows what is left
 const DAYS = [0, 0.72, 1.32, 1.8, 2.18, 2.6]; // when each of the five winters begins
 const FAR = 45, HEAPS = 45, IMAGES = 6, SMALL = 9, RING = 14, KEPT = 24, BALL = 0.38; // BALL: the world in his hand, metres
 const ORDER = [K.snow, K.ice, K.glacier, K.zero, K.moon, K.hole, K.frostfire, K.shock, K.fire, K.comet, K.ember]; // the string of pearls, from white to red
@@ -32,7 +33,7 @@ export class Worldfold {
   constructor(g) {
     this.g = g; this.on = false; this.t = 0; this.flows = false; this.thrown = []; this.heaps = []; this.balls = []; this.after = 0; this.tip = 0.75; this.roll = 0.26; // how far its front leans up from the eye, how it is turned
     this.flake = new Flake(g.engine); this.past = new Moments(g.engine, g.boss.a, IMAGES + 1); this.small = new Moments(g.engine, g.foes.pool[0].a, SMALL, 0); this.tracks = new Tracks(g.engine); this.glass = []; this.lights = [];
-    this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.q0 = new THREE.Quaternion(); this.q1 = new THREE.Quaternion(); this.m = new THREE.Matrix4(); this.a1 = new THREE.Vector3(); this.a2 = new THREE.Vector3(); this.a3 = new THREE.Vector3();
+    this.fall = new Worldfall(this); this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.q0 = new THREE.Quaternion(); this.q1 = new THREE.Quaternion(); this.m = new THREE.Matrix4(); this.a1 = new THREE.Vector3(); this.a2 = new THREE.Vector3(); this.a3 = new THREE.Vector3();
   }
 
   // Every snowball of this fight is remembered: they all come back.
@@ -67,9 +68,9 @@ export class Worldfold {
   update(dt, L) {
     const { g } = this; this.old(dt); if (!this.on) return; if (dt <= 0) { this.pose(); return; }
     this.t += dt; const { t } = this, B = BEATS, F = g.fold, W = g.winters;
-    this.flows = t > B.rise && t < B.end; this.holds = t > B.away + 0.1 && t < B.down + 0.3; // where the world is a ball, nobody walks
-    g.fx.fall.still = !this.flows;
-    g.sound.hush?.(t < B.open ? smooth(0, 0.35, t) : 1 - smooth(B.open + 0.4, B.flat + 0.6, t));
+    this.flows = t > B.rise && t < B.hit; this.holds = t > B.away + 0.1 && t < B.down + 0.3; // where the world is a ball, nobody walks
+    g.fx.fall.still = t <= B.rise;
+    if (t < B.hit) g.sound.hush?.(smooth(0, 0.35, t)); // not a sound from the world until it has struck
     this.first(t);
     this.at(B.crease, 'crease', () => this.say('crease', B.crease)); if (t > B.crease && t < B.away) F.creases(over(B.crease, B.rise + 0.05, t));
     this.at(B.rise, 'rise', () => { this.say('rise', B.rise); g.camera.add(0.22); }); if (t > B.rise && t < B.away) F.shut(over(B.rise, B.days + 0.1, t));
@@ -80,8 +81,8 @@ export class Worldfold {
     this.at(B.days + 0.1, 'wings', () => this.wings()); if (t > B.days + 1.2 && t < B.strike + 0.1) g.windows.open(over(B.days + 1.2, B.moments - 0.12, t));
     this.lights.length = 0; if (t > B.moments - 0.1 && t < B.past + 0.3) this.moments(t, dt); for (const l of this.lights) L.push(l);
     this.at(B.away, 'away', () => this.say('away', B.away)); if (t > B.away && t < B.open + 0.02) this.away(t, dt); this.at(B.turn, 'turn', () => { g.sound.play('rewind', { v: 1, clear: true }); g.camera.punch(5); g.fx.wave(this.him ? this.him.at('Belly', 0, 2.2, 0.5) : [this.x, this.y + 2, this.z], 70, 1.6, 0.8); });
-    if (t > B.past - 0.02) W.dark(t < B.open ? over(B.past - 0.015, B.past + 0.1, t) : 1 - over(B.open, B.open + 0.5, t));
-    if (t > B.open + 0.02) this.open(t, dt);
+    this.at(B.past - 0.045, 'aside', () => this.fall.aside()); if (t > B.past - 0.02) W.dark(t < B.open ? over(B.past - 0.015, B.past + 0.1, t) : 1 - over(B.open, B.open + 0.5, t));
+    if (t > B.open + 0.02) this.open(t, dt); this.fall.update(t, dt, L, B);
     this.pose(); this.eye(t); if (this.holds && t < B.open + 0.4) for (const o of g.balls.extra) if (o !== this.o && o === g.powers.third?.b) o.r = 0.001;
     if (this.lamp) L.push(this.lamp); if (t > B.past) this.shine(t, L);
     g.sound.follow?.(t); if (t >= B.end) this.finish();
@@ -242,7 +243,7 @@ export class Worldfold {
     const h = this.hand; if (!h) return (this.hand = [...p]); for (let i = 0; i < 3; i++) h[i] = Math.abs(p[i] - h[i]) > 4 ? p[i] : damp(h[i], p[i], 11, dt); return h;
   }
   away(t, dt) {
-    const { g } = this, B = BEATS, m = g.mage; if (t > B.past) { m.aimT = 0; m.face = this.a + Math.PI; if (!this.done.dark) { m.yaw = m.face; m.twist = m.pitch = 0; this.hand = null; } this.serve(1 - smooth(B.drop - 0.02, B.drop + 0.12, t)); } // behind the white he turns to the middle of the valley
+    const { g } = this, B = BEATS, m = g.mage; if (t > B.past) { m.aimT = 0; m.face = Math.hypot(this.x - g.pl.x, this.z - g.pl.z) > 1 ? Math.atan2(this.x - g.pl.x, this.z - g.pl.z) : this.a + Math.PI; if (!this.done.dark) { m.yaw = m.face; m.twist = m.pitch = 0; this.hand = null; } this.serve(1 - smooth(B.drop - 0.02, B.drop + 0.12, t)); } // behind the white he turns to the middle of the valley
     const h = this.palm(dt), pl = g.pl, out = t > B.past, f = this.foot || (this.foot = [0, 0, 0]);
     this.at(B.away + 0.05, 'hold', () => { g.mage.act('Halt', { from: 0, len: 0.9 }); }); const hd = g.mage.shot; if (hd?.name === 'Halt' && t < B.drop - 0.03) hd.t = Math.min(hd.t, 0.29); // the open hand stays under it until he lets it fall
     if (t < B.drop) g.fold.away(over(B.away, B.away + 0.72, t), h, out); if (out) g.white = 0; else this.shutEye(t); // behind the white paper the eye is already somewhere else
@@ -308,25 +309,17 @@ export class Worldfold {
   open(t) {
     const { g } = this, B = BEATS; const o = this.o; if (o) { const q = smooth(B.open, B.open + 0.16, t); o.r = BALL * (1 - q); o.y = this.foot[1] + o.r * 0.85; if (q >= 1) this.drop(); } this.dawn(t); // it goes into the snow without a sound, and becomes light
     const k = over(B.open, B.open + 1.56, t); if (k < 1) g.fold.back(k); else this.at(0, 'whole', () => g.fold.back(1)); g.fold.star(over(B.open + 0.3, B.flat + 0.1, t)); g.winters.end(over(B.open + 0.05, B.flat - 0.1, t));
-    this.at(B.flat, 'done', () => this.free());
+    this.at(B.flat, 'done', () => this.fall.begin());
   }
   // One of the six sheets lies flat again.
   landed(i) {
     const { g } = this, a = this.a + (((i % 6) + 0.5) * TAU) / 6, H = g.world.H, q = g.parts; if (++this.lands === 6) this.say('hiss'); g.camera.add(0.26); g.camera.punch(0.8);
     for (let j = 0; j < 46 * q.quality; j++) { const w = a + (Math.random() - 0.5) * 1.05, R = this.r * (0.75 + Math.random() * 0.4), x = this.x + Math.sin(w) * R, z = this.z + Math.cos(w) * R, v = 3 + Math.random() * 6; q.bit(q.lump, 0, x, heightAt(H, x, z) + 0.1, z, -Math.sin(w) * v, 1.5 + Math.random() * 4, -Math.cos(w) * v, 0.04 + Math.random() * 0.12, 1.5); }
   }
-  // The valley lies flat again. Time goes on, and only now is it told to him what these five winters have cost.
-  free() { const { g } = this, b = this.him; g.physics.send({ t: 'foldEnd', far: this.r + HEAPS }); if (b && g.boss.on) b.foldEnd(); this.quake(); }
-  // What five winters weigh, all at once: a wave as high as a house runs out from the middle, and the walls that stand in its way go with it.
-  quake() {
-    const { g } = this, H = g.impacts, at = [this.x, this.y, this.z], far = Math.min(this.r + 6, 62), V = 48;
-    H.surge(at, { from: 3, R: far, h: 5.2, T: 1.7, n: 900, size: 2 }); H.surge(at, { from: 2, R: far * 0.7, h: 2.6, T: 1.5, n: 260, size: 1.4, wait: 0.16 }); H.star([at[0], at[1] + 3, at[2]], [0.8, 1, 1.35], 15, 0.7); g.fx.wave(at, 90, 2.4, 1); g.flash(0.3); g.camera.add(1); g.camera.punch(-7);
-    g.sound.play('boss_slam', { v: 1, rate: 0.5, clear: true }); g.sound.play('explode', { v: 1, rate: 0.6, clear: true });
-    const near = g.world.structs.filter((s) => s.count > 60).map((s) => ({ s, d: Math.hypot(s.x - at[0], s.z - at[2]) })).filter((q) => q.d < far - 4).sort((a, b) => a.d - b.d).slice(0, 3);
-    for (const { s, d } of near) H.later(0.1 + d / V, () => { const y = heightAt(g.world.H, s.x, s.z), k = Math.max(d, 1); g.physics.send({ t: 'blast', x: s.x - ((s.x - at[0]) / k) * 2.5, y: y + 1.6, z: s.z - ((s.z - at[2]) / k) * 2.5, r: 8.5, power: 34 }); H.surge([s.x, y, s.z], { from: 3, R: 13, h: 1.6, T: 0.9, n: 160 }); H.spout([s.x, y + 1, s.z], 22, 11, 0.3); g.camera.add(0.4); });
-  }
+  // It has struck. Time goes on, and only now is it told to him what these five winters have cost.
+  free() { const { g } = this, b = this.him; g.physics.send({ t: 'foldEnd', far: this.r + HEAPS, inv: 5 }); if (b && g.boss.on) b.foldEnd(); }
   finish() {
-    const { g } = this; this.on = this.flows = this.holds = false; this.years = 0; this.after = 4.5; g.fx.fall.still = !!g.stopped; // and the snow falls again
+    const { g } = this; this.on = this.flows = this.holds = false; this.years = 0; this.after = 4.5; this.fall.clear(); g.fx.fall.still = !!g.stopped; // and the snow falls again
     g.fold.back(1); g.fold.star(1); g.winters.end(1); g.fold.onLand = null; g.sound.hush?.(0); g.windows.clear(); this.past.hide(); this.small.hide(); this.glass = []; this.flake.hide(); this.drop(); this.dark(); this.sweep(); this.thrown = [];
     for (const f of g.foes.pool) f.sh = undefined; g.ui?.scene(false);
   }
@@ -379,11 +372,13 @@ export class Worldfold {
     const u = over(B.past, B.open, t), m = g.mage.yaw, q = this.hand || [pl.x, pl.y + 1.3, pl.z], T = this.shotT || SHOT, w = m + lerp(T.a0, T.a1, u * (2 - u)), D = lerp(T.d0, T.d1, smooth(0, 1, u) * 0.6 + u * 0.4), P = [pl.x + Math.sin(m) * T.f + Math.sin(w) * D, pl.y + T.h, pl.z + Math.cos(m) * T.f + Math.cos(w) * D], Q = [pl.x + Math.sin(m) * T.f, pl.y + T.y, pl.z + Math.cos(m) * T.f];
     let fov = T.fov; const z = smooth(B.drop - 0.16, B.open + 0.24, t); if (z > 0) { const w2 = lerp(w, m + 2.5, z), D2 = lerp(D, 7.6, z); P[0] = pl.x + Math.sin(m) * T.f * (1 - z) + Math.sin(w2) * D2; P[2] = pl.z + Math.cos(m) * T.f * (1 - z) + Math.cos(w2) * D2; P[1] = lerp(P[1], pl.y + 2.1, z); Q[1] = lerp(Q[1], pl.y + 1.9, z); Q[0] += Math.sin(m) * z * 1.2; Q[2] += Math.cos(m) * z * 1.2; fov = lerp(fov, 60, z); } // round behind him, so that one sees the sheets fall
     P[1] = Math.max(P[1], heightAt(g.world.H, P[0], P[2]) + 0.6); void q;
-    const c = smooth(B.open + 0.38, B.flat + 0.06, t); if (c > 0) {
-      const A = clamp(this.r + 9, 52, 80), R = A * 1.22, hi = A * 0.97 + (t - B.open) * 0.6, az = this.clearSky(R), X = [this.x + Math.sin(az) * R, 0, this.z + Math.cos(az) * R]; X[1] = Math.max(Math.max(this.y, pl.y) + hi, heightAt(g.world.H, X[0], X[2]) + 9); const s = 1 - (1 - c) ** 1.5;
+    fov = this.fall.eye(t, P, Q, fov, B); if (t < B.hit + 0.5) { const dx = this.x - P[0], dz = this.z - P[2], l = Math.hypot(dx, dz) || 1; g.blocks.way = { x: P[0], y: P[1], z: P[2], fx: dx / l, fz: dz / l, D: l, w: 0.62, low: -0.2, s: 0 }; }
+    const c = smooth(B.look, B.look + 1.25, t); if (c > 0) {
+      const A = clamp(this.r + 9, 52, 80), R = A * 1.22, hi = A * 0.86 + (t - B.look) * 1.2, az = this.clearSky(R), X = [this.x + Math.sin(az) * R, 0, this.z + Math.cos(az) * R]; X[1] = Math.max(Math.max(this.y, pl.y) + hi, heightAt(g.world.H, X[0], X[2]) + 9); const s = 1 - (1 - c) ** 1.5;
       P[0] = lerp(P[0], X[0], s); P[1] = lerp(P[1], X[1], c); P[2] = lerp(P[2], X[2], s); const l = smooth(0.12, 1, c), F = A * 0.42; Q[0] = lerp(Q[0], this.x + Math.sin(az) * F, l); Q[1] = lerp(Q[1], this.y, l); Q[2] = lerp(Q[2], this.z + Math.cos(az) * F, l); fov = lerp(fov, 62, l);
     }
     const e = smooth(0, 0.55, over(B.down, B.end, t)) * 0.75; Q[0] = lerp(Q[0], pl.x, e); Q[1] = lerp(Q[1], pl.y + 1.2, e); Q[2] = lerp(Q[2], pl.z, e); // on the way home it keeps the mage in sight
+    const j = t > B.fall ? C.trauma * C.trauma : 0, o = g.time; if (j > 0) { const q = Math.hypot(P[0] - Q[0], P[1] - Q[1], P[2] - Q[2]) * 0.045 * j; P[0] += Math.sin(o * 47) * 0.3 * j; P[1] += Math.sin(o * 53 + 1) * 0.26 * j; P[2] += Math.sin(o * 41 + 2) * 0.3 * j; Q[0] += Math.sin(o * 43 + 4) * q; Q[1] += Math.sin(o * 59 + 3) * q; Q[2] += Math.sin(o * 37 + 5) * q; } // whoever leads the eye has to shake it himself
     C.film = { p: P, look: Q, fov, k: (1 - over(B.down, B.end, t)) ** 1.6 }; // it comes in softly, down to nothing
   }
 
@@ -398,7 +393,7 @@ export class Worldfold {
   }
 
   clear() {
-    const { g } = this, was = this.on; this.on = this.flows = this.holds = false; this.t = this.after = 0; this.done = {}; this.thrown = []; this.sweep(); this.drop(); this.dark(); this.dim = 0; this.lamp = null; const X = g.balls.extra; for (const h of this.heaps) { const i = X.indexOf(h.o); if (i >= 0) X.splice(i, 1); } this.heaps = []; this.years = 0;
+    const { g } = this, was = this.on; this.on = this.flows = this.holds = false; this.fall.clear(); this.t = this.after = 0; this.done = {}; this.thrown = []; this.sweep(); this.drop(); this.dark(); this.dim = 0; this.lamp = null; const X = g.balls.extra; for (const h of this.heaps) { const i = X.indexOf(h.o); if (i >= 0) X.splice(i, 1); } this.heaps = []; this.years = 0;
     this.flake.hide(); this.past.hide(); this.small.hide(); this.tracks.begin(); this.tracks.end(); this.glass = []; g.fold.onLand = null; g.sound.hush?.(0); if (was) g.sound.unfold?.(); if (g.boss) g.boss.knee = 0; if (was && g.boss?.root) { g.boss.root.scale.setScalar(1); g.boss.a.show(!!(g.boss.on || g.boss.still)); } // broken off while the world was in his hand: nobody else gives the stove its size back
     g.camera.guide = null; if (g.blocks) g.blocks.way = null; if (was) { g.camera.led.fill(0); g.camera.lead.fill(0); g.camera.turned = 0; g.ui?.scene(false); for (const f of g.foes.pool) f.sh = undefined; }
   }

@@ -41,6 +41,7 @@ export class Mage {
     this.yaw = 0; this.twist = 0; this.pitch = 0; this.aimT = 0; this.back = 1; this.leanX = 0; this.leanZ = 0;
     this.feet = ['L', 'R'].map((s) => ({ b: B('Foot' + s), up: false, h: 0.1 }));
     this.face = null; // where to look while the camera is somewhere else
+    this.clean = {}; // the bones that are turned by hand, as the movement alone would have them
     this.spin = 0; this.raise = 0; this.roll = 0; this.gone = null;
     this.over = null; this.hop = null; this.sway = [0, 0, 0, 0]; this.powder = 0; // head over heels · up onto a ball · bent by a push (x, z and their speeds) · snow on the robe
     this.breath = 0; this.v = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion();
@@ -184,7 +185,8 @@ export class Mage {
       const p = this.play[n], q = this.shot?.name === n ? this.shot : this.last?.name === n ? this.last : null, t = q ? (LOOPS[n] ? q.t % p.len : Math.min(q.t, p.len - 1e-3)) : p.t;
       p.up.time = p.low.time = t; p.up.setEffectiveWeight(W[n][0] + (ru * p.w) / sum); p.low.setEffectiveWeight(W[n][1] + (rl * p.w) / sum);
     }
-    a.mixer.update(0);
+    for (const n of BENT) { const b = this.b(n), q = this.clean[n]; if (b && q) b.quaternion.copy(q); } // three.js writes a bone only when its movement has changed: where a pose stands still, the last picture's bend would stay in it and be added again, and he would turn for ever
+    a.mixer.update(0); for (const n of BENT) { const b = this.b(n); if (b) (this.clean[n] = this.clean[n] || new THREE.Quaternion()).copy(b.quaternion); }
 
     // --- place, lean, and the turn of the chest towards the aim
     const R = this.root; let px = pl.x, py = pl.y + this.raise, pz = pl.z, ax = 0;
@@ -249,3 +251,4 @@ export class Mage {
   }
 }
 const TMP = new THREE.Quaternion();
+const BENT = ['Spine', 'Chest', 'Head'];

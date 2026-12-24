@@ -73,7 +73,7 @@ export class Storm {
     const { g, u } = this, { pl } = g, r = Math.hypot(pl.x, pl.z), eye = g.engine.cam.position, seen = g.fly ? Math.hypot(eye.x, eye.z) : r;
     if (!g.playing && !g.fly && !this.k) return;
     // Fast enough to have closed in on whoever flies out there, slow enough to let go of them step by step.
-    const F = g.worldfold, calm = F?.on ? smooth(0.3, 1.6, F.t) * (1 - smooth(BEATS.flat, BEATS.end, F.t)) : 0, want = smooth(NEAR, WHITE, seen) * (1 - calm); // what is folded has no edge, and no storm
+    const F = g.worldfold, calm = F?.on ? smooth(0.3, 1.6, F.t) * (1 - smooth(BEATS.hit + 1, BEATS.end, F.t)) : 0, want = smooth(NEAR, WHITE, seen) * (1 - calm); // what is folded has no edge, and no storm
     this.hold = Math.max(0, this.hold - dt / 2.1); const h = smooth(0, 0.8, this.hold), to = Math.max(want, h);
     this.k = Math.abs(to - this.k) < 0.0005 ? to : damp(this.k, to, to > this.k ? 5 : 2.2, dt); const k = this.k, on = k > 0.002 || seen > 104;
     this.air.visible = on; this.snow.visible = k > 0.004;
