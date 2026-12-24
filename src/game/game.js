@@ -32,6 +32,7 @@ import { Flight } from './flight.js';
 import { Impacts } from './impacts.js';
 import { Input } from './input.js';
 import { Leaps } from './leaps.js';
+import { Lock } from './lock.js';
 import { Mage } from './mage.js';
 import { Memories } from './memories.js';
 import { Moves } from './moves.js';
@@ -51,6 +52,7 @@ export class Game {
     this.pl = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ground: 1, ride: 0, glide: 0, dash: 0, hp: 100, ice: 0, down: 0, dashes: 1, air: 0, id: 0, skate: 0, step: 0, carve: 0, wall: 0, wallA: 0, hook: 0, hx: 0, hy: 0, hz: 0, dive: 0, coat: 0, decoyT: 0, guard: 0, trick: 0, trickT: 0, decoy: 0, dx: 0, dy: 0, dz: 0 };
     this.move = { mx: 0, mz: 0, yaw: 0, sprint: 0, glide: 0, jump: 0, dash: 0, ride: 0, slow: 0, carry: 0 };
     this.clock = 0; this.running = false; this.speed = 0;
+    this.beat = 17; // milliseconds between two pictures the screen asks for
     this.hold = 0; this.slowT = 0; this.slowTo = 1; this.white = 0; this.hurtK = 0; this.warmth = 0;
     this.stopped = false; this.reversed = false;
     this.stats = { thrown: 0, broken: 0, rides: 0 };
@@ -90,7 +92,7 @@ export class Game {
     this.fx = new Fx(e, vol, w.H, this.terrain.uH);
     this.balls = new Balls(e, vol);
     this.shells = new Shells(e, vol, this.terrain.uH); this.blast = new Blast(e, vol, this.terrain.uH, w.H);
-    this.sight = new Sight(w, this.blocks);
+    this.sight = new Sight(w, this.blocks); this.lock = new Lock(this);
     this.splats = new Splats(e, this.blocks);
     this.camera = new Camera(e.cam, this.sight, w.H);
     this.spells = new Spells(this);
@@ -111,8 +113,19 @@ export class Game {
     this.last = performance.now(); this.frame(this.last); e.warm();
     step(1); performance.mark('warm');
     this.last = performance.now();
-    this.running = true;
-    const loop = (t) => { if (!this.running) return; requestAnimationFrame(loop); this.frame(t); };
+    this.running = true; this.run();
+  }
+
+  // One picture after another. A screen that asks for more than 180 a second gets every second one: evenly spaced, and with
+  // time to spare, so that whatever else the computer does in between is not seen as a hitch.
+  run() {
+    let was = 0, gaps = [];
+    const loop = (t) => {
+      if (!this.running) return; requestAnimationFrame(loop);
+      if (was) gaps.push(t - was); was = t; if (gaps.length > 80) { gaps.sort((a, b) => a - b); const b = Math.max(2, gaps[20]); this.beat = b < this.beat ? b : Math.min(b, this.beat * 1.1); gaps = []; }
+      const d = t - this.last; if (d < 5.4 && d > -50) return;
+      this.frame(t);
+    };
     requestAnimationFrame(loop);
   }
 
@@ -179,8 +192,9 @@ export class Game {
 
   hitch(sec) { if (this.hold <= 0 && this.time - (this.lastHitch || -9) > 0.25) { this.hold = sec; this.lastHitch = this.time; } }
   slow(to, sec) { this.slowTo = to; this.slowT = sec; }
-  flash(k) { this.white = Math.max(this.white, k * (this.flashK ?? 1)); }
-  heat(k) { this.warmth = Math.min(1, this.warmth + k * 0.5); }
+  // Several flashes in a row do not add up to a white picture: each one that follows is weaker.
+  flash(k) { if (!(k > 0)) return; k *= this.flashK ?? 1; const seen = this.glare || 0; this.white = Math.max(this.white, k / (1 + seen * 2.4)); this.glare = Math.min(2, seen + k); }
+  heat(k) { if (k > 0) this.warmth = Math.min(1, this.warmth + k * 0.5); }
   // The blow reaches the trees one after another and shakes the snow off them.
   trees(p, r) {
     for (let i = this.world.firstTree; i < this.world.firstRock; i++) {
@@ -214,7 +228,7 @@ export class Game {
 
   frame(t) {
     if (this.dark) { this.last = t; this.sound.update(0.016, this.engine.cam); return; }
-    const ms = t - this.last; this.last = t;
+    const ms = t - this.last, begun = performance.now(); this.last = t;
     const dt = (this.dt = clamp(ms / 1000, 0, 0.05));
     this.time += dt;
     const { engine: e, input, camera, spells, pl } = this;
@@ -222,7 +236,8 @@ export class Game {
     this.script?.();
     const ax = this.playing ? input.axis() : { x: 0, y: 0 }, [mx, my] = input.look();
     if (this.playing) camera.turn(mx, input.invert ? -my : my, input.sens);
-    const y = camera.yaw, s = Math.sin(y), c = Math.cos(y), M = this.move;
+    const y = camera.yaw, s = Math.sin(y), c = Math.cos(y), M = this.move, eye = e.cam.matrixWorld.elements;
+    M.ex = eye[12]; M.ez = eye[14]; M.fx = -eye[8]; M.fz = -eye[10]; // where the picture is taken from, and which way
     M.mx = -s * ax.y + c * ax.x; M.mz = -c * ax.y - s * ax.x; M.yaw = y;
     M.sprint = this.playing && (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight')) && spells.charge <= 0 ? 1 : 0;
     M.glide = this.playing && input.keys.has('Space') ? 1 : 0; M.slow = spells.charge > 0 ? 1 : 0; M.carry = spells.carry.on ? 0.35 + 0.65 * spells.carry.on.heavy : 0;
@@ -267,13 +282,13 @@ export class Game {
     if (spells.mark) G.push({ k: 'aim', x: spells.mark[0], z: spells.mark[2], r: spells.markR, f: -1, c: spells.casting === 'moon' ? VIOLET : EMBER });
     if (spells.carry.mark) G.push(spells.carry.mark);
     for (const q of this.react.sky) G.push({ k: q, x: q.p[0], z: q.p[2], r: q.r * (q.k === 6 ? 2.6 : 3.4), f: clamp01((now - q.t) / q.life), c: q.k === 6 ? VIOLET : EMBER });
-    if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.t / m.T), c: EMBER });
+    if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.on ? m.on() : m.t / m.T), c: m.hot ? HOT : EMBER });
     this.fx.marks.show(G, dt);
     this.stumps.update(); this.shells.update(now); this.blast.update(now);
     this.fx.update(dt, now, e.cam, L);
     this.parts.update(now);
 
-    this.white = damp(this.white, 0, 5, dt); this.hurtK = damp(this.hurtK, 0, 3.2, dt); this.warmth = Math.max(0, this.warmth - dt * 0.07);
+    this.white = damp(this.white, 0, 5, dt); this.glare = damp(this.glare || 0, 0, 0.7, dt); this.hurtK = damp(this.hurtK, 0, 3.2, dt); this.warmth = Math.max(0, this.warmth - dt * 0.07);
     const u = e.post.u, shade = this.react.shade || 0;
     u.uGrade.value.x = U.uMood.value.x * (1 - shade * 0.45); u.uWhite.value = this.white > 0.003 ? this.white : 0;
     u.uHurt.value = clamp01(this.hurtK + (pl.hp < 30 && !pl.down ? (0.35 + 0.12 * Math.sin(this.time * 5)) * (1 - pl.hp / 30) : 0));
@@ -285,7 +300,7 @@ export class Game {
     this.blocks.cull(cp, e.planes, e.c0.box, e.c1.box, e.q.lod, dt);
     this.snow.follow(cp.x, cp.z); this.snow.flush();
     e.render(this.parts.soft.live || this.fx.booms.length > 0);
-    const less = e.pace(ms, document.hidden);
+    const less = e.pace(ms, performance.now() - begun, this.beat, this.paused || !this.playing, document.hidden);
     if (less) { this.quality(less); e.auto = 0.8; if (this.ui) this.ui.set.quality = less; }
   }
 
@@ -317,9 +332,7 @@ export class Game {
       for (let w = 0; w < 60 && this.physics.got === got && !this.paused; w++) await wait(2);
       if (pic) { const f = `${name}_${String(k++).padStart(2, '0')}`; await fetch('/__shot?name=' + f, { method: 'POST', body: await pic }); out.push(f); }
     }
-    e.force = null; this.running = true; this.last = performance.now();
-    const loop = (t) => { if (!this.running) return; requestAnimationFrame(loop); this.frame(t); };
-    requestAnimationFrame(loop);
+    e.force = null; this.running = true; this.last = performance.now(); this.run();
     return out;
   }
 
@@ -332,7 +345,7 @@ export class Game {
   }
 }
 
-const EMBER = [1.5, 0.3, 0.03], VIOLET = [0.62, 0.42, 1.5];
+const EMBER = [1.5, 0.3, 0.03], HOT = [2.1, 0.95, 0.2], VIOLET = [0.62, 0.42, 1.5];
 const TAPS = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 3, ArrowLeft: 3, KeyD: 4, ArrowRight: 4, ShiftLeft: 5, ShiftRight: 5 }; // tricks
 const SLOTS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft'];
 

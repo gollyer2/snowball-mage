@@ -25,22 +25,42 @@ export class Camera {
     this.pitch = clamp(this.pitch - dy * k, -1.35, 1.15);
   }
 
-  add(t) { this.trauma = Math.min(1, this.trauma + t); }
+  // What is not a number is not let in: it would stay in every later picture.
+  add(t) { if (t > 0) this.trauma = Math.min(1, this.trauma + t); }
   // A shake that fades with distance.
   boom(p, k) { const d = Math.hypot(p[0] - this.cam.position.x, p[1] - this.cam.position.y, p[2] - this.cam.position.z); this.add(k * clamp(1.15 - d / (18 + k * 60), 0, 1)); }
 
   // A push on the eye itself, in metres per second, and one that tilts it: both swing back.
-  shove(x, y, z) { const k = Math.min(1, this.shake + 0.3), G = this.give; G[3] += x * k; G[4] += y * k; G[5] += z * k; }
-  reel(k) { this.reeling[1] += k * Math.min(1, this.shake + 0.1); }
+  shove(x, y, z) { if (!Number.isFinite(x + y + z)) return; const k = Math.min(1, this.shake + 0.3), G = this.give; G[3] += x * k; G[4] += y * k; G[5] += z * k; }
+  reel(k) { if (Number.isFinite(k)) this.reeling[1] += k * Math.min(1, this.shake + 0.1); }
 
   // The view springs open (or shut) for a moment. rise: the eye goes up for a while to see over something.
-  punch(deg) { this.wideV += deg * 26 * Math.max(0.25, Math.min(1, this.shake + 0.25)); }
+  punch(deg) { if (Number.isFinite(deg)) this.wideV += deg * 26 * Math.max(0.25, Math.min(1, this.shake + 0.25)); }
   rise(m, sec) { this.highTo = m; this.highT = sec; }
 
   snap(p) { this.x = p.x; this.y = p.y; this.z = p.z; }
 
+  // Everything the eye remembers, as it is at the start.
+  rest() {
+    this.dist = this.want = this.clear = 4.6; this.side = 0.72; this.up = 1.62; this.tie = 40; this.keep = 14; this.fov = 60;
+    this.wide = this.wideV = this.high = this.highTo = this.highT = this.kick = this.trauma = this.near = this.tilt = this.lift = this.mix = 0;
+    this.give.fill(0); this.reeling.fill(0); this.after = this.heaven = null;
+  }
+  // The eye is somewhere, and looks somewhere. If one number is broken it starts anew behind the mage instead of keeping it.
+  sane(f) {
+    const c = this.cam, p = c.position, q = c.quaternion, o = this.ok || (this.ok = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 });
+    if (Number.isFinite(p.x + p.y + p.z + q.x + q.y + q.z + q.w + c.fov + this.x + this.y + this.z + this.yaw + this.pitch + this.trauma + this.wideV + this.give[3] + this.reeling[1])) { o.x = this.x; o.y = this.y; o.z = this.z; o.yaw = this.yaw; o.pitch = this.pitch; return true; }
+    console.error('the eye had lost its place'); this.rest(); this.free = this.last = null;
+    this.x = Number.isFinite(f.x) ? f.x : o.x; this.y = Number.isFinite(f.y) ? f.y : o.y; this.z = Number.isFinite(f.z) ? f.z : o.z; if (!Number.isFinite(this.yaw)) this.yaw = o.yaw; if (!Number.isFinite(this.pitch)) this.pitch = o.pitch;
+    return false;
+  }
+
   // f: { x, y, z, ride radius, charge radius, speed, sprint, down }
   update(dt, f) {
+    this.follow(dt, f);
+    if (!this.sane(f)) this.follow(0, { x: this.x, y: this.y, z: this.z, ride: 0, charge: 0, speed: 0 });
+  }
+  follow(dt, f) {
     this.t += dt;
     const big = Math.max(f.ride, 0), grow = f.charge;
     const wide = this.far ? 1 : 0;

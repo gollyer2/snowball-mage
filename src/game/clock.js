@@ -12,6 +12,7 @@ export class Clock {
 
   // Takes the ball out of the hands and lets it float up.
   toss(how, forge) {
+    if (!forge.core || !forge.plan) return; // the hands have been emptied in between
     this.clear(); const c = forge.core, g = this.g;
     this.how = how; this.t = 0; this.a = 0; this.on = false; this.o = { x: c.x, y: c.y, z: c.z, r: forge.plan.kind === K.time ? Math.max(c.r, 0.5) : 0.6, q: c.q, kind: K.time, seed: c.seed, hot: 0.6, raw: 0 }; g.balls.extra.push(this.o); forge.clear();
     if (how === 'stop') for (let i = 0; i < 12; i++) { const o = { x: c.x, y: c.y, z: c.z, r: 0.01, q: [0, 0, 0, 1], kind: K.snow, seed: Math.random() }; g.balls.extra.push(o); this.hours.push({ o, i, fall: -1 }); }

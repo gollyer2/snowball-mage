@@ -22,11 +22,11 @@ export function serve(dir = '.test', shots = 'shots/bot', extra = '', hear = nul
   });
 }
 
-// BUILD=folder plays another build than .test, so that a long test can go on while .test is built anew.
+// ARGS="--flag --other" hands the browser more flags. BUILD=folder plays another build than .test, so that a long test can go on while .test is built anew.
 export async function open({ size = [1280, 720], dir = process.env.BUILD || '.test', shots, args = [] } = {}) {
   const base = join(process.env.LOCALAPPDATA, 'ms-playwright'), rev = readdirSync(base).filter((n) => /^chromium-\d+$/.test(n)).sort().pop();
-  const srv = await serve(dir, shots), bro = await chromium.launch({ executablePath: join(base, rev, 'chrome-win64', 'chrome.exe'), headless: true, args: [...args, '--headless=new', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
-  const page = await bro.newPage({ viewport: { width: size[0], height: size[1] } }), errors = [];
+  const srv = await serve(dir, shots), bro = await chromium.launch({ executablePath: join(base, rev, 'chrome-win64', 'chrome.exe'), headless: true, args: [...args, ...(process.env.ARGS || '').split(' ').filter(Boolean), '--headless=new', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] });
+  const page = await (await bro.newContext({ viewport: { width: size[0], height: size[1] } })).newPage(), errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 600)); });
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 900)));
   await page.goto(srv.url);

@@ -16,15 +16,23 @@ const BODY = [
   ['UpperArmL', 0, 1.5, 0, 1.05], ['UpperArmR', 0, 1.5, 0, 1.05], ['ForearmL', 0, 1.1, 0, 1.15], ['ForearmR', 0, 1.1, 0, 1.15], ['FistL', 0, 1.0, 0, 1.75], ['FistR', 0, 1.0, 0, 1.75],
   ['ThighL', 0, 0.7, 0, 1.15], ['ThighR', 0, 0.7, 0, 1.15], ['ShinL', 0, 1.1, 0, 1.2], ['ShinR', 0, 1.1, 0, 1.2],
 ];
-const LEGS = new Set([11, 12, 13, 14]), MOUTH = 4;
-export const LIFE = 4200;
-const PLATE = 52;
+const MOUTH = 4;
+export const LIFE = 200000;
+const PLATE = 2200;
+const STANCE = 5; // how much it takes to bring him down on one knee for the first time
+// What a spell does to him, all told: a quick snowball, the largest that can be carried, and how far each of the two shakes his stance
+// (at 1 he goes down on one knee). Then how much of it he feels as it strikes him, and how much when it goes off beside him.
+const PAY = {
+  [K.ice]: [220, 820, 0.02, 0.07, 1, 0.5], [K.fire]: [260, 1000, 0.02, 0.09, 1, 0.75], [K.shock]: [550, 1600, 0.05, 0.15, 0.35, 0.8], [K.frostfire]: [700, 1900, 0.05, 0.14, 0.6, 0.6], [K.glacier]: [650, 1750, 0.07, 0.18, 0.7, 0.7],
+  [K.zero]: [1100, 2600, 0.08, 0.2, 0.3, 0.8], [K.hole]: [1700, 4000, 0.12, 0.3, 0.12, 0.45], [K.moon]: [5200, 5200, 0.6, 0.6, 1, 0.6], [K.comet]: [3200, 3200, 0.34, 0.34, 1, 1], back: [1600, 1600, 0.16, 0.16, 1, 0.5], flurry: [80, 80, 0.008, 0.008, 1, 0], avalanche: [110, 110, 0.018, 0.018, 1, 0],
+};
+const SPAN = { [K.ice]: 0.2, [K.fire]: 0.3, [K.shock]: 1.6, [K.frostfire]: 0.6, [K.glacier]: 1, [K.zero]: 3.4, [K.hole]: 8, [K.moon]: 2.5, [K.comet]: 2, back: 0.5 }; // for so many seconds everything belongs to the same throw
 const LOOP = { Idle: 1, Walk: 1, KneelLoop: 1 };
 
 export class Boss {
   constructor(game, gltf) {
     this.g = game;
-    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5, frost: 3.4, cap: 0.36, open: ICE.open });
+    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5, frost: 3.4, see: true, cap: 0.36, open: ICE.open });
     this.root = this.a.root; this.a.show(false);
     this.play = {};
     for (const [n] of this.a.clips) { const x = this.a.action(n, !!LOOP[n]); x.play(); x.setEffectiveWeight(0); this.play[n] = { a: x, w: 0, len: this.a.clips.get(n).duration }; }
@@ -45,7 +53,7 @@ export class Boss {
 
   start(x, z) {
     this.on = true; this.x = x; this.z = z; this.y = heightAt(this.g.world.H, x, z); this.yaw = Math.atan2(this.g.pl.x - x, this.g.pl.z - z);
-    this.hp = LIFE; this.show = LIFE; this.stage = 0; this.cold = 0; this.flash = 0; this.rest = 1.4; this.time = 0; this.sendT = 0; this.vx = this.vz = 0; this.rings = []; this.marks = []; this.log = []; this.fed = 0; this.ash = 0; this.lean = 0; this.gone = this.still = false; this.lie = 0; this.pile = null; this.a.cap(0);
+    this.hp = LIFE; this.show = LIFE; this.stage = 0; this.guard = STANCE; this.goX = this.goZ = this.bend = 0; this.wx = this.wz = undefined; this.heldT = this.pinT = -99; this.poise = this.firm = this.pin = this.stiff = this.hop = this.tip = this.inT = 0; this.burn = this.grip = null; this.shoveX = this.shoveZ = this.fall = this.poiseT = this.stagT = this.chain = this.tipX = this.tipZ = 0; this.jumpV = null; this.paid = {}; this.dealt = 0; this.dealtT = -9; this.a.u.uPull.value.w = 0; this.cold = 0; this.flash = 0; this.rest = 1.4; this.time = 0; this.sendT = 0; this.vx = this.vz = 0; this.rings = []; this.marks = []; this.log = []; this.fed = 0; this.ash = 0; this.lean = 0; this.gone = this.still = false; this.lie = 0; this.pile = null; this.a.cap(0);
     this.rate = 1; this.last = '';
     for (const p of this.plates) { p.home.add(p.n); p.n.position.copy(p.p0); p.n.quaternion.copy(p.q0); p.n.scale.setScalar(1); p.n.visible = true; p.on = true; p.hp = PLATE; }
     this.fallen.clear(); this.waiting.length = 0;
@@ -56,15 +64,22 @@ export class Boss {
     this.a.show(true);
   }
 
-  // The mage has fallen: he takes back an eighth of his life, but nothing of a part that is over.
-  mend(k = 1) { if (!this.on || this.hp <= 0) return; this.hp = Math.min(this.hp + LIFE * 0.125 * k, [LIFE, LIFE * 0.66, LIFE * 0.33][this.stage]); }
+  // What a world that is left has to remember of him. He is found again the way he was, armour and all.
+  save() { return { hp: this.hp / LIFE, stage: this.stage, plates: this.plates.map((p) => (p.on ? Math.round(p.hp) : 0)) }; }
+  load(w) { this.hp = this.show = clamp(w.hp, 0.005, 1) * LIFE; this.stage = w.stage; this.plates.forEach((p, i) => { p.hp = w.plates[i] || 0; if (p.hp <= 0) { p.on = false; p.n.visible = false; } }); }
 
-  stop() { this.on = this.still = false; this.pile = null; this.a.show(false); for (const p of this.plates) p.n.visible = false; this.g.physics.send({ t: 'bossGone' }); this.rings = []; this.marks = []; }
+  // The mage has fallen: he takes back an eighth of his life (or all of this part of it), but nothing of a part that is over.
+  mend(k = 1) { if (!this.on || this.hp <= 0) return; this.poise = 0; this.hp = Math.min(this.hp + LIFE * 0.125 * k, [LIFE, LIFE * 0.66, LIFE * 0.33][this.stage]); }
+
+  stop() { this.on = this.still = false; this.grip = this.burn = null; this.g.physics.send({ t: 'draw', sec: 0 }); this.pile = null; this.a.show(false); for (const p of this.plates) p.n.visible = false; this.g.physics.send({ t: 'bossGone' }); this.rings = []; this.marks = []; }
   // The fight is long over, and he stays where he fell, a part of the valley now.
   remain() { this.on = false; this.still = this.gone; if (!this.still) this.stop(); }
+  // How fast he moves just now, and where to.
+  get vel() { const v = this.g.stopped ? 0 : (this.v0 || 0) * this.rate; if (this.jumpV && !this.g.stopped) return this.jumpV; return [Math.sin(this.yaw) * v, 0, Math.cos(this.yaw) * v]; }
   get fighting() { return this.on && this.hp > 0 && this.act !== 'Climb'; }
 
   // Starts a movement; o.hits: [[second, what happens], ...]
+  // pose: which moment of the movement is shown, when it does not simply run on; next: what comes after it.
   do(name, o = {}) { this.act = name; this.t = 0; this.o = o; this.hits = (o.hits || []).slice(); if (!LOOP[name]) this.play[name].a.time = 0; this.pace = o.pace || 1; }
 
   // ----------------------------------------------------------------------------------------- what he does
@@ -73,40 +88,61 @@ export class Boss {
   prey() { const p = this.g.pl; if (!(p.decoy > 0) || p.down) return p; const q = (this.lured = this.lured || { vx: 0, vz: 0, down: 0 }); q.x = p.dx; q.y = p.dy; q.z = p.dz; return q; }
 
   think() {
-    const g = this.g, p = this.prey(), dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz), off = angleDelta(this.yaw, Math.atan2(dx, dz)), hard = this.stage, front = Math.abs(off) < 0.6;
+    const g = this.g, p = this.prey(), dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz), off = angleDelta(this.yaw, Math.atan2(dx, dz)), hard = this.stage, front = Math.abs(off) < 0.6, flee = clamp01(((this.goX * dx + this.goZ * dz) / (d + 0.1) - 4) / 6), bold = hard > 0 || g.story.hard.fury > 1;
     if (p.down) { this.do('Idle', { sec: 1 }); return; }
-    if (this.rest > 0 || !front) { this.do('Walk', { sec: clamp(this.rest, 0.5, 1.6), turn: 1 }); this.rest = 0; return; }
-    const can = [];
+    if (this.rest > 0 || !front) { this.do('Walk', { sec: clamp(this.rest, 0.35, 1.6), turn: 1.3 }); this.rest = 0; return; }
+    const can = [], held = this.pin > 0;
     const add = (w, n, f) => { if (n !== this.last) can.push([w, n, f]); };
-    if (d < 12.5) { add(3, 'Swipe', () => this.swipe()); add(2.4, 'Slam', () => this.slam()); add(2, 'Stomp', () => this.stomp()); }
-    if (d > 9 && d < 30) add(2.6, 'Slam', () => this.slam());
-    if (d > 13) add(2.4, 'Spit', () => this.spit());
-    if (d > 15) add(2 + hard, 'Charge', () => this.charge());
-    if (g.foes && g.foes.count < 3 + hard * 2) add(1.3 + hard * 0.4, 'Brood', () => this.brood());
+    if (d > 46 && !held) { this.rest = 0; this.last = 'Leap'; this.leap(); return; }
+    if (d < 12.5) { add(3, 'Swipe', () => this.swipe()); add(2, 'Slam', () => this.slam()); add(2, 'Stomp', () => this.stomp()); } else if (d < 30) add(1.4, 'Slam', () => this.slam());
+    if (d > 13) add(1.6, 'Spit', () => this.spit());
+    if (d > 10 && !held) add((d > 24 ? 3.4 : 2.2) + flee * 4, 'Leap', () => this.leap());
+    if (d > 13 && !held && d < 44) add(2.2 + hard * 0.5 + flee * 2.5, 'Charge', () => this.charge());
+    if (bold && d < 25) add(2.2, 'Breath', () => this.breath());
+    if (bold && d > 6 && d < 30 && this.time > this.inT) add(2.2 + hard * 0.4, 'Inhale', () => this.inhale());
+    if (g.foes && g.foes.count < 2 + hard * 2) add(1 + hard * 0.4, 'Brood', () => this.brood());
     if (!can.length) { this.do('Walk', { sec: 1, turn: 1 }); return; }
     let all = 0; for (const c of can) all += c[0];
     let r = Math.random() * all, k = 0; while (k < can.length - 1 && (r -= can[k][0]) > 0) k++;
     this.last = can[k][1]; can[k][2]();
     // Later on one blow follows straight on the other, and only then does he take a breath.
-    this.chain = (this.chain || 0) + 1; const more = this.chain <= hard; if (!more) this.chain = 0;
-    this.rest = more ? 0 : [1.15, 0.9, 0.7][hard] * g.story.hard.rest;
+    this.chain = (this.chain || 0) + 1; const more = this.chain <= hard + g.story.hard.press; if (!more) this.chain = 0;
+    this.rest = more ? 0 : [0.8, 0.65, 0.5][hard] * g.story.hard.rest;
   }
+  // How the mage has been going lately, snow steps and all, and how that bends: one who always does the same is easy to meet.
+  watch(dt) {
+    const p = this.prey(); if (!(dt > 0)) return; const dx = p.x - (this.wx ?? p.x), dz = p.z - (this.wz ?? p.z); this.wx = p.x; this.wz = p.z;
+    if (Math.hypot(dx, dz) > 4) { this.goX = this.goZ = this.bend = 0; return; } // put somewhere else
+    const k = 1 - Math.exp(-1.7 * dt), was = Math.atan2(this.goX, this.goZ); this.goX += (dx / dt - this.goX) * k; this.goZ += (dz / dt - this.goZ) * k;
+    if (Math.hypot(this.goX, this.goZ) > 2) this.bend += (clamp(angleDelta(was, Math.atan2(this.goX, this.goZ)) / dt, -1.6, 1.6) - this.bend) * (1 - Math.exp(-2.4 * dt)); else this.bend = 0;
+  }
+  // Where he expects the mage to be in T seconds.
+  ahead(T, share = 1) {
+    const p = this.prey(), v = Math.hypot(this.goX, this.goZ), w = this.bend, q = w * T; if (v < 0.8 || T <= 0) return [p.x, p.z];
+    const s = Math.abs(q) < 0.05 ? T : Math.sin(q) / w, c = Math.abs(q) < 0.05 ? 0 : (1 - Math.cos(q)) / w, l = Math.min(1, 21 / (v * T)) * share * this.g.story.hard.lead;
+    return [p.x + (this.goX * s + this.goZ * c) * l, p.z + (this.goZ * s - this.goX * c) * l];
+  }
+  // How long anything may hold him: the sooner it comes after the last time, the less.
+  get soft() { return clamp01((this.time - this.heldT - 4) / 20); }
 
-  swipe() { this.do('Swipe', { pace: 1.12 + this.stage * 0.13, turn: 0.95, hits: [[0.6, () => this.g.sound.play('dash', { p: this.at('FistR'), v: 1, rate: 0.42, ref: 60 })], [0.95, () => { const p = this.at('FistR'); this.dust(p, 2.2); this.g.camera.boom(p, 0.4); }]] }); }
+  // How quick his blows are.
+  get fury() { return (1 + this.stage * 0.1) * this.g.story.hard.fury; }
+
+  swipe() { this.do('Swipe', { pace: 1.1 * this.fury, turn: 0.95, hits: [[0.6, () => this.g.sound.play('dash', { p: this.at('FistR'), v: 1, rate: 0.42, ref: 60 })], [0.95, () => { const p = this.at('FistR'); this.dust(p, 2.2); this.g.camera.boom(p, 0.4); }]] }); }
   slam() {
-    this.do('Slam', { pace: 1.1 + this.stage * 0.13, turn: 1.05, hits: [[1.15, () => {
+    this.do('Slam', { pace: 1.08 * this.fury, turn: 1.05, hits: [[1.15, () => {
       const l = this.at('FistL', 0, 1, 0), r = this.at('FistR', 0, 1, 0), p = [(l[0] + r[0]) / 2, 0, (l[2] + r[2]) / 2]; p[1] = heightAt(this.g.world.H, p[0], p[2]);
       this.pound(p, 4.4, 1); this.ring(p, 34 + this.stage * 8, 15 + this.stage * 2, 18);
       for (let k = 1; k <= this.stage; k++) this.g.story?.later(0.62 * k, () => this.on && this.hp > 0 && this.ring(p, 34, 15, 18));
     }]] });
   }
-  stomp() { this.do('Stomp', { pace: 1.15 + this.stage * 0.12, turn: 0.6, hits: [[0.95, () => { const p = this.at('ShinR', 0, 1.2, 0); p[1] = heightAt(this.g.world.H, p[0], p[2]); this.pound(p, 3.2, 0.7); this.ring(p, 22, 17, 14); }]] }); }
+  stomp() { this.do('Stomp', { pace: 1.12 * this.fury, turn: 0.6, hits: [[0.95, () => { const p = this.at('ShinR', 0, 1.2, 0); p[1] = heightAt(this.g.world.H, p[0], p[2]); this.pound(p, 3.2, 0.7); this.ring(p, 22, 17, 14); }]] }); }
   spit() {
     const n = 1 + this.stage, H = this.g.world.H;
     const one = (k) => () => {
-      const pl = this.prey(), from = this.at('Belly', 0, 1.9, 4.6);
+      const from = this.at('Belly', 0, 1.9, 4.6);
       for (let i = 0; i < n; i++) {
-        const T = 1.12, lead = i ? 0.4 : 0.92, a = Math.random() * TAU, q = k === 1 ? 0 : 2.4, tx = pl.x + pl.vx * lead * T + Math.cos(a) * (q + i * 4), tz = pl.z + pl.vz * lead * T + Math.sin(a) * (q + i * 4), ty = heightAt(H, tx, tz) + 0.4, G = 11;
+        const T = 1.12, [ax, az] = this.ahead(T, i ? 0.45 : 1), a = Math.random() * TAU, q = k === 1 ? 0 : 2.4, tx = ax + Math.cos(a) * (q + i * 4), tz = az + Math.sin(a) * (q + i * 4), ty = heightAt(H, tx, tz) + 0.4, G = 11;
         this.g.physics.send({ t: 'shot', kind: K.ember, r: 0.75, x: from[0], y: from[1], z: from[2], vx: (tx - from[0]) / T, vy: (ty - from[1]) / T + G * T * 0.5, vz: (tz - from[2]) / T, g: G, dmg: 1, own: 2, life: 4, from: -1 });
         this.marks.push({ x: tx, y: ty - 0.4, z: tz, r: 3.4, t: 0, T });
       }
@@ -118,8 +154,84 @@ export class Boss {
     const one = (s) => () => { const from = this.at('Belly', 0, 1.6, 4.6), y = this.yaw + s, v = 9; this.g.physics.send({ t: 'foe', x: from[0], y: from[1], z: from[2], vx: Math.sin(y) * v, vy: 5, vz: Math.cos(y) * v }); this.g.sound.play('boss_spit', { p: from, v: 0.8, rate: 1.25, ref: 60 }); this.puff(from, 9); };
     this.do('Spit', { pace: 1, turn: 0.4, hits: [[0.9, one(-0.45)], [1.2, one(0)], [1.5, one(0.45)], ...(this.stage > 0 ? [[1.05, one(-0.9)], [1.35, one(0.9)]] : [])].sort((a, b) => a[0] - b[0]) });
   }
-  // Head down and straight through whatever stands there.
-  charge() { this.g.sound.play('boss_roar', { p: this.at('Lid'), v: 0.7, rate: 1.3, ref: 90 }); this.do('Walk', { sec: 2.9, turn: 0.55, rush: 1 }); }
+  // Both feet off the ground, and down on where the mage is going to be. The circle on the ground goes along with the mage at first;
+  // once it stands still he cannot change his mind any more, and that is the moment to step out of it.
+  leap() {
+    const g = this.g, H = g.world.H, p = this.prey(), a = [this.x, this.z], far = Math.hypot(p.x - a[0], p.z - a[1]), pace = 0.96 * this.fury * lerp(1, 0.74, clamp01((far - 22) / 38)), up = 0.36, down = 1.15, R = 6.4;
+    const aim = (T) => { let [x, z] = this.ahead(T); const dx = x - a[0], dz = z - a[1], d = Math.hypot(dx, dz) + 0.01, k = clamp(d, 5, 60) / d; x = a[0] + dx * k; z = a[1] + dz * k; const r = Math.hypot(x, z), M = PLAY_RADIUS - 4; return r > M ? [(x * M) / r, (z * M) / r] : [x, z]; };
+    const T = down / (pace * this.rate), b = aim(T), m = this.mark({ x: b[0], y: heightAt(H, b[0], b[1]), z: b[1], r: R, T, on: () => this.t / down });
+    const short = () => { const q = this.prey(); return Math.hypot(q.x - this.x, q.z - this.z) > 26; }; // not there yet: straight on
+    this.do('Slam', { pace, sec: far > 62 ? down + 0.3 : 0, next: () => { if (short() && !(this.pin > 0)) this.leap(); else this.think(); }, face: Math.atan2(b[0] - a[0], b[1] - a[1]), jump: { a, b, m, aim, from: up, to: down, lock: g.story.hard.lock, h: 5 + Math.min(far, 34) * 0.13 }, hits: [
+      [up, () => { const f = [a[0], heightAt(H, a[0], a[1]), a[1]]; this.dust(f, 3.4); g.parts.ring_(f[0], f[1], f[2], 4, { n: 30, speed: 1.4 }); g.snow.press(2, f[0], f[2], 3.4, 0.4, 0.3); g.sound.play('boss_roar', { p: f, v: 0.75, rate: 1.2, ref: 100 }); g.sound.play('dash', { p: f, v: 1, rate: 0.36, ref: 80 }); g.camera.boom(f, 0.5); }],
+      [down, () => { const x = b[0], z = b[1], q = [x, heightAt(H, x, z), z]; this.pound(q, 5.4, 1.15); this.blow(q, R, 24, 15); this.ring(q, 34 + this.stage * 7, 16 + this.stage * 2, 17); g.snow.mark(0, x, z, 5.4, 0.9, 0.4); if (this.stage > 1) g.story?.later(0.55, () => this.on && this.hp > 0 && this.ring(q, 34, 16, 17)); }],
+    ] });
+  }
+
+  // He bows down, scrapes, and then goes straight on, through whatever stands there. He cannot stop: a house, a tree or a wall of ice does it.
+  charge() {
+    const g = this.g, lock = 0.5, T = 0.92, V = 22; g.sound.play('boss_roar', { p: this.at('Lid'), v: 0.8, rate: 1.3, ref: 90 });
+    const away = () => { const p = this.prey(), dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz) + 0.1; return [d, clamp((this.goX * dx + this.goZ * dz) / d, -8, 13)]; };
+    const o = { sec: T, pace: this.fury, turn: 2.6, till: lock, lead: () => { const [d, v] = away(); return Math.min(2, (Math.max(0, T - this.t) / this.fury + d / (V - v)) / this.rate); }, pose: (t) => 0.60 * smooth(0, 0.4, t) + Math.sin(t * 44) * 0.012, hot: 1, next: () => this.rush(o.go, V), hits: [
+      [0.2, () => { const p = this.at('ShinR', 0, 1.2, 0); this.dust(p, 1.6); }],
+      [lock, () => { const s = Math.sin(this.yaw), c = Math.cos(this.yaw), H = g.world.H, [d0, v] = away(); o.go = clamp(d0 / (V - v) + 0.55, 1.4, 2.4); const n = Math.min(7, Math.round((o.go * V - 4) / 7)); for (let k = 0; k < n; k++) { const d = 6 + k * 7, x = this.x + s * d, z = this.z + c * d; if (Math.hypot(x, z) < PLAY_RADIUS) this.mark({ x, y: heightAt(H, x, z), z, r: 3.6, T: (T - lock) / this.fury + 0.12 + d / V }); } const p = this.at('ShinL', 0, 1.2, 0); this.dust(p, 1.8); g.sound.play('steam', { p: this.at('Belly', 0, 1.8, 4), v: 1, rate: 1.3, ref: 70 }); }],
+    ] }; this.do('Kneel', o);
+  }
+  rush(sec = 1.75, v = 22) { this.do('Walk', { sec, turn: 0.12, rush: v, lane: 1, next: () => { this.do('Walk', { sec: 0.8, turn: 0.4 }); this.rest = Math.max(this.rest, 0.5); } }); this.v0 = Math.max(this.v0, 9); }
+  // Straight into something that would not give way.
+  crash(e) {
+    if (!this.on || !this.o?.rush || this.hp <= 0) return; const g = this.g, p = this.at('Belly', 0, 2, 4.4);
+    this.unmark(); this.v0 = 0; this.do('Stagger', { pace: 0.42, reel: 1 }); this.rest = 0.5; const near = this.plates.filter((q) => q.on); if (near.length) this.shed(near[0], p); this.shake(0.4); this.lose(4000 * g.story.hard.tough, p);
+    { const s = Math.sin(this.yaw), c = Math.cos(this.yaw); for (const [d, y, r, power] of [[1.2, 0.4, 5.4, 11], [4.5, 2.2, 4.2, 8]]) g.physics.send({ t: 'blast', x: p[0] + s * d, y: p[1] + y, z: p[2] + c * d, r, power, kind: 0, boss: 0, noFoes: true, dust: true, dir: [s, 0.28, c] }); } // no house stands up to that
+    g.sound.play('boss_slam', { p, v: 1.2, rate: 0.85, ref: 100, wet: 0.5 }); g.sound.play('collapse', { p, v: 0.8, ref: 90 }); g.camera.boom(p, 1); g.fx.wave(p, 22, 1.4, 0.6); g.hitch(0.07); this.dust([p[0], this.y, p[2]], 4);
+    if (!this.told) { this.told = true; g.ui?.say('He cannot stop', 3.5, 'Stand so that he runs into something'); }
+  }
+
+  // A stream of fire that he swings round. One can step through it, get behind something, or be close to his feet.
+  breath() {
+    const g = this.g, p = this.prey(), dx = p.x - this.x, dz = p.z - this.z, d = Math.hypot(dx, dz) + 0.1, side = (dx * this.goZ - dz * this.goX) / d, s = Math.abs(side) > 1.5 ? -Math.sign(side) : Math.random() < 0.5 ? -1 : 1, a = Math.atan2(dx, dz), wide = 0.85, on = 0.85, T = 1.55;
+    // It comes from the side the mage is running towards.
+    this.do('Spit', { sec: on + T + 0.55, pace: this.fury, swing: [a - s * wide, a + s * wide, on, T], pose: (t) => t < on ? 0.95 * smooth(0, 0.6, t) : t < on + T ? 1.05 + Math.sin(t * 27) * 0.05 : 1.2 + (t - on - T) * 1.8, hot: 1, hits: [[0.05, () => g.sound.play('boss_spit', { p: this.at('Belly', 0, 1.9, 4), v: 0.8, rate: 0.55, ref: 80 })], [on, () => { g.sound.play('fire_whoosh', { p: this.at('Belly', 0, 1.9, 4), v: 1.1, rate: 0.6, ref: 80 }); g.sound.play('boss_roar', { p: this.at('Lid'), v: 0.6, rate: 1.45, ref: 90 }); }]] });
+  }
+  flames(dt) {
+    const g = this.g, w = this.o.swing; if (!w || !(this.t > w[2]) || this.t > w[2] + w[3] || dt <= 0) return; const q = g.parts, H = g.world.H, m = this.at('Belly', 0, 1.9, 4.9), s = Math.sin(this.yaw), c = Math.cos(this.yaw), L = 25, V = 30, p = g.pl, fl = heightAt(H, m[0] + s * 9, m[2] + c * 9), dn = (m[1] - fl - 0.8) / 11;
+    this.blowN = (this.blowN || 0) + dt * 120 * q.quality; while (this.blowN > 1) {
+      this.blowN--; const a = this.yaw + (Math.random() - 0.5) * 0.15, v = V * (0.8 + Math.random() * 0.35), sz = 0.9 + Math.random() * 0.8, x = Math.sin(a), z = Math.cos(a), j = Math.random() * dt;
+      q.puff(P.flame, m[0] + x * v * j, m[1] + (Math.random() - 0.5) * 0.8, m[2] + z * v * j, x * v, -v * dn * (0.8 + Math.random() * 0.4), z * v, 0.62 + Math.random() * 0.26, 0.42, 2.2 * sz, { a: 0.5, drag: 0.5, pull: -0.4 });
+      if (Math.random() < 0.10) q.puff(P.dark, m[0] + x * 12, fl + 2.2, m[2] + z * 12, x * 8, 4.5, z * 8, 1.5, 0.7, 2.4, { a: 0.26, c: [0.13, 0.12, 0.14], drag: 1.2, pull: -2.6 });
+      if (Math.random() < 0.5) q.dot(S.spark, m[0], m[1], m[2], x * v * 1.1 + (Math.random() - 0.5) * 6, -v * dn + Math.random() * 5, z * v * 1.1 + (Math.random() - 0.5) * 6, 0.9, 0.06, 0.02, [11, 4.2, 1], { drag: 0.6, pull: 0.5 });
+    }
+    this.scorch = (this.scorch || 0) - dt; if (this.scorch <= 0) { this.scorch = 0.05; const d = 7 + Math.random() * 15, x = m[0] + s * d, z = m[2] + c * d; g.snow.soot(x, z, 1.5 + d * 0.05, 0.5, 0.25); g.snow.press(3, x, z, 1.5, 0.10, 0.02); }
+    this.kindle = (this.kindle || 0) - dt; if (this.kindle <= 0) { this.kindle = 0.16; const h = g.sight.cast(m[0], m[1], m[2], s, -dn, c, L, 0.3), d = Math.min(h.t, 11); g.physics.send({ t: 'blast', x: m[0] + s * d, y: m[1] - dn * d, z: m[2] + c * d, r: 2.4, power: 0.8, kind: 0, boss: 0, ignite: true, noFoes: true, dir: [s, 0.1, c] }); }
+    // Whoever stands in it, and in front of whatever would keep it off.
+    const dx = p.x - m[0], dz = p.z - m[2], d = Math.hypot(dx, dz), along = dx * s + dz * c, beside = Math.abs(dx * c - dz * s); if (along < 1 || along > L || beside > 1.5 + along * 0.06 || p.y - heightAt(H, p.x, p.z) > (p.ride ? 9 : 4.2) || p.down) return;
+    const l = Math.hypot(d, p.y + 1 - m[1]); if (g.sight.cast(m[0], m[1], m[2], dx / l, (p.y + 1 - m[1]) / l, dz / l, l, 0, true).t < l - 0.8) return;
+    if (p.ride) g.physics.send({ t: 'melt', d: dt * 1.6 }); g.physics.send({ t: 'hurt', d: 15, dx: s, dz: c, force: 8 });
+  }
+
+  // His door wide open: he draws in the mage, rubble, and any snowball that comes near. Whatever he swallows then goes right into his fire.
+  inhale() {
+    const g = this.g, on = 0.55, T = 2.7; this.inT = this.time + 17; this.took = 0;
+    this.do('Spit', { sec: on + T + 0.35, turn: 0.55, till: 9, suck: [on, on + T], pose: (t) => t < on ? 0.95 * smooth(0, on, t) : t < on + T ? 0.98 + Math.sin(t * 33) * 0.03 : 1.2 + (t - on - T) * 2.2, next: () => { if (!this.took) { this.rest = 0.3; } this.think(); }, hits: [
+      [0.05, () => g.sound.play('boss_spit', { p: this.at('Belly', 0, 1.9, 4), v: 0.9, rate: 0.42, ref: 90 })],
+      [on, () => { g.physics.send({ t: 'draw', sec: T, R: 27, k: 6.4 + this.stage * 0.7 }); g.sound.play('gravity_open', { p: this.at('Belly', 0, 1.9, 4), v: 0.7, rate: 0.5, ref: 80 }); if (!this.wide) { this.wide = true; g.ui?.say('His door is wide open', 3, 'Feed him something he cannot stomach'); } }],
+    ] });
+  }
+  swallow(dt) {
+    const w = this.o.suck, g = this.g; if (!w || !(this.t > w[0]) || this.t > w[1] || dt <= 0) return; const q = g.parts, m = this.at('Belly', 0, 1.8, 4.6), p = g.pl, H = g.world.H; g.sound.loop('well_loop', 0.85 / (1 + (Math.hypot(p.x - m[0], p.z - m[2]) / 40) ** 1.6), 0.55); g.camera.boom(m, dt * 1.6);
+    this.suckN = (this.suckN || 0) + dt * 130 * q.quality; while (this.suckN > 1) {
+      this.suckN--; const a = this.yaw + (Math.random() - 0.5) * 1.5, d = 6 + Math.random() * 17, x = m[0] + Math.sin(a) * d, z = m[2] + Math.cos(a) * d, y = heightAt(H, x, z) + 0.2 + Math.random() * Math.random() * 7, T = 0.3 + d * 0.028, vx = (m[0] - x) / T, vy = (m[1] - y) / T, vz = (m[2] - z) / T;
+      if (Math.random() < 0.3) q.puff(P.powder, x, y, z, vx, vy, vz, T * 0.95, 0.5, 0.18, { a: 0.4, drag: 0.02, pull: 0, swirl: 0, floor: -99 }); else q.dot(S.streak, x, y, z, vx, vy, vz, T * 0.95, 0.035, 0.02, [1.5, 1.8, 2.4], { drag: 0.02, pull: 0, floor: -99 });
+    }
+    // Too close, and the door slams shut on the mage.
+    const dx = p.x - m[0], dz = p.z - m[2]; if (Math.hypot(dx, dz) < 3.1 && p.y - this.y < 7 && !p.down) { g.physics.send({ t: 'hurt', d: 30, dx: Math.sin(this.yaw), dz: Math.cos(this.yaw), force: 22 }); g.physics.send({ t: 'draw', sec: 0 }); g.sound.play('metal', { p: m, v: 1.2, rate: 0.5, ref: 80 }); this.puff(m, 18); this.t = Math.max(this.t, w[1]); this.took = 1; }
+  }
+
+  // A mark on the ground where something is about to come down. on: how far it is, when it is not simply time that passes.
+  mark(m) { const q = { t: 0, own: 1, ...m }; this.marks.push(q); return q; }
+  // What he was about to do will not happen now.
+  unmark() { this.marks = this.marks.filter((m) => !m.own); if (this.o?.suck) this.g.physics.send({ t: 'draw', sec: 0 }); this.jumpV = null; }
+  // Whoever stands within r of p when he comes down there.
+  blow(p, r, d, force) { const g = this.g, m = g.pl, dx = m.x - p[0], dz = m.z - p[2], up = m.y - heightAt(g.world.H, m.x, m.z); if (Math.hypot(dx, dz) > r + 0.4 || up > (m.ride ? 9 : 2.6)) return; if (m.ride) g.physics.send({ t: 'melt', d: 0.9 }); g.physics.send({ t: 'hurt', d, dx, dz, force }); }
 
   // A blow of iron on the ground.
   pound(p, r, k) {
@@ -139,54 +251,115 @@ export class Boss {
 
   // --------------------------------------------------------------------------------------------- his pain
 
+  // What a blow is worth, and how far it shakes him. Everything that belongs to one throw is worth so much and no more.
+  worth(e) {
+    if (e.pay === 'none') return null; const what = e.pay === 'comet' ? K.comet : e.pay === 'glacier' ? K.glacier : e.pay ?? e.k, A = PAY[what], m = Math.max(1, e.m || 1);
+    if (!A) { // a plain one, or iron and rubble that was thrown at him
+      if (e.area) return null; if (e.r < 0.5) return [26 * m * (1 + (e.r - 0.2) * 2), 0.0015, what]; const v = clamp((e.v || 20) / 21, 0.45, 1.3); return [240 * e.r ** 1.45 * v * Math.min(1.6, m), (0.01 + e.r * 0.032) * v, what];
+    }
+    const now = this.time, span = SPAN[what] || 0; let q = this.paid[what]; if (!span) q = { left: 1, s: 0 }; else if (!q || now - q.t > span) q = this.paid[what] = { t: now, left: 1, s: e.s || 0 }; q.s = Math.max(q.s, e.s || 0);
+    const share = Math.min(q.left, e.area ? A[5] * clamp01((e.f ?? 1) * 1.5) : A[4]); if (share < 0.01) return null; q.left -= share;
+    return [lerp(A[0], A[1], q.s) * share * m, lerp(A[2], A[3], q.s) * share, what];
+  }
+
   hit(e) {
     if (!this.on || this.hp <= 0 || this.act === 'Climb') return;
-    const g = this.g, open = this.act === 'Kneel' || this.act === 'KneelLoop', part = e.part, big = e.d > 34;
-    let d = e.d * 0.62;
-    if (e.k === K.ice || e.k === K.glacier) { this.cold = Math.min(1, this.cold + e.d * 0.012); d *= 1.05; }
-    const crack = (e.k === K.fire || e.k === K.shock || e.k === K.comet) && this.cold > 0.45;
-    if (crack) { d *= 2.1; this.cold *= 0.35; g.react.steam({ p: e.p, r: 3 }); g.sound.play('ice_break', { p: e.p, v: 1, rate: 0.6, ref: 60 }); g.icicles.drop(this.ice, { p: e.p, out: 5, wait: 0.35 }); }
-    else if (e.d > 8) g.icicles.drop(this.ice, { p: e.p, r: 2.2 + e.d * 0.04, share: 0.85, out: 2.6 });
-    if (e.k === K.fire || e.k === K.ember) d *= crack ? 1 : 0.7;
-    if (e.k === K.moon) d = clamp(d, 200, 320);
+    const g = this.g, open = this.down || this.o?.reel, wide = this.o?.suck && this.t > this.o.suck[0] && this.t < this.o.suck[1], part = e.part, W = this.worth(e); if (!W) return;
+    let [d, k] = W; const what = W[2], big = d > 150;
+    if (what === K.ice || what === K.glacier || what === K.zero || what === K.frostfire) this.cold = Math.min(1, this.cold + (what === K.ice ? 0.3 + (e.s || 0) * 0.5 : what === K.frostfire ? 0.25 : 0.8));
+    const crack = (what === K.fire || what === K.shock || what === K.comet) && this.cold > 0.45;
+    if (crack) { d *= 1.9; k *= 1.6; this.cold *= 0.3; g.react.steam({ p: e.p, r: 3 }); g.sound.play('ice_break', { p: e.p, v: 1, rate: 0.6, ref: 60 }); g.icicles.drop(this.ice, { p: e.p, out: 5, wait: 0.35 }); }
+    else if (d > 60) g.icicles.drop(this.ice, { p: e.p, r: 2.2 + Math.min(4, d * 0.004), share: 0.85, out: 2.6 });
     // The plates take the blow until they are gone.
     let bare = 1;
     const near = this.plates.filter((q) => q.on).map((q) => ({ q, l: q.n.getWorldPosition(this.v).distanceTo(TMP.set(...e.p)) })).sort((a, b) => a.l - b.l);
-    const take = big ? 3 : 1;
-    for (let i = 0; i < Math.min(take, near.length); i++) { const { q, l } = near[i]; if (l > (big ? 5 : 3.4)) break; q.hp -= e.d * (crack ? 3 : 1) / (i + 1); if (i === 0) bare = 0.72; if (q.hp <= 0) this.shed(q, e.p); }
-    if (!near.length || near[0].l > 3.4) bare = 1.25;
-    let feed = false;
-    if (open && (part === MOUTH || (part < 2 && this.facing(e.p) > 0.35))) { d *= 2.4; feed = true; } else d *= bare;
-    d *= this.g.story.hard.tough;
-    // No single blow ends more than one part of the fight.
-    const floor = [LIFE * 0.66, LIFE * 0.33, 0][this.stage]; this.hp = Math.max(this.hp - d, this.stage < 2 ? floor : 0);
-    this.flash = Math.min(1, this.flash + 0.25 + d * 0.012);
-    g.sound.play('boss_hit', { p: e.p, v: clamp(0.35 + d * 0.012, 0.35, 1.1), rate: 1.15 - clamp01(d / 120) * 0.3, ref: 60, wet: 0.3 });
-    g.parts.sparks(e.p[0], e.p[1], e.p[2], 8 + Math.min(40, d * 0.5), [9, 4.5, 1.5], { speed: 6 + Math.min(9, d * 0.1) });
+    for (let i = 0; i < Math.min(big ? 3 : 1, near.length); i++) { const { q, l } = near[i]; if (l > (big ? 5 : 3.4)) break; q.hp -= d / (i + 1); if (i === 0) bare = 0.7; if (q.hp <= 0) this.shed(q, e.p); }
+    if (!near.length || near[0].l > 3.4) bare = 1;
+    const feed = (open || wide) && (part === MOUTH || e.in || (part < 2 && this.facing(e.p) > 0.35));
+    d *= feed ? 2.4 : open ? 1.6 : bare; if (this.stiff > 0 || this.grip) d *= 1.3;
+    // What a spell does to him besides.
+    if (!e.area || what === K.zero) {
+      if (what === K.frostfire) this.burn = { t: 5, d: d * 0.16 };
+      if (what === K.glacier && this.time > this.pinT) { this.pin = 1.2 + (e.s || 0) * 1.3; this.pinT = this.time + 11; }
+      if (what === K.zero && e.area) this.freeze(2.1 + (e.s || 0) * 1.7);
+      if (what === 'avalanche' && e.dir) { this.shoveX = (this.shoveX || 0) + e.dir[0] * 2.2; this.shoveZ = (this.shoveZ || 0) + e.dir[1] * 2.2; }
+    }
+    this.flash = Math.min(1, this.flash + 0.2 + Math.min(0.8, d * 0.0012));
+    g.sound.play('boss_hit', { p: e.p, v: clamp(0.35 + d * 0.0014, 0.35, 1.15), rate: 1.15 - clamp01(d / 1400) * 0.35, ref: 60, wet: 0.3 });
+    g.parts.sparks(e.p[0], e.p[1], e.p[2], 8 + Math.min(40, d * 0.05), [9, 4.5, 1.5], { speed: 6 + Math.min(9, d * 0.01) });
     g.ui?.hit?.(e.p, d, feed || crack);
-    if (feed) { g.react.steam({ p: this.at('Belly', 0, 1.8, 4), r: 5 }); g.sound.play('steam', { p: e.p, v: 1, rate: 0.7, ref: 80 }); g.camera.boom(e.p, 0.5); this.fed++; }
-    if (this.hp <= floor) { if (this.stage >= 2) this.die(); else if (!open || this.hp <= floor) this.nextStage(); return; }
-    // A heavy one in the legs brings him to a stop.
-    if ((LEGS.has(part) && e.d > 26 || e.d > 85) && !open && this.act !== 'Stagger' && (this.stagT || 0) < this.time) { this.stagT = this.time + 14; this.do('Stagger', {}); g.sound.play('boss_roar', { p: e.p, v: 0.6, rate: 1.5, ref: 80 }); this.rest = 0.8; }
+    if (feed && d > 60) { g.react.steam({ p: this.at('Belly', 0, 1.8, 4), r: 5 }); g.sound.play('steam', { p: e.p, v: 1, rate: 0.7, ref: 80 }); g.camera.boom(e.p, 0.5); this.fed++; }
+    if (wide && feed && what !== K.snow || (wide && feed && e.r > 0.9)) { this.took = 1; k = 9; } // that was too much for him
+    this.lose(d * g.story.hard.tough, e.p); if (this.hp > 0) this.shake(k * g.story.hard.tough, part, d);
+  }
+
+  // Takes it off his life. No single blow ends more than one part of the fight.
+  lose(d, p) {
+    if (this.hp <= 0) return; const g = this.g, floor = [LIFE * 0.66, LIFE * 0.33, 0][this.stage];
+    if (g.time - this.dealtT > 1.3) this.dealt = 0; this.dealt += d; this.dealtT = g.time; if (this.dealt >= 100) g.ui?.dealt?.(this.dealt);
+    this.hp = Math.max(this.hp - d, this.stage < 2 ? floor : 0); if (this.hp <= floor) { if (this.stage >= 2) this.die(p); else this.nextStage(); }
+  }
+
+  // His stance: blow after blow shakes it, big ones a good deal, and at last he goes down on one knee.
+  shake(k, part = -1, d = 0) {
+    const down = this.act === 'Kneel' && !this.o.hot || this.act === 'KneelLoop' || this.act === 'Rise' || this.act === 'Climb' || this.act === 'Death'; if (down || this.hp <= 0) return;
+    if (this.time > this.firm || k > 5) this.poise = Math.min(1, this.poise + k / this.guard); this.poiseT = this.time;
+    if (this.grip) return;
+    if (this.poise >= 1) { this.kneel(3.8); return; }
+    // A heavy one brings him to a stop, whatever he was about to do.
+    if (k > 0.16 && this.act !== 'Stagger' && this.hop <= 0 && (this.stagT || 0) < this.time && this.time - this.heldT > 5) { this.stagT = this.time + 15; this.unmark(); this.do('Stagger', { pace: 1.2 }); this.g.sound.play('boss_roar', { p: this.at('Lid'), v: 0.6, rate: 1.5, ref: 80 }); this.rest = 0.3; }
+  }
+  // Down on one knee with the door hanging open.
+  kneel(sec, say = 1) {
+    const g = this.g; this.unmark(); this.poise = 1; this.firm = 1e9; this.open = sec; this.guard *= 1.12; this.do('Kneel', {}); g.slow(0.35, 0.6); g.sound.play('boss_death', { p: this.at('Lid'), v: 0.45, rate: 1.4, ref: 90 }); if (say) g.ui?.say('His door is open', 4.5, 'Throw something big into his fire');
+  }
+
+  // Ice through and through: he stands there, and whatever strikes him goes deeper. So soon after the last time it does not hold him for long.
+  freeze(sec) {
+    if (this.hp <= 0 || this.act === 'Climb') return; const g = this.g; this.stiff = Math.max(this.stiff, sec * lerp(0.2, 1, this.soft)); this.cold = 1; this.unmark(); this.v0 = 0;
+    g.sound.play('freeze', { p: this.at('Belly'), v: 1.1, rate: 0.6, ref: 80 });
+  }
+  thaw() { const g = this.g, p = this.at('Belly', 0, 2, 2); g.icicles.drop(this.ice, { p, out: 7 }); g.impacts.shards(p, 40, 12, 0.5); g.sound.play('ice_break', { p, v: 1.2, rate: 0.55, ref: 80 }); g.sound.play('boss_roar', { p, v: 0.6, rate: 1.4, ref: 90 }); g.camera.boom(p, 0.5); this.cold = 0.4; }
+
+  // A black hole has hold of him: half off his feet, bent into it, one plate after the other torn off and swallowed, and the fire after them.
+  trap(e) {
+    if (!this.on || this.hp <= 0 || this.act === 'Climb' || this.act === 'Death') return; const g = this.g;
+    this.unmark(); this.stiff = 0; this.grip = { id: e.id, p: e.p, r: e.r, T: e.sec, t: 0, s: e.s, soon: e.soon, tear: 0.45, k: 0 }; this.v0 = 0; const q = this.paid[K.hole] || (this.paid[K.hole] = { t: this.time, left: 0.88, s: e.s }); q.s = Math.max(q.s, e.s);
+    if (!(this.act === 'KneelLoop' || (this.act === 'Kneel' && !this.o.hot))) this.do('Stomp', { sec: 99, pose: (t) => 0.42 + 0.24 * smooth(0, 0.4, t) + Math.sin(t * 13) * 0.05 + Math.sin(t * 31) * 0.02 });
+    g.sound.play('boss_roar', { p: this.at('Lid'), v: 1, rate: 0.8, ref: 110, wet: 0.5 }); g.sound.play('metal', { p: e.p, v: 1.1, rate: 0.4, ref: 80 }); g.camera.boom(e.p, 0.7); g.hitch(0.06); g.slow(0.4, 0.45);
+  }
+  freed(e) {
+    const G0 = this.grip; if (!G0 || G0.id !== e.id) return; this.grip = null; if (this.hp <= 0) return;
+    if (this.act !== 'Stomp') return; // he was on his knees anyway
+    this.stomp(); this.t = 0.5; this.stagT = this.time + 9; this.rest = 0; // he tears himself loose, and his foot comes down
+  }
+  // Every frame while it has him.
+  held(dt) {
+    const g = this.g, G0 = this.grip, U1 = this.a.u.uPull.value; this.a.u.uReach.value = 4.4;
+    if (!G0) { U1.w = damp(U1.w, 0, 22, dt); if (U1.w < 0.004) U1.w = 0; const run = this.o.rush ? 1 : 0; if (run) { this.tipX = Math.sin(this.yaw); this.tipZ = Math.cos(this.yaw); } this.tip = damp(this.tip, run * 0.15, 6, dt); return; }
+    G0.t += dt; const dx = this.x - G0.p[0], dz = this.z - G0.p[2], d = Math.hypot(dx, dz) + 0.01, hole = (G0.r * 0.08 + 0.38) * (1.1 + 0.6 * clamp01(G0.t / G0.T)), near = 3.3 + hole * 0.62, k = (G0.k = smooth(0, 0.5, G0.t)); if (dt > 0) this.yaw += angleDelta(this.yaw, Math.atan2(-dx, -dz)) * (1 - Math.exp(-2.6 * k * dt)); this.x = damp(this.x, G0.p[0] + (dx / d) * near, 3.4, dt); this.z = damp(this.z, G0.p[2] + (dz / d) * near, 3.4, dt); // it sits against his iron, not inside him
+    U1.set(G0.p[0], G0.p[1], G0.p[2], k * (0.66 + 0.08 * Math.sin(G0.t * 11) + 0.16 * clamp01(G0.t / G0.T))); this.tip = damp(this.tip, 0.17 + 0.09 * G0.s + 0.045 * Math.sin(G0.t * 9), 4, dt); this.tipX = -dx / d; this.tipZ = -dz / d;
+    const full = lerp(PAY[K.hole][0], PAY[K.hole][1], G0.s) * g.story.hard.tough; if (dt > 0) this.lose(((full * 0.5) / G0.T) * dt * (this.act === 'Stomp' ? 1 : 1.5), G0.p);
+    G0.tear -= dt; if (G0.tear <= 0 && this.grip) { G0.tear = 0.62 - 0.2 * G0.s; const l = this.plates.filter((q) => q.on); if (l.length > 2) { TMP.set(...G0.p); l.sort((a, b) => a.n.getWorldPosition(this.v).distanceTo(TMP) - b.n.getWorldPosition(this.v).distanceTo(TMP)); this.shed(l[0], G0.p); } }
+    if (dt > 0) { const q = g.parts, n = 3 * q.quality; for (let i = 0; i < n; i++) { const b = BODY[(Math.random() * 11) | 0], p = this.at(b[0], (Math.random() - 0.5) * b[4], b[2] + (Math.random() - 0.5) * b[4], b[3] + b[4] * 0.8), T = 0.3 + Math.random() * 0.25; q.dot(S.streak, p[0], p[1], p[2], (G0.p[0] - p[0]) / T, (G0.p[1] - p[1]) / T, (G0.p[2] - p[2]) / T, T, 0.07, 0.03, [11, 4.4, 1.1], { drag: 0, pull: 0, floor: -99 }); if (Math.random() < 0.35) q.puff(P.flame, p[0], p[1], p[2], (G0.p[0] - p[0]) / T, (G0.p[1] - p[1]) / T, (G0.p[2] - p[2]) / T, T, 0.5, 0.12, { a: 0.9, drag: 0, pull: 0 }); } }
   }
   facing(p) { return (Math.sin(this.yaw) * (p[0] - this.x) + Math.cos(this.yaw) * (p[2] - this.z)) / (Math.hypot(p[0] - this.x, p[2] - this.z) + 0.01); }
 
   nextStage() {
     if (this.act === 'Rise' || this.act === 'Roar') return;
-    const open = this.act === 'Kneel' || this.act === 'KneelLoop';
-    if (!open) { // down on one knee with the door hanging open
-      this.do('Kneel', { then: 'pant' }); this.g.slow(0.35, 0.7); this.g.sound.play('boss_death', { p: this.at('Lid'), v: 0.45, rate: 1.4, ref: 90 }); this.g.ui?.say('His door is open', 5.5, 'Throw something big into his fire');
-      for (const q of this.plates.filter((x) => x.on).slice(0, 3)) this.shed(q, this.at('Belly'));
-      this.hp = Math.max(this.hp, [LIFE * 0.66, LIFE * 0.33, 0][this.stage]);
-      this.stage++;
-    }
+    const open = this.act === 'Kneel' && !this.o.hot || this.act === 'KneelLoop';
+    this.hp = Math.max(this.hp, [LIFE * 0.66, LIFE * 0.33, 0][this.stage]);
+    if (!open && !this.grip) this.kneel(4.4);
+    for (const q of this.plates.filter((x) => x.on).slice(0, 3)) this.shed(q, this.at('Belly'));
+    this.stage++; this.over = true; // a part is over: he will let everybody know
+    this.g.story?.later(0.8, () => this.g.story.keep(true));
   }
 
   die() {
     const g = this.g;
-    this.hp = 0; this.do('Death', { hits: [[0.05, () => g.slow(0.22, 1.5)], [1.2, () => g.react.steam({ p: this.at('Belly', 0, 2, 4), r: 5 })], [2.3, () => { g.icicles.drop(this.ice, { p: this.at('Belly'), out: 4 }); for (const q of this.plates) if (q.on) this.shed(q, this.at('Belly')); g.camera.boom([this.x, this.y, this.z], 0.8); g.sound.play('boss_slam', { p: [this.x, this.y, this.z], v: 1, ref: 90, wet: 0.6 }); this.dust([this.x, this.y, this.z], 6); }], [4.4, () => { this.gone = true; g.story?.won(); }]] });
+    this.hp = 0; this.unmark(); this.grip = this.burn = null; this.stiff = 0; this.do('Death', { hits: [[0.05, () => g.slow(0.22, 1.5)], [1.2, () => g.react.steam({ p: this.at('Belly', 0, 2, 4), r: 5 })], [2.3, () => { g.icicles.drop(this.ice, { p: this.at('Belly'), out: 4 }); for (const q of this.plates) if (q.on) this.shed(q, this.at('Belly')); g.camera.boom([this.x, this.y, this.z], 0.8); g.sound.play('boss_slam', { p: [this.x, this.y, this.z], v: 1, ref: 90, wet: 0.6 }); this.dust([this.x, this.y, this.z], 6); }], [4.4, () => { this.gone = true; g.story?.won(); }]] });
     g.sound.play('boss_death', { v: 1, clear: true }); g.sound.dip(0.15); this.rings = []; this.marks = [];
-    g.physics.send({ t: 'clearFoes' });
+    g.physics.send({ t: 'clearFoes' }); g.physics.send({ t: 'god', on: true }); // nothing that is still in the air spoils this
   }
 
   // One plate comes off and falls as a thing of its own.
@@ -229,19 +402,21 @@ export class Boss {
     let t = held ? 0 : dt;
     if (g.hold > 0) t *= 0.04; else if (g.slowT > 0) t *= lerp(g.slowTo, 1, clamp01(1 - g.slowT / 0.35));
     this.cold = Math.max(0, this.cold - t * 0.055);
-    this.rate = damp(this.rate, (1 - this.cold * 0.36) * (1 + this.stage * 0.06), 5, dt);
-    t *= this.rate; this.time += t;
-    if (this.still) t = 0; else if (back) this.replay(dt); else this.live(t);
+    this.rate = damp(this.rate, (1 - this.cold * 0.26) * (1 + this.stage * 0.06), 5, dt);
+    t *= this.rate; this.time += t; const real = t;
+    if (this.still) t = 0; else if (back) this.replay(dt); else { this.watch(real / this.rate); if (this.grip || this.stiff > 0 || this.down || this.act === 'Rise') this.heldT = this.time; this.suffer(t); if (this.stiff > 0) { if (this.act === 'KneelLoop') this.o.sec -= t; t = 0; } this.live(t); this.held(real); this.sink(real); }
     this.mix(back ? 0 : t);
 
     // Body on the ground: the lower of the two feet decides.
     const H = g.world.H, y = Math.min(heightAt(H, this.x + Math.cos(this.yaw) * 1.7, this.z - Math.sin(this.yaw) * 1.7), heightAt(H, this.x - Math.cos(this.yaw) * 1.7, this.z + Math.sin(this.yaw) * 1.7));
-    if (!this.gone) this.y = damp(this.y, y, 5, dt || 0.016); // what drifts up around him later does not lift him
-    this.root.position.set(this.x, this.y, this.z); this.root.rotation.set(0, this.yaw, 0);
+    if (!this.gone && !this.jumpV) this.y = damp(this.y, y, 5, dt || 0.016); // what drifts up around him later does not lift him
+    const shiver = this.stiff > 0 && this.stiff < 0.6 ? Math.sin(g.time * 90) * 0.05 * (1 - this.stiff / 0.6) : 0;
+    this.root.position.set(this.x + shiver, this.y + this.hop, this.z); this.root.rotation.set(0, this.yaw, 0);
+    if (Math.abs(this.tip) > 0.002) this.root.quaternion.premultiply(this.q.setFromAxisAngle(this.v.set(this.tipZ, 0, -this.tipX), this.tip)); // he leans, from the feet up
     this.show = damp(this.show, this.hp, 3, dt); this.flash = damp(this.flash, 0, 8, dt);
-    const L = this.a.u.uLook.value; if (this.gone) L.x = Math.min(1, L.x + dt * 0.34); else L.x = damp(L.x, this.cold > 0.12 ? 0.25 + this.cold * 0.7 : 0, 4, dt); L.z = this.flash * 0.55;
-    const open = this.act === 'Kneel' || this.act === 'KneelLoop' || this.act === 'Roar' || this.act === 'Spit';
-    this.heat = damp(this.heat || 0, this.hp <= 0 ? -1 : open ? 0.9 : 0.15 + this.stage * 0.2, this.hp <= 0 ? 0.8 : 4, dt); L.y = this.heat;
+    const L = this.a.u.uLook.value; if (this.gone) L.x = Math.min(1, L.x + dt * 0.34); else L.x = damp(L.x, this.stiff > 0 ? 1 : this.cold > 0.12 ? 0.25 + this.cold * 0.7 : 0, this.stiff > 0 ? 9 : 4, dt); L.z = this.flash * 0.55;
+    const open = this.act === 'Kneel' || this.act === 'KneelLoop' || this.act === 'Roar' || this.act === 'Spit' || !!this.grip;
+    this.heat = damp(this.heat || 0, this.hp <= 0 ? -1 : this.stiff > 0 ? -0.6 : open ? (this.o.hot || this.o.suck ? 1.5 : 0.9) : 0.15 + this.stage * 0.2, this.hp <= 0 ? 0.8 : 4, dt); L.y = this.heat;
     this.a.settle();
     // Icicles hang from him while he is cold. As he warms up again they come off one by one.
     if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) { g.icicles.show(this.beard, L.x, dt); this.settle(held || back ? 0 : dt); } }
@@ -260,30 +435,66 @@ export class Boss {
     this.waves(held ? 0 : dt);
     // Tell the simulation where the iron is.
     this.sendT += dt;
-    if (this.sendT >= 1 / 62) { this.sendT %= 1 / 62; const a = this.spheres || (this.spheres = new Array(BODY.length * 4)); BODY.forEach(([n, x, yy, z, r], i) => { const p = this.at(n, x, yy, z); a[i * 4] = p[0]; a[i * 4 + 1] = p[1]; a[i * 4 + 2] = p[2]; a[i * 4 + 3] = r; }); g.physics.send({ t: 'boss', a: a.slice() }); }
+    if (this.sendT >= 1 / 62) { this.sendT %= 1 / 62; const a = this.spheres || (this.spheres = new Array(BODY.length * 4)); BODY.forEach(([n, x, yy, z, r], i) => { const p = this.at(n, x, yy, z); a[i * 4] = p[0]; a[i * 4 + 1] = p[1]; a[i * 4 + 2] = p[2]; a[i * 4 + 3] = r; }); g.physics.send({ t: 'boss', a: a.slice(), rush: this.o.rush && !(this.stiff > 0) ? 1 : 0, calm: this.act === 'Climb' || this.hp <= 0, held: !!this.grip || this.stiff > 0, soft: this.soft }); }
   }
 
   live(t) {
     const g = this.g, o = this.o; this.t += t * this.pace;
     while (this.hits.length && this.t >= this.hits[0][0]) this.hits.shift()[1]();
-    // Turning and walking.
-    const prey = this.prey(), want = Math.atan2(prey.x - this.x, prey.z - this.z), off = angleDelta(this.yaw, want), turn = (o.turn || 0) * (this.act === 'Walk' || this.t < 0.9 ? 1 : 0);
-    this.yaw += clamp(off, -1, 1) * clamp01(turn * 2 * t * (o.rush ? 0.8 : 1));
+    // Turning and walking. Some things he does towards one side, or from one side to the other.
+    const prey = this.prey(), to = o.lead ? this.ahead(o.lead()) : [prey.x, prey.z], want = Math.atan2(to[0] - this.x, to[1] - this.z), off = angleDelta(this.yaw, want), turn = (o.turn || 0) * (o.till !== undefined ? this.t < o.till : this.act === 'Walk' || this.t < 0.9) * (this.pin > 0 ? 0.3 : 1), w = o.swing;
+    if (o.face !== undefined) this.yaw += angleDelta(this.yaw, o.face) * (1 - Math.exp(-9 * t));
+    else if (w) this.yaw += angleDelta(this.yaw, lerp(w[0], w[1], smooth(0, 1, clamp01((this.t - w[2]) / w[3])))) * (1 - Math.exp(-(this.t < w[2] ? 6 : 26) * t));
+    else this.yaw += clamp(off, -1, 1) * clamp01(turn * 2 * t);
     let v = 0;
-    if (this.act === 'Walk') { const d = Math.hypot(prey.x - this.x, prey.z - this.z); v = (o.rush ? 12.5 : 4.6 * (1.15 + this.stage * 0.18)) * (o.rush ? 1 : clamp01((d - 7) / 3) * clamp01(1.4 - Math.abs(off))); this.step(v, t); }
-    this.v0 = damp(this.v0 || 0, v, 3.2, t);
+    if (this.act === 'Walk') { const d = Math.hypot(prey.x - this.x, prey.z - this.z); v = this.pin > 0 || this.grip ? 0 : o.rush ? o.rush : 4.9 * (1.15 + this.stage * 0.2) * clamp01((d - 7) / 3) * clamp01(1.4 - Math.abs(off)); this.step(v, t); }
+    if (o.rush && t > 0) { this.plough(t); if ((prey.x - this.x) * Math.sin(this.yaw) + (prey.z - this.z) * Math.cos(this.yaw) < -5) o.sec = Math.min(o.sec, this.t + 0.3); } // already past the mage
+    this.v0 = damp(this.v0 || 0, v, o.rush ? 7 : 3.2, t);
+    // Through the air: up from where he stood, and down where the mark is.
+    this.jumpV = null;
+    if (o.jump && t > 0) {
+      const J = o.jump; if (J.aim && this.t < J.lock) { const n = J.aim((J.to - this.t) / (this.pace * this.rate)); J.b[0] = damp(J.b[0], n[0], 9, t); J.b[1] = damp(J.b[1], n[1], 9, t); J.m.x = J.b[0]; J.m.z = J.b[1]; J.m.y = heightAt(g.world.H, J.b[0], J.b[1]); o.face = Math.atan2(J.b[0] - J.a[0], J.b[1] - J.a[1]); } else if (J.aim) { J.aim = null; J.m.hot = 1; g.sound.play('ui_ok', { p: [J.b[0], J.m.y + 1, J.b[1]], v: 0.5, rate: 0.6, ref: 60 }); }
+      const k = clamp01((this.t - J.from) / (J.to - J.from)), T = (J.to - J.from) / (this.pace * this.rate), H = g.world.H, dx = J.b[0] - J.a[0], dz = J.b[1] - J.a[1];
+      if (this.t >= J.from) { this.x = J.a[0] + dx * k; this.z = J.a[1] + dz * k; this.hop = 4 * J.h * k * (1 - k); this.y = lerp(heightAt(H, J.a[0], J.a[1]), heightAt(H, J.b[0], J.b[1]), k); if (k < 1) this.jumpV = [dx / T, (4 * J.h * (1 - 2 * k)) / T, dz / T]; }
+      this.v0 = 0;
+    }
+    if (dt0(t)) { this.flames(t); this.swallow(t); }
     this.x += Math.sin(this.yaw) * this.v0 * t; this.z += Math.cos(this.yaw) * this.v0 * t;
-    const r = Math.hypot(this.x, this.z), M = PLAY_RADIUS - 8; if (r > M) { this.x *= M / r; this.z *= M / r; }
+    const r = Math.hypot(this.x, this.z), M = PLAY_RADIUS - 4; if (r > M) { this.x *= M / r; this.z *= M / r; }
     this.speed = this.v0;
-    const len = o.sec || this.play[this.act].len;
-    if (this.t >= len) {
+    const len = o.sec || this.play[this.act].len; if (this.grip && this.act !== 'Stomp' && this.act !== 'Kneel') this.t = Math.min(this.t, len - 0.12); // he does not get up while it has him
+    if (this.o === o && this.t >= len) {
+      if (o.next) { o.next(); return; }
       if (this.act === 'Death') { this.t = len; return; }
       if (this.act === 'Climb' || o.then === 'roar') { this.do('Roar', { turn: 0.5, hits: [[0.45, () => this.roar()]] }); return; }
-      if (this.act === 'Kneel') { this.do('KneelLoop', { sec: 4.4 }); return; }
-      if (this.act === 'KneelLoop') { this.do('Rise', { then: 'roar' }); return; }
+      if (this.act === 'Kneel') { this.do('KneelLoop', { sec: this.open || 4.4 }); return; }
+      if (this.act === 'KneelLoop') { this.poise = 0; this.firm = this.time + 5; this.do('Rise', { then: this.over ? 'roar' : '' }); this.over = false; return; }
       this.think();
     }
   }
+
+  // What goes on hurting him, and what holds him.
+  suffer(t) {
+    if (!(t > 0) || this.hp <= 0) return; const g = this.g, q = g.parts;
+    if (this.pin > 0) this.pin -= t;
+    if (this.stiff > 0) { this.stiff -= t; if (this.stiff <= 0) { this.stiff = 0; this.thaw(); } }
+    if (this.time - this.poiseT > 4 && !this.down) this.poise = Math.max(0, this.poise - t * 0.012);
+    if (this.shoveX || this.shoveZ) { this.x += this.shoveX * t; this.z += this.shoveZ * t; const k = Math.exp(-2.6 * t); this.shoveX *= k; this.shoveZ *= k; if (Math.hypot(this.shoveX, this.shoveZ) < 0.05) this.shoveX = this.shoveZ = 0; }
+    const b = this.burn; if (!b) return; b.t -= t; if (b.t <= 0) this.burn = null;
+    for (let i = 0, n = 70 * t * q.quality + Math.random(); i < Math.floor(n); i++) { const s = BODY[(Math.random() * 11) | 0], a = Math.random() * TAU, p = this.at(s[0], s[1] + Math.cos(a) * s[4], s[2] + (Math.random() - 0.4) * s[4], s[3] + Math.sin(a) * s[4]); q.puff(P.blue, p[0], p[1], p[2], (Math.random() - 0.5) * 1.6, 1.8 + Math.random() * 2, (Math.random() - 0.5) * 1.6, 0.45 + Math.random() * 0.3, 0.7, 0.2, { a: 0.9, drag: 1, pull: -0.6 }); }
+    this.lose(b.d * t * g.story.hard.tough, null);
+  }
+  // On one knee, with the door open.
+  get down() { return (this.act === 'Kneel' && !this.o.hot) || this.act === 'KneelLoop'; }
+  // How far his stance is shaken, and once he is down how long he still is: [0…1, whether he is down].
+  get stance() { if (this.act === 'Kneel' && !this.o.hot) return [1, true]; if (this.act === 'KneelLoop') return [clamp01(1 - this.t / (this.o.sec || 4.4)), true]; return [this.poise, false]; }
+  // Whatever interrupted him in the air, he comes down like the iron he is.
+  sink(t) {
+    if (this.o.jump && !(this.stiff > 0)) { this.fall = 0; return; } if (!(this.hop > 0) || !(t > 0)) return; this.jumpV = null; this.fall = (this.fall || 0) + 30 * t; this.hop -= this.fall * t; if (this.hop > 0) return;
+    this.hop = 0; this.fall = 0; if (this.o.jump) this.o = { ...this.o, jump: null, hits: [] }; this.hits = this.hits.filter(() => !this.stiff); this.pound([this.x, heightAt(this.g.world.H, this.x, this.z), this.z], 4, 0.8);
+  }
+  // What flies up around his feet while he storms along.
+  plough(t) { const q = this.g.parts, s = Math.sin(this.yaw), c = Math.cos(this.yaw), H = this.g.world.H; for (let i = 0; i < 90 * t * q.quality; i++) { const e = Math.random() < 0.5 ? 1 : -1, a = 1.4 + Math.random() * 1.8, x = this.x + c * a * e + s * 1.5, z = this.z - s * a * e + c * 1.5, y = heightAt(H, x, z); q.puff(P.powder, x, y + 0.3, z, c * e * (4 + Math.random() * 5) + s * 5, 2.5 + Math.random() * 4, -s * e * (4 + Math.random() * 5) + c * 5, 0.7 + Math.random() * 0.4, 0.6, 2.0, { a: 0.7, drag: 1.6 }); } }
 
   // Winter takes him: ice has closed over him, now snow settles on his iron, hides what the fight has left around him and
   // drifts up against him.
@@ -316,7 +527,8 @@ export class Boss {
 
   // Feet: every half round of the walk one of them comes down.
   step(v, t) {
-    const L = this.play.Walk.len, was = this.walk || 0; this.walk = was + (t * Math.max(v, 0.9)) / 5 * L; this.play.Walk.a.time = this.walk % L;
+    const L = this.play.Walk.len, was = this.walk || 0; this.walk = was + ((t * Math.max(v, 0.9)) / (v > 12 ? 9 : 5)) * L; // long strides when he storms along
+    this.play.Walk.a.time = this.walk % L;
     const f = (x) => Math.floor((x / L) * 2 + 0.25);
     if (f(this.walk) !== f(was)) {
       const s = f(this.walk) % 2 ? 'ShinL' : 'ShinR', p = this.at(s, 0, 1.3, 0), g = this.g; p[1] = heightAt(g.world.H, p[0], p[2]);
@@ -330,13 +542,13 @@ export class Boss {
     for (const n in this.play) { const p = this.play[n]; p.w = damp(p.w, n === this.act ? 1 : 0, quick, t); if (p.w < 0.002 && n !== this.act) p.w = 0; sum += p.w; }
     for (const n in this.play) {
       const p = this.play[n]; p.a.setEffectiveWeight(sum > 0 ? p.w / sum : 0); p.a.setEffectiveTimeScale(0);
-      if (n === this.act && n !== 'Walk') p.a.time = LOOP[n] ? this.t % p.len : Math.min(this.t, p.len - 1e-3); else if (n === 'Idle' || n === 'KneelLoop') p.a.time = (p.a.time + t) % p.len;
+      if (n === this.act && n !== 'Walk') p.a.time = LOOP[n] ? this.t % p.len : clamp(this.pose = this.o.pose ? this.o.pose(this.t) : this.t, 0, p.len - 1e-3); else if (n === 'Idle' || n === 'KneelLoop') p.a.time = (p.a.time + t) % p.len;
     }
     this.a.mixer.update(0);
-    if (!this.g.reversed && t > 0) { this.log.push({ c: this.g.clock, x: this.x, z: this.z, yaw: this.yaw, act: this.act, t: this.t, walk: this.walk || 0 }); if (this.log.length > 2400) this.log.splice(0, 400); }
+    if (!this.g.reversed && t > 0) { this.log.push({ c: this.g.clock, x: this.x, z: this.z, yaw: this.yaw, act: this.act, t: this.t, walk: this.walk || 0, hop: this.hop, pose: LOOP[this.act] ? 0 : this.pose, hot: this.o.hot }); if (this.log.length > 2400) this.log.splice(0, 400); }
   }
   // While the world runs backwards, so does he. What hurt him still hurts.
-  replay(dt) { const c = this.g.clock; while (this.log.length > 1 && this.log[this.log.length - 1].c > c) this.log.pop(); const q = this.log[this.log.length - 1]; if (q && this.hp > 0) { this.x = q.x; this.z = q.z; this.yaw = q.yaw; if (q.act !== 'Climb' && this.play[q.act]) { this.act = q.act; this.t = q.t; this.walk = q.walk; this.play.Walk.a.time = this.walk % this.play.Walk.len; } } this.o = { sec: 0.2 }; this.hits = []; for (const n in this.play) this.play[n].w = damp(this.play[n].w, n === this.act ? 1 : 0, 9, dt); }
+  replay(dt) { const c = this.g.clock; while (this.log.length > 1 && this.log[this.log.length - 1].c > c) this.log.pop(); const q = this.log[this.log.length - 1]; if (this.o.suck || this.grip || this.marks.length) this.unmark(); this.grip = this.burn = null; this.stiff = this.pin = this.fall = 0; if (this.firm > 1e8) { this.firm = this.time; this.poise = 0; } if (q && this.hp > 0) { this.x = q.x; this.z = q.z; this.yaw = q.yaw; this.hop = q.hop; if (q.act !== 'Climb' && this.play[q.act]) { this.act = q.act; this.t = q.t; this.walk = q.walk; this.play.Walk.a.time = this.walk % this.play.Walk.len; } } const at = q ? q.pose : 0; this.o = { sec: 0.2, hot: q?.hot, pose: () => at, next: this.down && !q?.hot ? undefined : () => this.think() }; this.hits = []; for (const n in this.play) this.play[n].w = damp(this.play[n].w, n === this.act ? 1 : 0, 9, dt); }
 
   // Rings that run out over the ground, and the marks under what is about to land.
   waves(dt) {
@@ -352,9 +564,9 @@ export class Boss {
       }
     }
     this.rings = this.rings.filter((w) => w.r < w.far);
-    for (const m of this.marks) m.t += dt;
-    this.marks = this.marks.filter((m) => { if (m.t < m.T) return true; this.missed(m.x, m.z, m.r); return false; });
+    if (!(this.stiff > 0)) for (const m of this.marks) m.t += dt;
+    this.marks = this.marks.filter((m) => { if (m.on ? m.on() < 1 : m.t < m.T) return true; this.missed(m.x, m.z, m.r); return false; });
   }
 }
-const TMP = new THREE.Vector3();
+const TMP = new THREE.Vector3(), dt0 = (t) => t > 0;
 const names = (r) => { const l = []; r.traverse((n) => l.push(n)); return l; };

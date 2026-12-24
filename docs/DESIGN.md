@@ -56,6 +56,15 @@ anything that reads as unfinished; mentions of AI inside the game.
 - **E: climb on and ride it.** WASD steers, Shift blasts snow out of its back and makes it surge.
   The camera backs away as it grows.
 
+**Hitting is never the hard part**
+- **The crosshair means somebody.** Whoever points at an enemy, or only just past one, means it. The stove is as big as a
+  house and is meant from far beside him (`src/game/lock.js`). A band of light shows the way the snowball will take, with
+  a ring where it lands (`src/render/aimline.js`).
+- **The snowball knows where they will be.** It is thrown to where somebody will stand when it gets there, and in the last
+  stretch it bends towards them. What falls from the sky follows whoever was meant.
+- **The best spells are worth the wait.** Told in Cinderbelly's life, a Black Hole Snowball does the most of all, then the
+  Moon Snowball, the Comet Snowball and the Deep Freeze Snowball.
+
 **The order of importance for every snowball**
 0. How the ball itself looks. Nothing may ever cover it, in the hands or in flight.
 1. What it does when it hits. 2. How it is formed. 3. How it flies. 4. What it leaves behind.
@@ -75,6 +84,23 @@ Everything the player does has its own movement, its own snow and its own sound.
 | Landing | By how hard: steps, a knee, or a crash that cracks the snow into slabs and throws a ring of powder; at a run it turns into a roll |
 | Climbing on | Over the ball on one hand, or a somersault onto a big one |
 | A hit | Snow is knocked off on the far side, the body bends, the camera is shoved |
+
+## Who is in the way
+
+**The small ones** fall to one plain snowball in Story and Mage and to two in Blizzard, so nobody needs a spell to get by.
+They crouch before they leap: half a second in Mage, less in Blizzard. Two attack at a time at first, one more for every two
+fires that are out. What stays hard is their number, never their toughness (`src/game/hard.js`).
+
+**Old Cinderbelly** is won by looking and by choosing, not by pressing fast.
+- **Snow Step only saves whoever has rested.** The marks beside the health show it. Used again straight away it is just a
+  step, so stepping on and on gets the mage hit.
+- **His stance** is the golden bar under his life. Heavy hits shake it, and when it is full he goes down on one knee and
+  takes much more. So does whoever hits the fire behind his open door, or throws fire at what is frozen.
+- **A black hole holds him** where he stands when it hits him or when he walks through it. The small ones are drawn in,
+  swallowed, and come out again in pieces.
+- **He says what he is about to do** before every blow, he runs at whoever keeps away, and he falls over what he runs into.
+- Three levels change how he thinks: how far ahead he aims, how short his pauses are, how many blows follow each other.
+  Measured with a test player that is as slow as somebody new: four minutes in Mage, with one fall.
 
 ## The Snowflake (ability tree)
 
@@ -123,6 +149,18 @@ Flakes never buy a skill, and Memories never buy a spell.
 The boss alone starts with six Memories; Free Snow has everything, and a click takes a skill off again
 to try the valley without it.
 
+## Numbers, and worlds that wait
+
+**What there is to spend is a number in a picture.** Points stand in a cut snow crystal, Memories are knitted into a piece of
+the scarf that still hangs on its needle. The crystal turns on by one arm for every point, the scarf swings. The same two
+signs stand wherever a price is named (`src/ui/token.js`).
+
+**Every way to play keeps its own world** (`src/game/save.js`): what was learned, which fires are out, how much Cinderbelly
+has left and which of his plates are gone, and where every fallen stone of the valley lies. It is written down every fifteen
+seconds, after every fire and every new power, and when the page is closed. If the browser itself dies, fifteen seconds are
+gone and no more. "Go on" on the title leads back to the world that was left last. `node tools/reload.mjs winter` (`fight`,
+`stove`, `pick`, `free`, `crash`) plays, leaves, comes back and compares the two worlds piece by piece.
+
 ## The card, and trying things out
 
 Every spell and every skill has a card with the same five parts, always in the same order: a small moving
@@ -164,6 +202,11 @@ Whatever a snowball does to the valley stays done, and every kind leaves somethi
   pictures look for their own best view of him and the mage (`src/game/finale.js`).
 - The Rewind Snowball takes all of it back, down to the snow on the branches. Nothing may play a second time
   by itself afterwards (`rewound` in `src/game/react.js`).
+
+**Rubble lies on the snow, never in it.** Pieces that are let into one another have a smaller body while the house stands;
+once they are loose and have room they get their own size back (`stretch` in `src/physics/sim.js`). Whatever still slips into
+the ground is pushed out again, the shortest way, at the very end that is in it: a beam that comes down like a spear tips
+over. `node tools/check-sim.mjs debris deep` brings three buildings down and says how deep the deepest pieces lie.
 
 ## Look
 

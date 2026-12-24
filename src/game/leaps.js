@@ -154,11 +154,12 @@ export class Leaps {
 
   hurt(e) {
     const { p, g, s, m } = this, [x, y, z] = e.p, [dx, dz] = e.dir || [0, 0], k = clamp01(e.d / 30), q = p.quality, h = y + 1.05, c = this.cam, turn = dx * Math.cos(c.yaw) - dz * Math.sin(c.yaw);
-    g.hurtK = Math.max(g.hurtK, 0.55 + 0.45 * k); this.hit = 1; c.add(0.28 + e.d * 0.011); c.shove(dx * (3 + 5 * k), 0.8, dz * (3 + 5 * k)); c.reel(-turn * (0.5 + 0.9 * k)); if (e.d >= 8) g.hitch(0.05 + 0.03 * k);
+    if (k >= 0) g.hurtK = Math.max(g.hurtK, 0.55 + 0.45 * k); this.hit = 1; c.add(0.28 + e.d * 0.011); c.shove(dx * (3 + 5 * k), 0.8, dz * (3 + 5 * k)); c.reel(-turn * (0.5 + 0.9 * k)); if (e.d >= 8) g.hitch(0.05 + 0.03 * k);
     // The snow is knocked off the robe on the far side.
     for (let i = 0; i < (12 + 12 * k) * q; i++) { const v = 2 + R() * (5 + 5 * k); p.puff(P.powder, x + dx * 0.2 + r2(0.4), h + r2(0.9), z + dz * 0.2 + r2(0.4), dx * v + r2(2.6), 0.4 + R() * 1.8, dz * v + r2(2.6), 0.35 + R() * 0.35, 0.09, 0.42 + R() * 0.2, { a: 0.5, drag: 2.9, pull: 2.2, floor: y }); }
     for (let i = 0; i < (18 + 20 * k) * q; i++) { const v = 2 + R() * (6 + 5 * k); p.bit(p.lump, C.snow, x + dx * 0.15 + r2(0.4), h + r2(0.9), z + dz * 0.15 + r2(0.4), dx * v + r2(3), 0.8 + R() * 3, dz * v + r2(3), 0.012 + R() * 0.035, 1.4 + R()); }
     for (let i = 0; i < 12 * q; i++) { const v = 5 + R() * 8; p.dot(S.streak, x + r2(0.4), h + r2(0.8), z + r2(0.4), dx * v + r2(5), r2(4) + 1.5, dz * v + r2(5), 0.18 + R() * 0.16, 0.014, 0.005, PALE, { pull: 2, drag: 2 }); }
+    if (e.tired && g.time - (this.breath ?? -99) > 45) { this.breath = g.time; g.ui?.say('Out of breath', 4.5, 'One Snow Step straight after another does not carry you through a blow'); }
     m.tipBy(dx, dz, 3 + 4.5 * k); m.shake(0.7); m.cloth?.push(dx * 11, 2.5, dz * 11); m.act('Hit');
     s.play('hurt', { v: 0.8, clear: true }); s.play('hit_snow', { v: 0.45 + 0.35 * k, rate: 0.78, clear: true });
   }

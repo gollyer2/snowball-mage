@@ -13,6 +13,7 @@ export class Physics {
     this.worker.onerror = (e) => { console.error('physics:', e.message, e.filename, e.lineno); this.failed = e.message || 'worker error'; };
     this.ready = new Promise((ok) => { this.isReady = ok; });
     this.age = 0;
+    this.buffer = 1.35;        // steps the picture stays behind the simulation; more while the computer is busy with other things
   }
 
   init(opts) { this.worker.postMessage({ t: 'init', opts }); return this.ready; }
@@ -31,14 +32,13 @@ export class Physics {
 
   // Moves the picture on by dt seconds. Returns how far it is between the last two steps, 0..1.
   update(dt, input) {
-    const BUFFER = 1.35;                      // steps the picture stays behind the simulation
-    const lead = this.got - this.clock;
-    // Never run ahead of what has been worked out: a heavy collapse plays a touch slower instead of
-    // stopping.
-    let rate = 1;
-    if (lead < 0.35) rate = 0.25; else if (lead < 0.8) rate = 0.8; else if (lead > 2.6) rate = 1.12;
-    this.clock = Math.min(this.clock + dt * 60 * rate, this.got);
-    const want = Math.ceil(this.clock + BUFFER);
+    const lead = this.got - this.clock, n = dt * 60;
+    // Never run ahead of what has been worked out: a heavy collapse plays a touch slower instead of stopping, and once
+    // steps have come late there are a few more of them in hand, so that the next late one is not seen.
+    if (lead < 0.45) this.buffer = Math.min(3.3, this.buffer + 0.3 * n); else this.buffer = Math.max(1.35, this.buffer - 0.0025 * n);
+    const rate = lead < 0.85 ? Math.max(0.15, lead / 0.85) : lead > this.buffer + 1.25 ? 1.1 : 1;
+    this.clock = Math.min(this.clock + n * rate, this.got);
+    const want = Math.ceil(this.clock + this.buffer);
     const k = Math.min(want - this.asked, 4);
     if (k > 0 && this.asked - this.got < 4 && !this.skip) {
       this.asked += k;

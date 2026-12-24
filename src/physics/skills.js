@@ -12,6 +12,8 @@ export const TRICK = 0.5;                          // seconds the first trick of
 const trickTime = (n) => TRICK * Math.max(0.62, 1 - 0.14 * n);
 const HAND = 1.45;                                 // height of the hand that holds the scarf
 
+const NONE = [0, 0, 0];
+
 export class Skills {
   constructor(sim) { this.s = sim; this.probe = new sim.R.Ball(0.2); this.head = new sim.R.Ball(0.28); this.reset(); }
 
@@ -40,7 +42,7 @@ export class Skills {
   step() {
     const { s } = this, p = s.pl, on = !!p.ride && !p.ride.dead;
     if (on !== this.rode) { this.rode = on; p.col.setCollisionGroups(grp(B.player, on ? FOOT : FOOT | B.ball)); } // the rider does not hold down what carries them
-    if (p.up.coat) this.coat = Math.min(1, this.coat + DT / 10);
+    if (p.up.coat) this.coat = Math.min(1, this.coat + DT / (s.boss ? 22 : 10));
     if (p.up.guard) this.guard = Math.min(1, this.guard + DT / 9);
     this.decoyT = Math.max(0, this.decoyT - DT);
     if (p.ground || p.ride) { this.top = p.y; if (p.ground) { this.wallT = 0; this.wallN = null; } } else this.top = Math.max(this.top, p.y);
@@ -361,27 +363,44 @@ export class Skills {
     return best;
   }
 
+  // Where whoever a snowball is meant for is going to be when it gets there: [x, y, z, seconds, how big]. sp: how fast it comes nearer; flat:
+  // measured along the ground. Null when they are gone, or have just hopped out of its way.
+  meant(q, sp, flat) {
+    const { s } = this; if (q.to === undefined || sp < 1) return null; const o = q.off || NONE, k = s.stopT > 0 ? 0 : 1; let x, y, z, r, vx, vy = 0, vz, up = false;
+    if (q.to < 0) { const b = s.boss; if (!b) return null; const i = (q.part || 0) * 4; [x, y, z, r] = b.p.slice(i, i + 4); vx = (b.vx || 0) * k; vz = (b.vz || 0) * k; } else {
+      const f = s.foes.find((e) => e.id === q.to); if (!f || !f.body || f.state === 'dead' || (f.saw === q.id && f.slip > s.time && !s.pl.up.curve)) return null;
+      const v = f.body.linvel(); x = f.x; y = f.y + 0.42; z = f.z; r = 0.4; vx = v.x * k; vz = v.z * k; up = Math.abs(v.y) > 1.5; vy = up ? v.y * k : 0;
+    }
+    x += o[0]; y += o[1]; z += o[2]; let T = 0; for (let i = 0; i < 2; i++) T = Math.min(1.6, Math.hypot(x + vx * T - q.x, flat ? 0 : y - q.y, z + vz * T - q.z) / sp);
+    return [x + vx * T, y + (up ? vy * T - 6.5 * T * T * k : 0), z + vz * T, T, r];
+  }
+
   // Turns the way of a small one by no more than so much.
-  bend(q) {
-    const { s } = this; let to = null, w = 3.6;
+  bend(q, dt = DT) {
+    const { s } = this, c1 = s.pl.up.curve; let to = null, w = 5.4;
     if (q.seek !== undefined) { w = 7; if (q.seek < 0) { if (s.boss) { const a = s.boss.p; let b = 1e9; for (let k = 0; k < a.length; k += 4) { const d = Math.hypot(a[k] - q.x, a[k + 1] - q.y, a[k + 2] - q.z); if (d < b) { b = d; to = [a[k], a[k + 1], a[k + 2]]; } } } } else { const f = s.foes.find((o) => o.id === q.seek && o.body); if (f) to = [f.x, f.y + 0.42, f.z]; } }
-    if (!to) { if (!s.pl.up.curve) return; to = this.almost(q.x, q.y, q.z, q.vx, q.vy, q.vz, 3.4); }
+    if (!to) { const m = this.meant(q, Math.hypot(q.vx, q.vy, q.vz), false); if (m) { w = c1 ? 7 : 2.8; to = [m[0], m[1] + 0.5 * q.g * m[3] * m[3], m[2]]; } }
+    if (!to) { if (!c1) return; to = this.almost(q.x, q.y, q.z, q.vx, q.vy, q.vz, 4.6); }
     if (!to) return;
     const v = Math.hypot(q.vx, q.vy, q.vz) + 1e-3, dx = to[0] - q.x, dy = to[1] - q.y, dz = to[2] - q.z, d = Math.hypot(dx, dy, dz) + 1e-3, c = clamp((q.vx * dx + q.vy * dy + q.vz * dz) / (v * d), -1, 1), a = Math.acos(c); if (a < 1e-3) return;
-    const k = Math.min(1, (w * DT) / a), x = lerp(q.vx / v, dx / d, k), y = lerp(q.vy / v, dy / d, k), z = lerp(q.vz / v, dz / d, k), e = v / (Math.hypot(x, y, z) || 1); q.vx = x * e; q.vy = y * e; q.vz = z * e;
+    if (a > 1 && !c1 && q.seek === undefined) { q.to = undefined; return; } // gone past
+    const k = Math.min(1, (w * dt) / a), x = lerp(q.vx / v, dx / d, k), y = lerp(q.vy / v, dy / d, k), z = lerp(q.vz / v, dz / d, k), e = v / (Math.hypot(x, y, z) || 1); q.vx = x * e; q.vy = y * e; q.vz = z * e;
   }
 
   // The same for a big one, which has more of a mind of its own.
   lean(b, v) {
-    const { s } = this; if (!s.pl.up.curve || !b.hurled || b.wave || b.air < 0.05) return;
-    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9;
+    const { s } = this, c1 = s.pl.up.curve; if (!b.hurled || b.wave || b.air < 0.05 || (!c1 && b.to === undefined)) return;
+    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9; const G2 = b.kind === 5 ? 0.75 : 6.5, most = c1 ? 32 : 17;
     // How far beside its way somebody stands, how far above or below, and how soon it gets there. One even curve takes it to them.
     const see = (X, Y, Z, r) => {
       const dx = X - b.x, dz = Z - b.z, t = dx * x + dz * z, m = dz * x - dx * z, T = t / f, q = t + Math.abs(m) * 3; if (t < 1.2 || t > 36 || q > w || Math.abs(m) - r > Math.min(4 + b.r, 1 + t * 0.42)) return;
-      const h = Y + b.r * 0.35 - (b.y + v.y * T - 6.5 * T * T); if (Math.abs(h) > 3 + b.r + r) return; w = q; a = Math.abs(m) < r + b.r * 0.4 ? 0 : clamp((2.3 * m) / (T * T), -30, 30); up = Math.abs(h) < r + b.r * 0.4 ? 0 : clamp((2.3 * h) / (T * T), -30, 12);
+      const h = Y + b.r * 0.35 - (b.y + v.y * T - G2 * T * T); if (Math.abs(h) > 3 + b.r + r) return; w = q; a = Math.abs(m) < r + b.r * 0.4 ? 0 : clamp((2.3 * m) / (T * T), -most, most); up = Math.abs(h) < r + b.r * 0.4 ? 0 : clamp((2.3 * h) / (T * T), -most, most * 0.5);
     };
-    for (const q of s.foes) if (q.body && q.state !== 'dead') see(q.x, q.y + 0.42, q.z, 0.2);
-    if (s.boss) { const p = s.boss.p; for (let k = 0; k < p.length; k += 4) see(p[k], p[k + 1], p[k + 2], p[k + 3] * 0.8); }
+    const m = this.meant(b, f, true); if (m) see(m[0], m[1], m[2], m[4] * 0.3);
+    else if (c1) {
+      for (const q of s.foes) if (q.body && q.state !== 'dead') see(q.x, q.y + 0.42, q.z, 0.2);
+      if (s.boss) { const p = s.boss.p; for (let k = 0; k < p.length; k += 4) see(p[k], p[k + 1], p[k + 2], p[k + 3] * 0.8); }
+    }
     if (!a && !up) return; v.x += -z * a * DT; v.z += x * a * DT; v.y += up * DT; const k = f / (Math.hypot(v.x, v.z) || 1); v.x *= k; v.z *= k; b.body.setLinvel({ x: v.x, y: v.y, z: v.z }, true);
   }
 

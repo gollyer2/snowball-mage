@@ -1,4 +1,6 @@
 // Development only: little scenes that show one thing each, filmed into shots/game.
+import { angleDelta } from './core/util.js';
+import { NODES } from './game/spells.js';
 import { heightAt } from './world/height.js';
 
 export function dev(g) {
@@ -102,7 +104,7 @@ export function dev(g) {
     // Plays by itself with the player's own controls: play('long', 900) or play('boss', 300). T.log tells what happened.
     log: [],
     // o.human: sees a sign late or not at all, aims a little off, hesitates between throws.
-    async play(mode, sec, { human = 0, want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo'] } = {}) {
+    async play(mode, sec, { human = 0, style = '', want = ['hands', 'cinder', 'hail', 'shock', 'keg', 'glacier', 'hole', 'heavy', 'comet', 'moon', 'flurry', 'frostfire', 'zero', 'avalanche', 'breath', 'rewind', 'echo'] } = {}) {
       while (!g.running) await wait(60);
       g.input.free = true; await g.ui.start(mode); if (mode === 'boss') g.ui.open('play');
       const log = (this.log = []), say = (t) => log.push(`${g.story.time.toFixed(0)}s ${t}`), D = (a, x, z) => Math.hypot(a.x - x, a.z - z);
@@ -127,14 +129,18 @@ export function dev(g) {
         if (p.down || p.hp <= 0) { key(); s.drop(); hold = 0; return; }
         if (s.carry.on && !s.carry.on.go && t > next - 0.1 && far) { const k = [20, 40, 65, 95].findIndex((q) => q * 0.85 > far); s.carry.toss(k < 0 ? 5 : Math.max(2, k + 1)); }
         if (t > turn) { turn = t + 2 + Math.random() * 2.5; side = -side; }
-        const b = g.boss, foe = [...g.foes.by.values()].filter((q) => q.last !== 4 && q.last !== 5 && q.x !== undefined).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
+        const b = g.boss, foe = [...g.foes.by.values()].filter((q) => q.last !== 4 && q.last !== 5 && q.last !== 9 && q.x !== undefined).sort((q, r) => D(p, q.x, q.z) - D(p, r.x, r.z))[0];
         let go = [], tx, ty, tz, d, fast = false;
         if (b.on && b.hp > 0) {
           if (!was) { was = t; hp = b.hp; say(`boss up, hp ${b.hp}`); }
           if (b.hp < hp - 250) { hp = b.hp; say(`boss hp ${b.hp.toFixed(0)}, mine ${p.hp.toFixed(0)}, act ${b.act}`); }
           tx = b.x; ty = b.y + 5.5; tz = b.z; d = D(p, tx, tz);
           go = [side > 0 ? 'KeyD' : 'KeyA']; if (d > 24) go.push('KeyW'); if (d < 14) go.push('KeyS');
-          for (const m of b.marks) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 2 && sees(m) && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; }
+          if (style === 'shift' || style === 'both') { go = ['KeyS', 'ShiftLeft']; if (p.dashes >= 1) g.move.dash = 1; } // only ever runs and steps away
+          else for (const m of b.marks) if (Math.hypot(m.x - p.x, m.z - p.z) < m.r + 2 && sees(m) && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; }
+          // Fire that swings round: against its way, and through it. A door that draws one in: away from it.
+          const w = b.o.swing; if (w && style !== 'shift' && style !== 'both' && b.t > w[2] - 0.35 && b.t < w[2] + w[3]) { const s = Math.sign(w[1] - w[0]), off = angleDelta(b.yaw, Math.atan2(p.x - b.x, p.z - b.z)) * s; go = [s > 0 ? 'KeyA' : 'KeyD']; if (off > -0.05 && off < 0.24 && b.t > w[2] && d < 27 && sees(w, 0.1, 0.2, 0.25) && !(g.t9 > t)) { g.move.dash = 1; g.t9 = t + 0.8; } }
+          if (b.o.suck && d < 26) go = ['KeyS', 'ShiftLeft'];
           for (const q of b.rings || []) { const r = q.r ?? q[2]; const e = sees(q, 0.1, 0.2, 0.22); if (r !== undefined && e && Math.abs(D(p, q.x ?? b.x, q.z ?? b.z) - r + (e.off || 0) * 0.5) < 3 && !(g.t8 > t)) { g.move.jump = 1; g.t8 = t + 0.9; } }
         } else if (b.on && was && !end) { end = t; say(`boss beaten after ${(t - was).toFixed(0)}s, lowest health ${low.toFixed(0)}, falls ${st.falls}, blows ${got.hurt} (${pain.toFixed(0)} health), caught by the coat ${got.coat}, perfect steps ${got.perfect}, caught ${got.catch}`); key(); s.drop(); hold = 0; return; }
         else if (after > t && rubble) { tx = rubble.x + Math.sin(t * 1.7) * 6; tz = rubble.z + Math.cos(t * 1.7) * 6; ty = p.y; d = D(p, tx, tz); go = ['KeyW']; }
@@ -160,7 +166,7 @@ export function dev(g) {
         if (g.speed < 1 && go.length) { stuck += g.dt; if (stuck > 0.8) { g.move.jump = 1; stuck = 0; } } else stuck = 0;
         if (after > t) return;
         if (!hold && t > next) {
-          const ready = s.slots.findIndex((k) => !(s.cd[k] > 0) && k !== 'breath' && k !== 'rewind');
+          const can = style === 'shift' ? [] : s.slots.filter((k) => !(s.cd[k] > 0) && k !== 'breath' && k !== 'rewind' && k !== 'echo'), ready = can.length ? s.slots.indexOf(can.reduce((a, c) => (NODES[c].cd > NODES[a].cd ? c : a))) : -1; // the biggest that is there
           if (ready >= 0 && s.slots.length) { s.pick = ready; s.right(); hold = t + (s.holding ? 1.5 : 0.1); this.how = 'right'; } else { s.left(); hold = t + 1.45; this.how = 'left'; }
         }
         if (hold && t > hold) { if (this.how === 'right') s.rightUp(); else s.leftUp(); hold = 0; next = t + 0.25 + human * (0.15 + rnd() * 0.6); jx = (Math.random() - 0.5) * 5; jy = (Math.random() - 0.5) * 5; }

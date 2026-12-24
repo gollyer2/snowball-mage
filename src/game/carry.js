@@ -3,8 +3,9 @@ import { clamp01, damp, lerp, TAU } from '../core/util.js';
 import { C, S } from '../render/particles.js';
 import { floorAt, heightAt } from '../world/height.js';
 import { K, TINT } from './kinds.js';
+import { Lock } from './lock.js';
 import { NODES } from './spells.js';
-import { aim, at, SPEED } from './throw.js';
+import { aim, at, fallOf, fastOf } from './throw.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k;
 const REST = 0.2, FULL = 0.07, CLICK = 3; // how long the wheel has to stand still · the same at full strength · what a click is worth
@@ -63,16 +64,20 @@ export class Carry {
 
   // Where it leaves the hands, r: its size.
   leaves(r) { const y = this.g.camera.yaw, f = 0.75 + r * 0.55, q = this.s.over(r); return [q[0] - Math.sin(y) * f, q[1] - 0.25, q[2] - Math.cos(y) * f]; }
-  // How it leaves with n notches.
-  way(from, r, n) { const g = this.g, a = this.s.aim(); return aim(from, [a.p[0], a.p[1] + r * 0.4, a.p[2]], SPEED[n - 1], g.camera.pitch, a.far); }
+  // How it leaves with n notches. a: what the eye rests on. Somebody who stands too far off for that is worth another notch.
+  way(from, r, n, kind = 0, a = this.s.aim(true)) {
+    const g = this.g, on = a.on, fall = fallOf(kind); let w;
+    for (let k = n; k <= 5; k++) { const v = fastOf(kind, k), p = on ? g.lock.meet(on, from, v * 0.93) : [a.p[0], a.p[1] + r * 0.4, a.p[2]]; w = aim(from, p, v, g.camera.pitch, a.far, fall); if (w.hit || !on) break; }
+    w.on = on; return w;
+  }
 
   fly(o) {
-    const { g, s } = this, { r, kind, id, step } = o, from = [...this.p], w = this.way(from, r, step).v, hands = s.know.has('hands'); this.on = null;
-    if (id) s.spend(id); g.deeds?.thrown(from); g.powers?.follow(s.aim().p);
-    const c = { t: 'ball', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: g.powers?.edge(from) || 1, hurled: step, heavy: s.know.has('heavy'), split: kind === K.fire && s.know.has('keg') ? 6 : 0, max: hands ? 6.5 : 5 }, a = s.aim(), to = [a.p[0], a.p[1] + r * 0.4, a.p[2]], up = g.camera.pitch;
-    s.fire(c, { form: id ? NODES[id].form : 'snow', kind, r, at: from, go: (p, F) => { const v = aim(p, to, SPEED[step - 1], up, a.far).v; g.physics.send({ ...c, x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2] }); F.gone(v); g.react.puffAt(p, kind, v, r); } });
+    const { g, s } = this, { r, kind, id, step } = o, from = [...this.p], a = s.aim(true), w = this.way(from, r, step, kind, a).v, hands = s.know.has('hands'), fall = fallOf(kind); this.on = null;
+    if (id) s.spend(id); g.deeds?.thrown(from); g.powers?.follow(a);
+    const c = { t: 'ball', kind, r, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: g.powers?.edge(from) || 1, hurled: step, heavy: s.know.has('heavy'), split: kind === K.fire && s.know.has('keg') ? 6 : 0, max: hands ? 6.5 : 5, ...Lock.mark(a.on) };
+    s.fire(c, { form: id ? NODES[id].form : 'snow', kind, r, at: from, go: (p, F) => { const v = this.way(p, r, step, kind, { ...a, on: a.on && g.lock.now(a.on) }).v; g.physics.send({ ...c, x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2] }); F.gone(v); g.react.puffAt(p, kind, v, r); } });
     // Going far: the eye follows it to where it comes down.
-    const h = g.sight.path(from, w, r, kind === K.snow && r > 0.85), far = Math.hypot(h.q[0] - from[0], h.q[2] - from[2]); this.chase = step > 2 && far > 42 ? { from, w, t: 0, T: h.t, q: [...h.q], k: clamp01((far - 42) / 50) } : null;
+    const h = g.sight.path(from, w, r, kind === K.snow && r > 0.85, fall, a.on), far = Math.hypot(h.q[0] - from[0], h.q[2] - from[2]); this.chase = step > 2 && far > 42 ? { from, w, fall, t: 0, T: h.t, q: [...h.q], k: clamp01((far - 42) / 50) } : null;
     s.forge.gone(w); g.react.puffAt(from, kind, w, r); g.stats.hurled = (g.stats.hurled || 0) + 1; this.blow(from, w, r, step, kind);
   }
 
@@ -94,7 +99,7 @@ export class Carry {
 
   update(dt) {
     const { g } = this, o = this.on, L = g.aimLine, c = this.chase;
-    if (c) { c.t += dt * g.rate; if (c.t > c.T + 0.9 || o || g.pl.ride) this.chase = null; else g.camera.after = { p: c.t > c.T ? c.q : at(c.from, c.w, c.t), k: c.k }; }
+    if (c) { c.t += dt * g.rate; if (c.t > c.T + 0.9 || o || g.pl.ride) this.chase = null; else g.camera.after = { p: c.t > c.T ? c.q : at(c.from, c.w, c.t, undefined, c.fall), k: c.k }; }
     if (!o) { this.line = 0; L?.hide(); this.mark = null; return; }
     const { pl } = g, F = this.s.forge, y = g.camera.yaw, fx = -Math.sin(y), fz = -Math.cos(y), r = o.r; o.t += dt;
     o.k = damp(o.k, o.go ? 1 : o.step ? 0.35 + o.step * 0.13 : 0, o.step ? 17 : 8, dt);
@@ -118,9 +123,9 @@ export class Carry {
   // The line and the ring: where a click would throw it, or what the wheel has made of it so far.
   look(dt) {
     const { g } = this, o = this.on, L = g.aimLine; if (!o) { L?.hide(); this.mark = null; return; }
-    const n = o.step || CLICK, from = this.leaves(o.r), w = this.way(from, o.r, n), hit = g.sight.path(from, w.v, o.r, o.kind === K.snow && o.r > 0.85), c = TINT[o.kind] || TINT[0];
+    const n = o.step || CLICK, from = this.leaves(o.r), w = this.way(from, o.r, n, o.kind), hit = g.sight.path(from, w.v, o.r, o.kind === K.snow && o.r > 0.85, fallOf(o.kind), w.on), c = TINT[o.kind] || TINT[0];
     this.line = damp(this.line, o.go ? 0 : o.step ? 1 : 0.5, 14, dt); this.land = [hit.q[0] - from[0], hit.q[2] - from[2]];
-    L?.show(from, w.v, hit, o.r, c, o.step / 5, this.line);
-    const d = Math.hypot(hit.q[0] - g.pl.x, hit.q[2] - g.pl.z); this.mark = hit.wall || o.go ? null : { k: 'land', x: hit.q[0], z: hit.q[2], r: Math.max(o.r * 1.3 + 0.25, d * 0.02), f: -1, c: [c[0] * (0.6 + this.line * 0.5), c[1] * (0.6 + this.line * 0.5), c[2] * (0.6 + this.line * 0.5)] };
+    L?.show(from, w.v, hit, o.r, c, o.step / 5, this.line, fallOf(o.kind));
+    const d = Math.hypot(hit.q[0] - g.pl.x, hit.q[2] - g.pl.z); this.mark = hit.wall || hit.air || o.go ? null : { k: 'land', x: hit.q[0], z: hit.q[2], r: Math.max(o.r * 1.3 + 0.25, d * 0.02), f: -1, c: [c[0] * (0.6 + this.line * 0.5), c[1] * (0.6 + this.line * 0.5), c[2] * (0.6 + this.line * 0.5)] };
   }
 }

@@ -2,15 +2,15 @@
 // The mage, the cinderlings and the boss are all drawn by this.
 import * as THREE from 'three';
 import { clone as cloneRig } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { HEAD, ICE, LIGHT, mat, SNOW, TILES } from './glsl.js';
+import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES } from './glsl.js';
 
 // What sets one figure apart from the next: how frosted, how hot, a flash when hit, how solid; and how much of it has
 // turned to powder, with the way that is blown.
-export const look = () => ({ uLook: { value: new THREE.Vector4(0, 0, 0, 1) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSeed: { value: 0 }, uGone: { value: new THREE.Vector4(0, 0, 0, 0) } });
+export const look = () => ({ uLook: { value: new THREE.Vector4(0, 0, 0, 1) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSeed: { value: 0 }, uGone: { value: new THREE.Vector4(0, 0, 0, 0) }, uPull: { value: new THREE.Vector4(0, 0, 0, 0) }, uReach: { value: 3 } });
 
 const VS = /* glsl */ `${HEAD}
   #include <skinning_pars_vertex>
-  uniform vec4 uGone; varying vec3 vP, vN, vR; varying vec2 vU;
+  uniform vec4 uGone, uPull; uniform float uReach; varying vec3 vP, vN, vR; varying vec2 vU;
   #ifdef FROST
   varying vec3 vO;
   #endif
@@ -27,6 +27,8 @@ const VS = /* glsl */ `${HEAD}
     #include <skinning_vertex>
     vec4 w=modelMatrix*vec4(transformed,1.); vN=normalize(mat3(modelMatrix)*objectNormal);
     if(uGone.x>0.){ float k=uGone.x*uGone.x, n=nz(position.xy*5.+position.z*3.)*.5+.5; w.xyz+=uGone.yzw*k*(.12+1.25*n*n)+vN*k*.10*n; w.y+=k*.10*(n-.3); }
+    // A black hole has hold of it (uPull: where, and how hard): what is near it is drawn out towards it, and round.
+    if(uPull.w>0.){ vec3 o=w.xyz-uPull.xyz; float e=uPull.w*exp(-dot(o,o)/(uReach*uReach)), a=e*.9, c=cos(a), s=sin(a); o.xz=mat2(c,s,-s,c)*o.xz; w.xyz=uPull.xyz+o*(1.-e); }
     #ifdef CAP
     // Snow lies on top. uCap: how far it has come (0…1), how thick it gets, in metres.
     vec3 sm=aCap.xyz; vH=0.;
@@ -62,6 +64,9 @@ const FROST = /* glsl */ `${ICE}
 
 const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
   varying vec3 vP, vN, vR; varying vec2 vU;
+  #ifdef SEE
+  ${SEE}
+  #endif
   #ifdef FROST
   ${FROST}
   #endif
@@ -80,6 +85,9 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     vec3 p1=dFdx(P), p2=dFdy(P); vec2 u1=dFdx(uv), u2=dFdy(uv); vec3 a=cross(p2,N), b=cross(N,p1); vec3 T=a*u1.x+b*u2.x, B=a*u1.y+b*u2.y;
     float m=max(dot(T,T),dot(B,B)); if(m<1e-20) return N; float k=inversesqrt(m); return normalize(T*k*n.x+B*k*n.y+N*n.z); }
   void main(){
+    #ifdef SEE
+    see(vP,vec3(1.),smoothstep(.9,3.4,distance(vP,uCam)));
+    #endif
     if(LOOK.w<.999){ float d=h21(floor(gl_FragCoord.xy)); if(d>LOOK.w) discard; }
     float ed=gone(vR); vec3 V=normalize(uCam-vP), N0=normalize(vN); if(!gl_FrontFacing) N0=-N0;
     vec3 al=texture2D(uMap,vU).rgb*uBase*uTint, orm=texture2D(uOrm,vU).rgb*vec3(1.,uRM), N=N0;
@@ -145,17 +153,32 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     if(st>.004) c=mix(c,snowLit(sc,Ns,V,vP,sa,ss,sg),st);
     if(ed>0.) c+=vec3(.35,.62,.95)*pow(ed,3.)*1.3*sat(ed*1.5);
     c+=vec3(1.4,1.15,.9)*LOOK.z*(.4+1.4*pow(1.-nv,2.));
-    gl_FragColor=vec4(fogged(c,vP),1.); }`;
+    gl_FragColor=vec4(fogged(c,vP),1.);
+    #ifdef SEE
+    gl_FragColor.a=thin;
+    #endif
+  }`;
 
 export const FIGURE = { VS, FS }; // for whoever wears something of the figure's
 
 // The fire behind the door and in the eyes.
 const FIRE = /* glsl */ `${HEAD}${LIGHT}
+  #ifdef SEE
+  ${SEE}
+  #endif
   uniform vec4 uLook; uniform float uSeed; uniform vec3 uKind; varying vec3 vP, vN, vR; varying vec2 vU;
-  void main(){ vec2 u=vU; float t=uTime*1.7+uSeed*7.; float a=nz(u*vec2(7.,5.)-vec2(0.,t*2.))*.5+.5, b=nz(u*vec2(17.,11.)-vec2(sin(t)*.4,t*4.))*.5+.5;
+  void main(){
+    #ifdef SEE
+    see(vP,vec3(1.),smoothstep(.9,3.4,distance(vP,uCam)));
+    #endif
+    vec2 u=vU; float t=uTime*1.7+uSeed*7.; float a=nz(u*vec2(7.,5.)-vec2(0.,t*2.))*.5+.5, b=nz(u*vec2(17.,11.)-vec2(sin(t)*.4,t*4.))*.5+.5;
     float f=a*.62+b*.38; float h=clamp(f*1.5+.35-u.y*.35,0.,1.); vec3 c=mix(vec3(1.,.10,.0),mix(vec3(1.,.42,.06),vec3(1.,.90,.52),smoothstep(.62,1.,h)),smoothstep(.15,.62,h))*(1.2+h*h*7.)*uKind.y;
     c=mix(c,vec3(.012,.055,.10)*(.4+2.2*f*f),min(1.,uLook.x*1.15)); c*=max(0.,1.-uLook.y*-1.); c+=uLook.z*2.;
-    gl_FragColor=vec4(fogged(c,vP),1.); }`;
+    gl_FragColor=vec4(fogged(c,vP),1.);
+    #ifdef SEE
+    gl_FragColor.a=thin;
+    #endif
+  }`;
 
 // The crystal of the staff: cut ice with light in it.
 const CRYSTAL = /* glsl */ `${HEAD}${LIGHT}${GONE}
@@ -218,11 +241,12 @@ export class Actor {
       if (this.o.coat) defines.COAT = 1;
       if (this.o.cap) { defines.CAP = 1; seamless(m.geometry, skin ? this.o.open : ''); own.uCap = { value: new THREE.Vector4(0, skin ? this.o.cap : this.o.cap * 0.5, 0, 0) }; }
     }
-    m.material = mat({ vs: VS, fs, uniforms: own, defines, side: s?.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide });
+    if (this.o.see && fs !== CRYSTAL) defines.SEE = 1; // so large that he may stand between the eye and the mage
+    m.material = mat({ vs: VS, fs, uniforms: own, defines, extra: defines.SEE ? { alphaToCoverage: true } : {}, side: s?.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide });
     this.meshes.push(m); this.parts.set(m.name, m);
     if (fs === CRYSTAL) return;
     // A copy without colour for the shadow maps.
-    const dm = mat({ vs: VS, fs: 'void main(){}', uniforms: { uGone: this.u.uGone }, extra: { colorWrite: false }, side: THREE.DoubleSide });
+    const dm = mat({ vs: VS, fs: 'void main(){}', uniforms: { uGone: this.u.uGone, uPull: this.u.uPull, uReach: this.u.uReach }, extra: { colorWrite: false }, side: THREE.DoubleSide });
     let c;
     if (skin) { c = new THREE.SkinnedMesh(m.geometry, dm); c.bind(m.skeleton, m.bindMatrix); } else { c = new THREE.Mesh(m.geometry, dm); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
     c.frustumCulled = false; c.userData.of = m;

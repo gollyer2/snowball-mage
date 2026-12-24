@@ -114,7 +114,7 @@ export class Fx {
       if (!w) { W[i].w = 0; continue; }
       const f = (this.t - w.t) / w.life; this.v.set(w.p[0], w.p[1], w.p[2]).applyMatrix4(cam.matrixWorldInverse);
       const z = -this.v.z;
-      if (z < 0.5) { W[i].w = 0; continue; }
+      if (!(z >= 0.5)) { W[i].w = 0; continue; }
       const R = (1 - (1 - f) ** 2.4) * w.r;
       W[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, R / (z * t) / 2, w.k * (1 - f) ** 1.6 * clamp(14 / z, 0.15, 1.2) * clamp01((R - 0.5) / 1.1));
     }
@@ -122,7 +122,8 @@ export class Fx {
     const lens = this.e.post.u.uLens.value, lensZ = this.e.post.u.uLensZ.value;
     this.holes = this.holes.filter((h) => now - h.t < h.life && now >= h.t - 0.01);
     // lens: holes that are still snowballs, told anew every frame: { p, r, a how much of it, f, seed }
-    const all = this.holes.map((h) => { const f = clamp01((now - h.t) / h.life), a = smooth(0, 0.08, f); return { p: h.p, f, a, seed: h.seed, r: (h.r * 0.080 + 0.38) * a * (1 + f * 0.7) * (f > 0.94 ? 1 - smooth(0.94, 1, f) * 0.85 : 1) }; }).concat(this.lens); this.lens.length = 0;
+    const all = this.holes.map((h) => { const f = clamp01((now - h.t) / h.life), a = smooth(0, 0.08, f); return { p: h.p, f, a, seed: h.seed, r: (h.r * 0.080 + 0.38) * a * (1 + f * 0.7) * (f > 0.94 ? 1 - smooth(0.94, 1, f) * 0.85 : 1) * (1 + 0.3 * Math.exp(-Math.max(0, now - (h.gulp ?? -9)) * 7)) }; }) // it swells for a moment with everything it swallows
+     .concat(this.lens); this.lens.length = 0;
     this.holeM.forEach((m, i) => {
       const h = all[i];
       m.q.visible = !!h;
@@ -131,7 +132,7 @@ export class Fx {
       m.u.uC.value.set(h.p[0], h.p[1], h.p[2], r);
       this.v.set(...h.p).applyMatrix4(cam.matrixWorldInverse);
       const z = -this.v.z;
-      if (z < r + 0.5) { lens[i].w = 0; m.q.visible = false; return; }
+      if (!(z >= r + 0.5)) { lens[i].w = 0; m.q.visible = false; return; }
       lensZ.setComponent(i, z); const q = r / Math.sqrt(Math.max(z * z - r * r, 0.1)) / t / 2; // as large as it is seen; one right before the eye is dimmer and bends less
       m.u.uK.value.set(a, h.seed, f, 1.1 - clamp01((q - 0.05) * 3) * 0.62);
       lens[i].set(this.v.x / (z * t * cam.aspect) / 2 + 0.5, this.v.y / (z * t) / 2 + 0.5, q, a * (h.bend ? Math.max(0.26, h.bend * (1 - clamp01((q - 0.05) * 8) * 0.68)) : 1));
@@ -155,7 +156,7 @@ class Marks {
         // uK: how far closed (below 0: still aiming), radius in metres
         fs: /* glsl */ `${HEAD}${HEIGHT}
 #define TAU 6.2831853
-          uniform vec4 uC,uK; uniform vec3 uO; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; float px; float ln(float d,float w){ return smoothstep(w+px,w-px*.5,abs(d)); }
+          uniform vec4 uC,uK,uSee; uniform vec3 uO; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; float px; float ln(float d,float w){ return smoothstep(w+px,w-px*.5,abs(d)); }
           void main(){ float d=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r, z=uZ.x*uZ.y/(uZ.y-d*(uZ.y-uZ.x)); vec3 S=uCam+(vP-uCam)*(z/vZ); vec2 o=S.xz-uO.xz; float r=length(o); if(r>uK.y*1.03) discard;
             float h=ground(S.xz).x; if(h<${LAKE.level.toFixed(2)}) h=${LAKE.level.toFixed(2)}; h=S.y-h; if(h<-.8||h>1.) discard;
             vec3 up=normalize(cross(dFdx(S),dFdy(S))); px=clamp(z*.0011/max(abs(dot(up,normalize(vP-uCam))),.12),.004,.35);
@@ -164,7 +165,7 @@ class Marks {
             float arm=ln(p.y,.055)*step(R*.36,p.x)*step(p.x,R*.80); for(int i=0;i<2;i++){ float x=R*(.50+float(i)*.15), L=R*(.17-float(i)*.05); vec2 q=p-vec2(x,0.); float u=clamp(dot(q,vec2(.5,.866)),0.,L); arm=max(arm,ln(length(q-vec2(.5,.866)*u),.05)); }
             float a2=a-uTime*.8; float dash=ln(r-R*.28,.05)*step(.5,fract(a2*9./TAU));
             float f=uK.x, fill=f<0.?.10:smoothstep(.0,.06,f*R-r)*.34, front=f<0.?0.:ln(r-f*R,.09), glow=exp(-abs(r-R)*1.7)*.30*step(r,R*1.02);
-            float A=sat(max(max(rim,front),max(arm*.75,dash*.8))+fill+glow)*uC.w*smoothstep(1.,.45,abs(h))*smoothstep(.12,.35,abs(up.y)); vec3 c=uC.rgb*(1.+.9*max(rim,front)+.15*sin(uTime*7.)); gl_FragColor=vec4(c*A,A*.86); }`,
+            float A=sat(max(max(rim,front),max(arm*.75,dash*.8))+fill+glow)*uC.w*smoothstep(1.,.45,abs(h))*smoothstep(.12,.35,abs(up.y)); A*=1.-smoothstep(1.,.8,length(S.xz-uSee.xz))*smoothstep(.13,.22,h); /* the ground, not the mage who stands on it */ vec3 c=uC.rgb*(1.+.9*max(rim,front)+.15*sin(uTime*7.)); gl_FragColor=vec4(c*A,A*.86); }`,
       }));
       m.frustumCulled = false; m.renderOrder = 6; m.visible = false; engine.over.add(m); return { m, u, k: null, a: 0 };
     });

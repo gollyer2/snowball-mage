@@ -22,7 +22,7 @@ export class Practice {
   start(id, page) {
     const s = this.s, g = s.g, u = g.ui; if (!this.can()) return false;
     if (!this.on) {
-      if (s.mode === 'long') { s.keep(); if (!s.text) return false; }
+      s.keep(); if (s.mode === 'long' && !s.text) return false;
       this.old = { mode: s.mode, text: s.text, points: s.points, know: [...g.spells.know], slots: [...g.spells.slots], mem: g.mem.save(), seen: u.seen, hp: g.pl.hp, foes: [...(g.foes?.by.values() || [])].filter((f) => !f.dead).slice(0, 30).map((f) => [f.x, f.z]) };
     }
     this.old.page = page || this.old.page; this.old.id = id; this.busy = true; u.fade(1, 0.22); setTimeout(() => this.set(id), 240); return true;

@@ -1,6 +1,6 @@
 // Everything drawn over the picture: what to do, how you are, the snowflake, the menus.
 import './style.css';
-import { clamp, clamp01 } from '../core/util.js';
+import { clamp, clamp01, damp } from '../core/util.js';
 import { LIFE } from '../game/boss.js';
 import { HARD } from '../game/hard.js';
 import { LATE_AT, NODES } from '../game/spells.js';
@@ -9,18 +9,18 @@ import { PAGE } from '../game/portrait.js';
 import { priceOf } from '../game/story.js';
 import { FACTS, strength } from './facts.js';
 import { icon, edged, mouse } from './icons.js';
+import { count, token } from './token.js';
 import { endSvg, fringeSvg, mageHtml, ring, THREAD, Wool } from './wool.js';
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
 const COLOR = { snow: '#f4f6ff', ice: '#8fdcff', fire: '#ff9a4f', mix: '#e3a8d8', gravity: '#b9a2ff', time: '#ffe190' };
 const ACCENT = { ice: '#d8f6ff', fire: '#ff7a2a', mix: '#ff8a3c', gravity: '#8a6cff', time: '#ffb83c' };
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '['];
-const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'];
+const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'], MODES = { long: ['long', 'The Long Winter'], free: ['free', 'Free Snow'], boss: ['bossrun', 'Cinderbelly'] };
 const ARM = { snow: -90, ice: -30, mix: 30, fire: 90, gravity: 150, time: 210 }, OUT = { 1: 150, 2: 262, 3: 374 }, MIX = { 1: 212, 2: 330 };
 const LABEL = { snow: 'Snow', ice: 'Ice', mix: 'Fusions', fire: 'Fire', gravity: 'Gravity', time: 'Time' };
-const LEAF = { tree: 'The Mage', mage: 'Snowballs' }, NUM = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const many = (n, a, b) => `${NUM[n] || n} ${n === 1 ? a : b}`, big1 = (s) => s[0].toUpperCase() + s.slice(1);
-const LEAFS = (on) => `<div class="leafs">${['tree', 'mage'].map((k) => `<button data-do="${k}" class="${k === on ? 'on' : ''}">${k === 'tree' ? 'Snowballs' : 'The Mage'}<small></small></button>`).join('')}</div>`;
+const LEAF = { tree: 'The Mage', mage: 'Snowballs' };
+const LEAFS = (on) => `<div class="leafs">${['tree', 'mage'].map((k) => `<button data-do="${k}" class="${k === on ? 'on' : ''}"><i class="tok"></i><span>${k === 'tree' ? 'Snowballs' : 'The Mage'}</span></button>`).join('')}</div>`;
 const FOOT = (v) => `<div class="foot"><span><kbd>Tab</kbd> back to the snow</span><span><kbd>E</kbd> ${LEAF[v]}</span></div>`;
 // What each skill is asked for, said once right after it has been learned.
 const HOW = { wind: '<kbd>Shift</kbd> twice, for two steps in a row', wall: 'Jump at a wall and keep running', scarf: 'Hold <kbd>Space</kbd> in the air to glide', hook: 'Hold <kbd>R</kbd> and your scarf grabs what you look at', dive: '<kbd>C</kbd> in the air turns you into the snowball', catch: `${mouse('left')} just before a shot hits you, and you catch it`, decoy: '<kbd>X</kbd> leaves a snowman in your place', hop: '<kbd>Space</kbd> on a snowball makes it jump', trick: 'Tap <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> in the air on your snowball' };
@@ -45,30 +45,30 @@ export class Ui {
     this.hud = el('div', 'hud off');
     const ticks = Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3 - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return `M${(50 + c * 11).toFixed(1)} ${(50 + s * 11).toFixed(1)}L${(50 + c * 21).toFixed(1)} ${(50 + s * 21).toFixed(1)}`; }).join('');
     this.hud.innerHTML = `
-      <svg class="aim" viewBox="0 0 100 100"><g class="tk" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><g class="ga"><path class="ga0" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga0" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga0" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga0" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga0" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/><path class="ga1" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga1" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga1" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga1" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga1" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/></g></svg>
+      <svg class="aim" viewBox="0 0 100 100"><g class="tck" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><g class="ga"><path class="ga0" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga0" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga0" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga0" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga0" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/><path class="ga1" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga1" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga1" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga1" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga1" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/></g></svg>
       <div class="marks"></div><svg class="grab" viewBox="-20 -20 40 40"><path class="o" d="${RING}"/><path class="t" d="${RING}"/></svg><svg class="got" viewBox="-20 -20 40 40"><circle class="o" r="15"/><circle class="t" r="15"/></svg>
       <div class="top"><div class="fires">${FIRES.map((f) => `<i class="lit">${edged(f)}</i>`).join('')}</div><div class="goal edge"></div>
-        <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar">${BAR}</div></div></div>
+        <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar">${BAR}<span class="took big edge"></span></div><div class="bar stance">${BAR}</div></div></div>
       <div class="say"><div class="big edge"></div><p class="edge"></p></div>
       <div class="hint edge"></div><div class="tricks"></div><div class="deed">${endSvg()}<b class="big edge"></b><p class="edge"></p></div>
-      <div class="low"><div class="health">${edged('heart')}<div class="dashes"><i>${edged('wind')}</i><i>${edged('wind')}</i><span class="gear">${['coat', 'decoy', 'guard'].map((k) => `<b>${edged(k)}${edged(k)}</b>`).join('')}</span></div><div class="bar">${BAR}</div></div>
+      <div class="low"><div class="health">${edged('heart')}<div class="dashes"><i>${edged('wind')}${edged('wind')}</i><i>${edged('wind')}${edged('wind')}</i><span class="gear">${['coat', 'decoy', 'guard'].map((k) => `<b>${edged(k)}${edged(k)}</b>`).join('')}</span></div><div class="bar">${BAR}</div></div>
         <div class="spell big edge"></div><div class="slots"></div>
-        <div class="meter"><div class="pts edge"></div><svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="42"/><circle class="r1" cx="50" cy="50" r="42"/><circle class="r2" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="0 200"/></svg>${icon('flake')}</div></div>`;
+        <div class="meter"><div class="pts"><kbd>Tab</kbd><i class="tok"></i><i class="tok"></i></div><svg viewBox="0 0 100 100"><circle class="r0" cx="50" cy="50" r="42"/><circle class="r1" cx="50" cy="50" r="42"/><circle class="r2" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="0 200"/></svg>${icon('flake')}</div></div>`;
     r.append(this.hud);
     const q = (s) => this.hud.querySelector(s);
-    this.e = { ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tk'), gauge: q('.ga'), notch: [...this.hud.querySelectorAll('.ga1')], marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], gear: [...this.hud.querySelectorAll('.gear b')], grab: q('.grab'), got: q('.got'), tricks: q('.tricks'), deed: q('.deed'), deedB: q('.deed b'), deedP: q('.deed p'), spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: q('.meter .pts') };
-    this.e.hpBar.style.setProperty('--b', 'var(--red)'); this.e.bossBar.style.setProperty('--b', 'var(--ember)');
+    this.e = { aim: q('.aim'), ring: q('.aim .c'), ringb: q('.aim .cb'), ticks: q('.tck'), gauge: q('.ga'), notch: [...this.hud.querySelectorAll('.ga1')], marks: q('.marks'), fires: q('.fires'), fire: [...this.hud.querySelectorAll('.fires i')], goal: q('.goal'), boss: q('.top .boss'), bossBar: q('.top .boss .bar'), stance: q('.stance'), took: q('.took'), say: q('.say'), sayB: q('.say .big'), sayP: q('.say p'), hint: q('.hint'), health: q('.health'), hpBar: q('.health .bar'), dash: [...this.hud.querySelectorAll('.dashes i')], gear: [...this.hud.querySelectorAll('.gear b')], grab: q('.grab'), got: q('.got'), tricks: q('.tricks'), deed: q('.deed'), deedB: q('.deed b'), deedP: q('.deed p'), spell: q('.spell'), slots: q('.slots'), meter: q('.meter'), meterR: q('.meter .r2'), pts: this.hud.querySelectorAll('.pts .tok') };
+    this.e.hpBar.style.setProperty('--b', 'var(--red)'); this.e.bossBar.style.setProperty('--b', 'var(--ember)'); this.e.stance.style.setProperty('--b', 'var(--gold)');
     this.pages = {};
     const pickHard = HARD.map((h, i) => `<button data-do="h-${i}">${h.name}</button>`).join('');
     const page = (n, cls, html) => { const p = el('div', `page ${cls}`, html); r.append(p); this.pages[n] = p; return p; };
     page('load', 'load', `<div class="col">${LOGO}<div class="track"><svg viewBox="0 0 520 80"><path d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#2c3b78" stroke-width="7" stroke-linecap="round"/><path class="tr" d="M4 60C80 40 140 66 220 58S380 36 516 60" fill="none" stroke="#f4f6ff" stroke-width="7" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200"/><g class="bl"><circle r="13" fill="#f4f6ff" stroke="#131b3c" stroke-width="3"/><path d="M-6-4l4-3M4 5l4-3M-3 7l3 1" stroke="#8fa4dc" stroke-width="2.6" stroke-linecap="round"/></g></svg></div></div>`);
     page('title', 'shade', `<div class="col">${LOGO}<p class="sub">You only ever learned one spell. You learned it very, very well.</p><div class="how"><div class="pick3">${pickHard}</div><small></small></div><div class="menu">
       <button data-do="cont" style="display:none">Go on<small></small></button>
-      <button data-do="long">The Long Winter<small>Put out five fires, grow your snowflake, face the stove. About ten minutes.</small></button>
+      <button data-do="long">The Long Winter<small>Put out five fires, grow your snowflake, face the stove. About ten minutes.</small></button><div class="again" data-for="long"><button data-do="go-long">Go on</button><button data-do="new-long">Start over</button></div>
       <button data-do="free">Free Snow<small>Every spell and every skill unlocked, and a whole valley to knock over.</small></button>
-      <button data-do="bossrun">Cinderbelly<small>Pick twelve powers and six Memories' worth of skills, and go straight to the boss.</small></button>
+      <button data-do="bossrun">Cinderbelly<small>Pick 12 powers and 6 Memories' worth of skills, and go straight to the boss.</small></button><div class="again" data-for="boss"><button data-do="go-boss">Go on</button><button data-do="new-boss">Start over</button></div>
       <button data-do="help">How to play</button><button data-do="settings">Settings</button></div></div><div class="note"></div>`);
-    page('pause', 'shade', `<div class="col"><h2>Paused</h2><div class="menu"><button data-do="resume">Back to the snow</button><button data-do="leave">Leave the practice field</button><button data-do="tree">Snowballs</button><button data-do="mage">The Mage</button><button data-do="help">How to play</button><button data-do="settings">Settings</button><button data-do="title">Leave to the title</button></div></div>`);
+    page('pause', 'shade', `<div class="col"><h2>Paused</h2><div class="menu"><button data-do="resume">Back to the snow</button><button data-do="leave">Leave the practice field</button><button data-do="tree">Snowballs</button><button data-do="mage">The Mage</button><button data-do="help">How to play</button><button data-do="settings">Settings</button><button data-do="title">Leave to the title<small></small></button></div></div>`);
     page('help', 'shade wide', `<div class="col"><h2>How to play</h2><div class="lists"><div class="list">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move. <kbd>Shift</kbd> is a quick step through the snow, hold it to skate. <kbd>F</kbd> steps too.</span>
       <span>${mouse('left')}</span><span>Throw a snowball. Hold to pack a big one. Let go, and it stays over your head.</span>
@@ -146,7 +146,7 @@ export class Ui {
     const h = this.hud.cloneNode(true), q = (s) => h.querySelector(s), abc = 'Snowball Mage 0123456789', rim = el('div', 'page on rim'), l = [h, rim];
     h.classList.remove('off'); for (const s of ['.say', '.hint', '.boss', '.deed', '.tricks']) q(s).classList.add('on'); q('.deed b').textContent = q('.deed p').textContent = 'Snowball Mage 0123456789'; q('.tricks').innerHTML = '<b class="big edge">Front Flip</b>'; for (const s of ['.grab', '.got']) q(s).style.opacity = 1;
     for (const s of ['.say .big', '.say p', '.goal', '.spell']) q(s).textContent = abc;
-    q('.hint').innerHTML = `${abc} <kbd>Tab</kbd> ${mouse('left')} ${mouse('right')}`; q('.meter').classList.add('has'); q('.meter .pts').innerHTML = `${abc}<br><kbd>Tab</kbd>`; q('.meter .r2').setAttribute('stroke-dasharray', '40 200');
+    q('.hint').innerHTML = `${abc} <kbd>Tab</kbd> ${mouse('left')} ${mouse('right')}`; q('.meter').classList.add('has'); q('.meter .pts').innerHTML = '<kbd>Tab</kbd><i class="tok on"></i><i class="tok on"></i>'; const [pt, me] = h.querySelectorAll('.pts .tok'); count(pt, 'pt', 12); count(me, 'me', 8); q('.meter .r2').setAttribute('stroke-dasharray', '40 200');
     h.querySelectorAll('.fires i').forEach((i, k) => { i.className = k % 2 ? 'out' : 'lit'; });
     q('.slots').innerHTML = Object.keys(NODES).map((id, i) => slot(id, i % 10)).join(''); [...q('.slots').children].forEach((d, i) => { d.classList.toggle('pick', i === 1); d.querySelector('.cd').style.setProperty('--p', i % 3 ? 0.4 : 0); });
     q('.marks').innerHTML = `<i class="edge" style="transform:translate(40vw,40vh)">${edged('flame')}<span>25 m</span></i>`;
@@ -159,7 +159,7 @@ export class Ui {
     for (let i = 0; i < 8; i++) {
       await new Promise((ok) => { requestAnimationFrame(ok); setTimeout(ok, 200); });
       all('.bar', (e) => bar(e, 0.9 - i * 0.11, 0.95 - i * 0.07)); all('.fires i', (e, k) => { e.className = (k + i) % 2 ? 'out' : 'lit'; }); all('.meter .r2', (e) => e.setAttribute('stroke-dasharray', `${i * 9} 200`));
-      if (i % 2) all('.say p, .goal, .spell, .rim span', (e) => { e.textContent = `${abc} ${i}`; }); all('.meter', (e) => { e.style.transform = `scale(${1 + i * 0.03})`; });
+      if (i % 2) all('.say p, .goal, .spell, .rim span', (e) => { e.textContent = `${abc} ${i}`; }); all('.meter', (e) => { e.style.transform = `scale(${1 + i * 0.03})`; }); count(pt, 'pt', [3, 14, 0, 25][i % 4]); count(me, 'me', [0, 6, 17, 9][i % 4]);
     }
     for (const e of l) e.remove();
   }
@@ -189,15 +189,24 @@ export class Ui {
     if (v === 'title') { this.left(); this.mark(); this.scene(false); }
     if (v === 'settings' || v === 'help') this.from = was === 'settings' || was === 'help' ? this.from : was;
     if (v === 'settings') this.mark();
-    if (v === 'pause') { const on = !!g.story.practice.on; for (const [k, show] of [['leave', on], ['tree', !on], ['mage', !on]]) this.pages.pause.querySelector(`[data-do="${k}"]`).style.display = show ? '' : 'none'; }
+    if (v === 'pause') { const on = !!g.story.practice.on; this.pages.pause.querySelector('[data-do="title"] small').textContent = g.story.kept === false ? 'This browser window keeps nothing: what you leave is gone.' : 'Your world is kept as it is. Go on from there whenever you like.'; for (const [k, show] of [['leave', on], ['tree', !on], ['mage', !on]]) this.pages.pause.querySelector(`[data-do="${k}"]`).style.display = show ? '' : 'none'; }
     const first = [...(this.pages[v]?.querySelectorAll('.menu button') || [])].find((b) => b.style.display !== 'none'); if (first && this.byKey) this.choose(first, true);
   }
   note() { const b = this.g.story.best, k = ['0', '', '2'][this.set.hard], n = HARD[this.set.hard].name; return [b['long' + k] && `Best winter as ${n} ${clock(b['long' + k])}`, b['boss' + k] && `Best Cinderbelly as ${n} ${clock(b['boss' + k])}`].filter(Boolean).join('   '); }
-  // A winter that was left waits at the top of the title.
+  // The world that was left last waits at the top of the title; the others wait behind their own names.
   left() {
-    const w = (this.winter = this.g.story.saved()), P = this.pages.title, a = P.querySelector('[data-do="cont"]'), b = P.querySelector('[data-do="long"] small');
-    a.style.display = w ? '' : 'none'; this.sure = false; this.longText ??= b.textContent; b.textContent = this.longText;
-    if (w) { const n = w.out.length; a.querySelector('small').textContent = `The Long Winter, ${n ? `${['', 'one fire', 'two fires', 'three fires', 'four fires', 'all five fires'][n]} out, ` : ''}${clock(w.time)} in`; }
+    const P = this.pages.title, a = P.querySelector('[data-do="cont"]'); this.kept = {}; this.latest = null;
+    for (const m in MODES) { const w = this.g.story.saved(m), t = P.querySelector(`[data-do="${MODES[m][0]}"] small`); t.textContent = t.dataset.was ??= t.textContent; if (!w) continue; this.kept[m] = w; if (!this.latest || (w.when || 0) > (this.kept[this.latest].when || 0)) this.latest = m; }
+    this.offer(null); a.style.display = this.latest ? '' : 'none'; if (this.latest) a.querySelector('small').textContent = `${MODES[this.latest][1]}, ${this.tale(this.latest)}`;
+  }
+  tale(m) {
+    const w = this.kept[m], t = `${clock(w.time)} in`, n = w.out.length; if (m === 'free') return 'the valley as you left it'; if (w.pick) return 'your powers half chosen';
+    if (w.boss) return `${m === 'long' ? 'Cinderbelly has ' : ''}${Math.max(1, Math.round(w.boss.hp * 100))}% of his fire left, ${t}`; return m === 'boss' || n > 4 ? `Cinderbelly still to beat, ${t}` : `${n} of 5 fires out, ${t}`;
+  }
+  // There is one already: go on with it, or start over?
+  offer(m) {
+    const P = this.pages.title; for (const r of P.querySelectorAll('.again')) r.classList.toggle('on', r.dataset.for === m);
+    if (m) { const t = this.tale(m); P.querySelector(`[data-do="${MODES[m][0]}"] small`).textContent = `You left one: ${t}.`; this.choose(P.querySelector(`[data-do="go-${m}"]`), true); }
   }
   // Which of the two pages comes up first: the one with something to spend, or else the one from last time.
   first() { const g = this.g, a = g.story.points > 0, b = this.due() > 0; return g.story.mode !== 'free' && a !== b ? (b ? 'mage' : 'tree') : this.leaf || 'tree'; }
@@ -215,10 +224,12 @@ export class Ui {
     if (what.startsWith('h-')) { this.set.hard = +what.slice(2); g.sound.play('ui_ok', { v: 0.4, clear: true }); this.mark(); write(this.set); g.story.tell(); if (g.story.mode !== 'title') g.story.easiest = Math.min(g.story.easiest, this.set.hard); return; }
     if (what.startsWith('q-') || what.startsWith('i-')) { const q = what[0] === 'q'; if (q) this.set.quality = what.slice(2); else this.set.invert = what === 'i-1'; g.sound.play('ui_ok', { v: 0.4, clear: true }); this.mark(); write(this.set); this.apply(q); return; }
     g.sound.play(what === 'back' || what === 'title' ? 'ui_back' : 'ui_ok', { v: 0.5, clear: true });
-    if (what === 'cont') { if (this.winter) this.start('long', this.winter); return; }
-    if (what === 'long' && this.winter && !this.sure) { this.sure = true; this.pages.title.querySelector('[data-do="long"] small').textContent = 'This starts over, and the winter you left is gone. Press again to do it.'; return; }
-    if (what === 'long' || what === 'free') { this.start(what); return; }
-    if (what === 'bossrun') { this.start('boss'); return; }
+    if (what === 'cont') { if (this.latest) this.start(this.latest, this.kept[this.latest]); return; }
+    // Free Snow just goes on: Backspace puts the valley back there.
+    if (what === 'free') { this.start('free', this.kept.free); return; }
+    if (what === 'long' || what === 'bossrun') { const m = what === 'long' ? 'long' : 'boss'; if (this.kept[m]) this.offer(m); else this.start(m); return; }
+    if (what.startsWith('go-')) { this.start(what.slice(3), this.kept[what.slice(3)]); return; }
+    if (what.startsWith('new-')) { this.start(what.slice(4)); return; }
     if (what === 'resume') { this.open('play'); return; }
     if (what === 'try') { this.tryOut(); return; }
     if (what === 'leave' || (LEAF[what] && g.story.practice.on)) { g.story.practice.back(LEAF[what] && what); return; }
@@ -233,8 +244,9 @@ export class Ui {
   // While a scene plays there is nothing on the screen but its words.
   scene(on) { this.hud.classList.toggle('scene', on); }
 
-  begin(mode) {
-    this.scene(false); this.mode = mode; this.open('play'); this.boss(false); this.fires(); this.slots(); this.hintNow = null; this.hintT = 0; this.e.hint.classList.remove('on'); this.e.say.classList.remove('on'); this.said = 0; this.fresh = []; this.told = []; this.toldT = 0; this.e.deed.classList.remove('on'); this.e.tricks.classList.remove('on'); this.skillAt = null; this.leaf = 'tree'; this.seen = mode === 'long' ? { t0: this.g.time } : { ...ALL };
+  // known: a world that was left; whoever comes back to it knows the keys.
+  begin(mode, known) {
+    this.scene(false); this.mode = mode; this.open('play'); this.boss(false); this.fires(); this.slots(); this.hintNow = null; this.hintT = 0; this.e.hint.classList.remove('on'); this.e.say.classList.remove('on'); this.said = 0; this.fresh = []; this.told = []; this.toldT = 0; this.e.deed.classList.remove('on'); this.e.tricks.classList.remove('on'); this.skillAt = null; this.leaf = 'tree'; this.seen = mode === 'long' && !known ? { t0: this.g.time } : { ...ALL };
     this.e.fires.style.display = mode === 'long' ? '' : 'none'; this.e.meter.style.display = mode === 'free' || mode === 'try' ? 'none' : ''; this.marks(true);
   }
 
@@ -261,10 +273,10 @@ export class Ui {
       if (k === 'KeyV') { g.camera.far = !g.camera.far; return true; }
       return false;
     }
-    if (['ArrowDown', 'ArrowUp', 'KeyS', 'KeyW'].includes(k) && this.pages[this.view]) { const b = [...this.pages[this.view].querySelectorAll('.menu button')].filter((q) => q.style.display !== 'none'), i = b.indexOf(this.hov), d = k === 'ArrowDown' || k === 'KeyS' ? 1 : -1, n = i < 0 && d < 0 ? b.length - 1 : (i + d + b.length) % b.length; if (b.length && !(document.activeElement instanceof HTMLInputElement)) this.choose(b[n]); }
+    if (['ArrowDown', 'ArrowUp', 'KeyS', 'KeyW'].includes(k) && this.pages[this.view]) { const b = [...this.pages[this.view].querySelectorAll('.menu button')].filter((q) => q.offsetParent), i = b.indexOf(this.hov), d = k === 'ArrowDown' || k === 'KeyS' ? 1 : -1, n = i < 0 && d < 0 ? b.length - 1 : (i + d + b.length) % b.length; if (b.length && !(document.activeElement instanceof HTMLInputElement)) this.choose(b[n]); }
     return true;
   }
-  async reset() { const g = this.g; if (this.busy) return; this.busy = true; this.fade(1, 0.2); g.sound.play('rewind', { v: 0.4, rate: 1.5 }); await new Promise((ok) => setTimeout(ok, 230)); const p = { x: g.pl.x, z: g.pl.z }, inside = g.world.structs.some((s) => s.count > 60 && Math.hypot(s.x - p.x, s.z - p.z) < 15); await g.restart(); g.physics.send({ t: 'put', x: inside ? -6 : p.x, z: inside ? 82 : p.z }); g.physics.send({ t: 'god', on: true }); this.fade(0, 0.5); this.busy = false; }
+  async reset() { const g = this.g; if (this.busy) return; this.busy = true; this.fade(1, 0.2); g.sound.play('rewind', { v: 0.4, rate: 1.5 }); await new Promise((ok) => setTimeout(ok, 230)); const p = { x: g.pl.x, z: g.pl.z }, inside = g.world.structs.some((s) => s.count > 60 && Math.hypot(s.x - p.x, s.z - p.z) < 15); await g.restart(); g.story.soon(); g.physics.send({ t: 'put', x: inside ? -6 : p.x, z: inside ? 82 : p.z }); g.physics.send({ t: 'god', on: true }); this.fade(0, 0.5); this.busy = false; }
   // The pointer was let go by the browser: that means a pause.
   unlocked() { if (this.view === 'play' && !this.starting) this.open('pause'); else if (LEAF[this.view]) this.cur.classList.remove('on'); }
 
@@ -292,14 +304,14 @@ export class Ui {
     const g = this.g, s = g.spells, n = NODES[id], has = s.know.has(id), can = s.can(id), miss = n.need.filter((k) => !s.know.has(k)), i = s.slots.indexOf(id);
     const list = (l) => l.map((k) => NODES[k].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
     const quiet = g.story.mode === 'free' && !n.spell;
-    let state; if (quiet) state = has ? 'Click to leave it out.' : 'Click to add it.'; else if (has) state = 'You know this.'; else if (n.late && s.spent() < LATE_AT) state = `Opens after ${LATE_AT} points. You have spent ${s.spent()}.`; else if (miss.length) state = `Needs ${list(miss)} first.`; else state = g.story.points > 0 ? 'Click to grow it.' : 'You need a point. Break things to earn one.';
+    let state; if (quiet) state = has ? 'Click to leave it out.' : 'Click to add it.'; else if (has) state = 'You know this.'; else if (n.late && s.spent() < LATE_AT) state = `Opens once you have spent ${token('pt', LATE_AT)} So far ${token('pt', s.spent())}`; else if (miss.length) state = `Needs ${list(miss)} first.`; else state = g.story.points > 0 ? `Click to grow it for ${token('pt', 1)}` : `Costs ${token('pt', 1)} You have ${token('pt', 0)} Break things to earn more.`;
     const how = n.spell ? (has ? `${KEYS[i] ? `<kbd>${KEYS[i]}</kbd> chooses it, ` : ''}${mouse('right')} casts it.` : `A spell. ${mouse('right')} casts it.`) : 'Always at work once you have it.';
     const p = this.pages.tree.querySelector('.side'); p.style.setProperty('--c', COLOR[n.arm]);
     p.style.setProperty('--a', ACCENT[n.arm] || '#fff'); this.card(p, id, n, `<p class="how">${how}</p><p class="${quiet || (can && !has && g.story.points > 0) ? 'go' : 'how'}">${state}</p>`);
   }
   tabs() {
     const g = this.g, free = g.story.mode === 'free', a = g.story.points, b = g.mem.points;
-    for (const p of ['tree', 'mage']) { const [x, y] = this.pages[p].querySelectorAll('.leafs small'); x.textContent = free ? 'Every arm is open' : `${big1(many(a, 'point', 'points'))} to spend`; y.textContent = free ? 'Every skill is yours' : `${big1(many(b, 'Memory', 'Memories'))} to spend`; x.classList.toggle('due', !free && a > 0); y.classList.toggle('due', !free && b > 0); }
+    for (const p of ['tree', 'mage']) { const [x, y] = this.pages[p].querySelectorAll('.leafs .tok'); count(x, 'pt', free ? Infinity : a); count(y, 'me', free ? Infinity : b); }
   }
   // What lies under the pointer on the two pages, and what a click does there.
   over(el) { if (!el?.closest) return; const n = el.closest('.nd'), k = el.closest('.sk'), d = el.closest('.fr[data-d]'), b = el.closest('.leafs button, .try'); if (this.hot !== b) { this.hot?.classList.remove('hot'); this.hot = b; b?.classList.add('hot'); } if (n) this.look(n.dataset.id); else if (k) this.lookSkill(k.dataset.id); else if (d) this.lookDeed(d.dataset.d); }
@@ -319,8 +331,8 @@ export class Ui {
   lookSkill(id, again) {
     if (this.skillAt === id && !again) return; if (this.skillAt !== id) this.g.sound.play('ui_move', { v: 0.22, clear: true });
     this.skillAt = id; for (const k in this.skills) this.skills[k].classList.toggle('at', k === id);
-    const g = this.g, m = g.mem, s = SKILLS[id], has = m.has(id), can = m.can(id), free = g.story.mode === 'free', pay = !free && m.pay(id), cost = many(s.cost, 'Memory', 'Memories');
-    const state = free ? (has ? 'Click to leave it out.' : 'Click to add it.') : has ? 'You know this.' : !can ? `Needs ${SKILLS[s.need].name} first.` : pay ? `Click to learn it for ${cost}.` : `Costs ${cost}. ${m.points ? `You have ${NUM[m.points] || m.points}.` : 'You have none yet.'}`;
+    const g = this.g, m = g.mem, s = SKILLS[id], has = m.has(id), can = m.can(id), free = g.story.mode === 'free', pay = !free && m.pay(id), cost = token('me', s.cost);
+    const state = free ? (has ? 'Click to leave it out.' : 'Click to add it.') : has ? 'You know this.' : !can ? `Needs ${SKILLS[s.need].name} first.` : pay ? `Click to learn it for ${cost}` : `Costs ${cost} You have ${token('me', m.points)}`;
     const p = this.pages.mage.querySelector('.card'); p.style.setProperty('--c', THREAD[s.arm]);
     this.card(p, id, s, `<p class="${free || pay ? 'go' : 'how'}">${state}</p>`);
   }
@@ -379,7 +391,7 @@ export class Ui {
   }
   // The names of the tricks, one after another, until the ball is down again. n = 0: it went wrong.
   trick(name, n) {
-    const T = this.e.tricks; if (name) { if (n <= 1 || !T.classList.contains('on') || T.classList.contains('done')) T.textContent = ''; while (T.children.length > 3) T.firstChild.remove(); T.append(el('b', 'big edge', name)); T.className = 'tricks on'; this.trickT = 4; } else { if (n > 1) { T.textContent = ''; T.append(el('b', 'big edge', `${big1(NUM[n] || `${n}`)} in one jump`)); } T.className = n ? 'tricks on done' : 'tricks on miss'; this.trickT = n ? 1.6 : 0.7; }
+    const T = this.e.tricks; if (name) { if (n <= 1 || !T.classList.contains('on') || T.classList.contains('done')) T.textContent = ''; while (T.children.length > 3) T.firstChild.remove(); T.append(el('b', 'big edge', name)); T.className = 'tricks on'; this.trickT = 4; } else { if (n > 1) { T.textContent = ''; T.append(el('b', 'big edge', `${n} in one jump`)); } T.className = n ? 'tricks on done' : 'tricks on miss'; this.trickT = n ? 1.6 : 0.7; }
   }
 
   // --------------------------------------------------------------------------------------- while playing
@@ -397,7 +409,10 @@ export class Ui {
   flake() { const m = this.e.meter; if (this.g.time - (this.bumpT || 0) > 0.3) { this.bumpT = this.g.time; m.classList.remove('bump'); void m.offsetWidth; m.classList.add('bump'); } }
   point() { this.pointT = 1; }
   boss(on) { this.e.boss.classList.toggle('on', on); this.bossOn = on; this.e.fires.style.display = on || this.mode !== 'long' ? 'none' : ''; }
-  hit() { this.hitT = 1; }
+  // The stove felt that: the crosshair jumps, the more the better it was.
+  hit(p, d = 60, well) { this.hitT = Math.max(this.hitT || 0, clamp(0.55 + d / 900, 0.55, 1.7)); if (well) this.e.aim.classList.add('well'); this.wellT = well ? 0.3 : this.wellT; }
+  // How much one throw has taken off him so far. It counts on for as long as the blows keep coming.
+  dealt(n) { const e = this.e.took, big = n >= 1500; e.textContent = Math.round(n).toLocaleString('en'); if (!(this.tookT > 0) || n > (this.tookN || 0) * 1.12 + 40) { e.classList.remove('on'); void e.offsetWidth; } this.tookN = n; this.tookT = 1.7; e.classList.toggle('much', big); e.classList.add('on'); }
   fade(to, sec) { this.veil.style.transition = `opacity ${sec}s`; this.veil.style.opacity = to; }
 
   ending() { const g = this.g, s = g.stats, st = g.story; this.pages.end.querySelector('.stats').innerHTML = [['Time', clock(st.time) + (st.record ? ', your best yet' : '')], ['Snowballs thrown', s.thrown], ['Pieces knocked down', s.broken], ['Rides taken', s.rides]].map(([a, b]) => `<span>${a}</span><b>${b}</b>`).join(''); }
@@ -416,19 +431,25 @@ export class Ui {
     // crosshair: grows with the snowball
     const k = s.charge > 0 ? Math.min(1, s.charge / (s.forge.max || s.maxR())) : 0, dash = `${(k * 100).toFixed(1)} 200`; if (dash !== this.last.dash) { this.last.dash = dash; E.ring.setAttribute('stroke-dasharray', dash); E.ringb.setAttribute('stroke-dasharray', dash); E.ring.style.opacity = E.ringb.style.opacity = k > 0 ? 1 : 0; }
     const own = s.carry.on ? (s.carry.on.go ? 2 : 1) : 0; if (own !== this.last.own) { this.last.own = own; E.gauge.setAttribute('class', own === 2 ? 'ga on out' : own ? 'ga on' : 'ga'); if (own === 1 && !s.carry.step) this.gauge(0, 0); }
-    this.hitT = Math.max(0, (this.hitT || 0) - dt * 5); const tk = (1 + this.hitT * 0.55 + (1 - clamp01((g.time - s.lastThrow) / 0.18)) * 0.22).toFixed(3); if (tk !== this.last.tk) { this.last.tk = tk; E.ticks.style.transform = `scale(${tk})`; }
+    this.hitT = Math.max(0, (this.hitT || 0) - dt * 5); const see = s.sees && this.view === 'play' ? 1 : 0; this.seeK = damp(this.seeK || 0, see, 22, dt); if (see !== this.last.see) { this.last.see = see; E.aim.classList.toggle('on', !!see); }
+    const tk = (1 - this.seeK * 0.24 + this.hitT * 0.55 + (1 - clamp01((g.time - s.lastThrow) / 0.18)) * 0.22).toFixed(3); if (tk !== this.last.tk) { this.last.tk = tk; E.ticks.style.transform = `scale(${tk})`; }
     // health, dashes
     const hp = clamp01(pl.hp / 100); this.hpS = this.hpS === undefined ? hp : hp < this.hpS ? Math.max(hp, this.hpS - dt * 0.45) : hp; bar(E.hpBar, hp, this.hpS); E.health.classList.toggle('low1', hp < 0.3 && hp > 0);
-    const nd = g.mem.has('wind') ? 2 : 1; E.dash.forEach((d, i) => { d.style.display = i < nd ? '' : 'none'; d.classList.toggle('used', i >= pl.dashes); });
+    const nd = g.mem.has('wind') ? 2 : 1; E.dash.forEach((d, i) => { d.style.display = i < nd ? '' : 'none'; const v = Math.round(clamp01(pl.dashes - i) * 24) / 24; if (v === d.q) return; if (v === 1 && d.q < 1) { d.classList.remove('ready'); void d.offsetWidth; d.classList.add('ready'); } d.q = v; d.style.setProperty('--t', `${((1 - v) * 100).toFixed(1)}%`); });
+    const tired = !!(g.boss?.on && g.boss.hp > 0 && g.clock - (g.moves?.fromT ?? -9) < g.story.hard.step * 1.15); if (tired !== this.last.tired) { this.last.tired = tired; E.dash[0].parentNode.classList.toggle('tired', tired); }
     [g.mem.has('coat') ? pl.coat : -1, g.mem.has('decoy') ? 1 - pl.decoyT : -1, g.mem.has('guard') && pl.ride ? pl.guard : -1].forEach((v, i) => { const q = v < 0 ? -1 : Math.round(clamp01(v) * 40) / 40; if (q === E.gear[i].q) return; const b = E.gear[i]; if (q === 1 && b.q >= 0 && b.q < 1) { b.classList.remove('ready'); void b.offsetWidth; b.classList.add('ready'); } b.q = q; b.style.display = q < 0 ? 'none' : ''; b.style.setProperty('--t', `${((1 - q) * 100).toFixed(1)}%`); });
     // spells
     for (const id in this.slotEls) { const q = this.slotEls[id], c = Math.round(clamp01((s.cd[id] || 0) / (NODES[id].cd * s.half)) * 100) / 100; if (c !== q.p) { if (c === 0 && q.p > 0) { q.d.classList.remove('ready'); void q.d.offsetWidth; q.d.classList.add('ready'); } q.p = c; q.cd.style.setProperty('--p', c); q.d.querySelector('.ic').style.opacity = c > 0 ? 0.55 : 1; } }
     this.spellT = Math.max(0, (this.spellT || 0) - dt); const so = this.spellT > 0 ? 1 : 0; if (so !== this.last.so) { this.last.so = so; E.spell.style.opacity = so; }
     // the meter
     const st = g.story, f = clamp01(st.flakes / priceOf(st.earned)), md = `${(f * 100).toFixed(1)} 200`; if (md !== this.last.md) { this.last.md = md; E.meterR.setAttribute('stroke-dasharray', f > 0.004 ? md : '0 200'); }
-    const due = `${st.points} ${g.mem.points} ${g.mem.know.size}`; if (due !== this.last.pts) { this.last.pts = due; const m = this.due(), l = [st.points > 0 ? big1(many(st.points, 'point', 'points')) : '', m > 0 ? big1(many(m, 'Memory', 'Memories')) : ''].filter(Boolean); E.meter.classList.toggle('has', l.length > 0 && this.mode !== 'free'); E.pts.innerHTML = `${l.join('<br>')}<br><kbd>Tab</kbd>`; }
+    const due = `${st.points} ${g.mem.points} ${g.mem.know.size}`; if (due !== this.last.pts) { this.last.pts = due; const m = this.due(), [x, y] = E.pts; if (st.points > 0) count(x, 'pt', st.points); if (m > 0) count(y, 'me', m); x.classList.toggle('on', st.points > 0); y.classList.toggle('on', m > 0); E.meter.classList.toggle('has', (st.points > 0 || m > 0) && this.mode !== 'free'); }
     if (st.goal !== this.last.goal) { this.last.goal = st.goal; E.goal.innerHTML = st.goal; }
-    if (this.bossOn && g.boss) { bar(E.bossBar, clamp01(g.boss.hp / LIFE), clamp01(g.boss.show / LIFE)); }
+    if (this.bossOn && g.boss) {
+      bar(E.bossBar, clamp01(g.boss.hp / LIFE), clamp01(g.boss.show / LIFE)); const [v, down] = g.boss.stance; this.stanceK = damp(this.stanceK || 0, v, down ? 30 : 12, dt); bar(E.stance, this.stanceK, this.stanceK); if (down !== this.last.down) { this.last.down = down; E.boss.classList.toggle('down', down); }
+      if (this.tookT > 0) { this.tookT -= dt; if (this.tookT <= 0) { E.took.classList.remove('on'); this.tookN = 0; } }
+    }
+    if (this.wellT > 0) { this.wellT -= dt; if (this.wellT <= 0) E.aim.classList.remove('well'); }
     this.marks(); this.hands(dt);
     this.teach(dt);
   }
@@ -483,8 +504,8 @@ export class Ui {
       [!S.thrown, () => `${mouse('left')} throws a snowball`],
       [!S.big, () => `Hold ${mouse('left')} to pack a big one, then let go`],
       [s.carry.on && !((S.hurl || 0) > 1), () => `Turn ${mouse('wheel')} up to throw it. The more you turn, the further it flies`],
-      [g.story.points > 0 && !S.tab, () => '<kbd>Tab</kbd> opens your snowflake. You have a point to spend'],
-      [this.due() > 0 && !S.tabM, () => '<kbd>Tab</kbd> opens the Mage. You have a Memory to spend'],
+      [g.story.points > 0 && !S.tab, () => `<kbd>Tab</kbd> opens your snowflake. You have ${token('pt', g.story.points)} to spend`],
+      [this.due() > 0 && !S.tabM, () => `<kbd>Tab</kbd> opens the Mage. You have ${token('me', g.mem.points)} to spend`],
       [s.slots.length > 0 && !S.cast, () => `${mouse('right')} casts ${NODES[s.spell]?.name || 'your spell'}`],
       [near && !S.ride && S.big, () => '<kbd>E</kbd> climbs onto the snowball'],
       [s.carry.on && !s.carry.on.id && !S.ride && S.hurl > 1, () => '<kbd>E</kbd> puts it down and climbs on'],

@@ -3,7 +3,7 @@
 import { quatRot } from '../core/util.js';
 import { SHAPE } from '../world/build.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
-import { at, DRAG, fallAt } from './throw.js';
+import { at, DRAG, fallAt, G, HOVER } from './throw.js';
 
 // Trees, snowmen and loose things standing about: no walls.
 const SOFT = (s) => (s >= 32 && s < 40) || s === SHAPE.ball || s === SHAPE.crate || s === SHAPE.hat || s === SHAPE.carrot || s === SHAPE.log;
@@ -102,34 +102,40 @@ export class Sight {
   }
 
   // Where a ball of size r, thrown from p with the speed v, first touches the ground or something that stands.
-  // through: it is not stopped by trees. Gives back { t, q the middle of the ball then, n which way the surface looks, wall }.
-  path(p, v, r, through = false) {
+  // through: it is not stopped by trees. g: how fast it falls. on: whom it is meant for (lock.js).
+  // Gives back { t, q the middle of the ball then, n which way the surface looks, wall, who it has met somebody, air it is still flying }.
+  path(p, v, r, through = false, g0 = G, on = null) {
     const { b, w } = this, H = w.H, o = this.hit2 || (this.hit2 = { t: 0, q: [0, 0, 0], n: [0, 1, 0], wall: false }), q = this.tmp || (this.tmp = [0, 0, 0]);
     const floor = (x, z) => { const h = heightAt(H, x, z); return h < LAKE.level && overLake(x, z) ? LAKE.level : h; };
     // the ground: the side of the ball touches a slope before its lowest point does
-    const over = (t) => { at(p, v, t, q); const h = q[1] - floor(q[0], q[2]); if (h > r * 2.2 + 1) return h - r; const e = 0.6, gx = (floor(q[0] + e, q[2]) - floor(q[0] - e, q[2])) / (2 * e), gz = (floor(q[0], q[2] + e) - floor(q[0], q[2] - e)) / (2 * e); return h / Math.hypot(gx, 1, gz) - r; };
-    let T = 9; for (let t = 0.05, was = 0; t < 9; t += 0.045) { if (over(t) < 0) { let lo = was, hi = t; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (over(m) < 0) hi = m; else lo = m; } T = hi; break; } was = t; }
-    o.wall = false; let id = -1;
+    const over = (t) => { at(p, v, t, q, g0); const h = q[1] - floor(q[0], q[2]); if (h > r * 2.2 + 1) return h - r; const e = 0.6, gx = (floor(q[0] + e, q[2]) - floor(q[0] - e, q[2])) / (2 * e), gz = (floor(q[0], q[2] + e) - floor(q[0], q[2] - e)) / (2 * e); return h / Math.hypot(gx, 1, gz) - r; };
+    const end0 = g0 < 5 ? HOVER : 9; let T = end0; for (let t = 0.05, was = 0; t < end0; t += 0.045) { if (over(t) < 0) { let lo = was, hi = t; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (over(m) < 0) hi = m; else lo = m; } T = hi; break; } was = t; }
+    o.wall = o.who = false; o.air = T === end0; let id = -1;
     // everything that stands near the way, once over
     const vh = Math.hypot(v[0], v[2]), C = b.cur, R = b.rad, S = b.state, D = b.dyn, B = w.half;
     if (vh > 0.5) {
-      const X = v[0] / vh, Z = v[2] / vh; at(p, v, T, q); const end = (q[0] - p[0]) * X + (q[2] - p[2]) * Z;
+      const X = v[0] / vh, Z = v[2] / vh; at(p, v, T, q, g0); const end = (q[0] - p[0]) * X + (q[2] - p[2]) * Z;
       for (let i = 0; i < b.n; i++) {
         const s = S[i]; if (s === 3 || s === 4 || s === 6 || s === 7 || (s === 1 && R[i] < 0.6)) continue;
         const sh = w.shape[i]; if (through && sh >= 32 && sh < 40) continue;
         const dx = C[i * 3] - p[0], dz = C[i * 3 + 2] - p[2], u = dx * X + dz * Z, g = R[i] + r; if (u < -g || u > end + g || Math.abs(dx * Z - dz * X) > g) continue;
-        const t0 = Math.max(0, u / vh), tm = t0 * (1 + DRAG * 0.5 * t0), a = (g / vh) * 1.1; at(p, v, tm, q); if (Math.abs(C[i * 3 + 1] - q[1]) > g + (Math.abs(fallAt(v[1], tm)) * a)) continue;
+        const t0 = Math.max(0, u / vh), tm = t0 * (1 + DRAG * 0.5 * t0), a = (g / vh) * 1.1; at(p, v, tm, q, g0); if (Math.abs(C[i * 3 + 1] - q[1]) > g + (Math.abs(fallAt(v[1], tm, g0)) * a)) continue;
         // close: walk along its box
         const j = i * 16 + 12, qx = -D[j], qy = -D[j + 1], qz = -D[j + 2], qw = D[j + 3], hx = B[i * 3], hy = B[i * 3 + 1], hz = B[i * 3 + 2], n = Math.max(6, Math.ceil((2 * g) / Math.max(0.2, r * 0.35)));
         for (let k = 0; k <= n; k++) {
-          const t = tm - a + (2 * a * k) / n; if (t < 0) continue; if (t >= T) break; at(p, v, t, q);
+          const t = tm - a + (2 * a * k) / n; if (t < 0) continue; if (t >= T) break; at(p, v, t, q, g0);
           const x = q[0] - C[i * 3], y = q[1] - C[i * 3 + 1], z = q[2] - C[i * 3 + 2], tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x), lx = x + qw * tx + qy * tz - qz * ty, ly = y + qw * ty + qz * tx - qx * tz, lz = z + qw * tz + qx * ty - qy * tx;
           const cx = Math.max(-hx, Math.min(hx, lx)), cy = Math.max(-hy, Math.min(hy, ly)), cz = Math.max(-hz, Math.min(hz, lz)), d = Math.hypot(lx - cx, ly - cy, lz - cz);
-          if (d < r * 0.95) { T = t; id = i; const l = d || 1; o.n[0] = (lx - cx) / l; o.n[1] = (ly - cy) / l; o.n[2] = (lz - cz) / l; if (!d) { o.n[0] = 0; o.n[1] = 1; o.n[2] = 0; } break; }
+          if (d < r * 0.95) { T = t; id = i; o.air = false; const l = d || 1; o.n[0] = (lx - cx) / l; o.n[1] = (ly - cy) / l; o.n[2] = (lz - cz) / l; if (!d) { o.n[0] = 0; o.n[1] = 1; o.n[2] = 0; } break; }
         }
       }
     }
-    o.t = T; at(p, v, T, o.q);
+    // whoever it is meant for, where they will be by then
+    if (on) for (let t = 0.02; t < T; t += 0.012) {
+      at(p, v, t, q, g0); const x = q[0] - on.c[0] - on.v[0] * t, y = q[1] - on.c[1], z = q[2] - on.c[2] - on.v[2] * t, d = Math.hypot(x, y, z); if (d > r + on.r) continue;
+      T = t; id = -1; o.air = false; o.who = o.wall = true; o.n[0] = x / d; o.n[1] = y / d; o.n[2] = z / d; break;
+    }
+    o.t = T; at(p, v, T, o.q, g0);
     if (id >= 0) { const j = id * 16 + 12, m = quatRot([D[j], D[j + 1], D[j + 2], D[j + 3]], o.n[0], o.n[1], o.n[2]); o.n[0] = m[0]; o.n[1] = m[1]; o.n[2] = m[2]; o.wall = true; }
     return o;
   }

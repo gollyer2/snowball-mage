@@ -29,11 +29,11 @@ export class Post {
     this.r = renderer;
     this.quad = new Quad();
     this.u = {
-      uCol: { value: null }, uDepth: { value: null }, uHalf: { value: null }, uAO: { value: null }, uSoft: { value: null }, uVol: { value: null }, uBloom: { value: null },
+      uCol: { value: null }, uDepth: { value: null }, uHalf: { value: null }, uAO: { value: null }, uSoft: { value: null }, uVol: { value: null }, uBloom: { value: null }, uWide: { value: null }, uWideN: { value: 1 },
       uTan: { value: new THREE.Vector2() }, uZ: { value: new THREE.Vector2() }, uFull: { value: new THREE.Vector2() }, uHalfPx: { value: new THREE.Vector2() }, uPx: { value: new THREE.Vector2() },
       uCamM: { value: new THREE.Matrix4() },
       uWave: { value: Array.from({ length: WAVES }, () => new THREE.Vector4(0, 0, 0, 0)) }, uAspect: { value: 1 }, uLens: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uLensZ: { value: new THREE.Vector3() },
-      uGrade: { value: new THREE.Vector4(1, 0, 0, 0) }, uCold: { value: 0 }, uHurt: { value: 0 }, uWhite: { value: 0 }, uFade: { value: 0 }, uSharp: { value: 0.35 }, uVolK: { value: 1 }, uAOk: { value: 1 }, uGlowK: { value: 1 }, uRewind: { value: 0 }, uStage: { value: new THREE.Vector4(0, 0, 0, 0) },
+      uGrade: { value: new THREE.Vector4(1, 0, 0, 0) }, uCold: { value: 0 }, uHurt: { value: 0 }, uWhite: { value: 0 }, uFade: { value: 0 }, uSharp: { value: 0.35 }, uVolK: { value: 1 }, uAOk: { value: 1 }, uGlowK: { value: 1 }, uEase: { value: 1 }, uRewind: { value: 0 }, uStage: { value: new THREE.Vector4(0, 0, 0, 0) },
     };
     const u = { ...U, ...this.u };
     const LIN = 'uniform vec2 uZ; float lin(float d){ return uZ.x*uZ.y/(uZ.y-d*(uZ.y-uZ.x)); }';
@@ -71,7 +71,7 @@ export class Post {
       void main(){ vec3 a=g(vec2(-2.,2.)),b=g(vec2(0.,2.)),c=g(vec2(2.,2.)),d=g(vec2(-2.,0.)),e=g(vec2(0.)),f=g(vec2(2.,0.)),h=g(vec2(-2.,-2.)),i=g(vec2(0.,-2.)),j=g(vec2(2.,-2.)),k=g(vec2(-1.,1.)),l=g(vec2(1.,1.)),m=g(vec2(-1.,-1.)),n=g(vec2(1.,-1.));
         gl_FragColor=vec4(e*.125+(a+c+h+j)*.03125+(b+d+f+i)*.0625+(k+l+m+n)*.125,1.); }`, { ...u, uFirst: { value: 0 } });
     this.mUp = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform float uK; void main(){ vec3 c=texture2D(uCol,vUv).rgb*4.; for(int i=0;i<4;i++){ vec2 o=vec2(i<2?1.:-1.,(i&1)==0?1.:-1.); c+=texture2D(uCol,vUv+o*uPx).rgb; c+=2.*texture2D(uCol,vUv+(i<2?vec2(o.y,0.):vec2(0.,o.y))*uPx).rgb; } gl_FragColor=vec4(c/16.*uK,1.); }`, { ...u, uK: { value: 1 } }, { blending: THREE.AdditiveBlending, transparent: true });
-    this.mGrade = pass(`${HEAD} varying vec2 vUv; uniform sampler2D uCol,uBloom; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uRewind; uniform vec4 uStage; uniform vec2 uTan; uniform mat4 uCamM; uniform vec4 uGrade; uniform vec4 uLens[3]; uniform vec3 uLensZ; uniform highp sampler2D uDepth; ${LIN}
+    this.mGrade = pass(`${HEAD} varying vec2 vUv; varying float vG; uniform sampler2D uCol,uBloom,uWide; uniform float uWideN; uniform vec4 uWave[${WAVES}]; uniform float uAspect,uCold,uHurt,uWhite,uFade,uGlowK,uEase,uRewind; uniform vec4 uStage; uniform vec2 uTan; uniform mat4 uCamM; uniform vec4 uGrade; uniform vec4 uLens[3]; uniform vec3 uLensZ; uniform highp sampler2D uDepth; ${LIN}
       // Straight through the middle, a soft toe, a long shoulder; bright colours lean to white late.
       vec3 film(vec3 x){ float pk=max(x.r,max(x.g,x.b)); x=mix(x,vec3(dot(x,vec3(.3,.55,.15))),smoothstep(1.4,9.,pk)*.55);
         const float m=.22,S0=.532,S1=.532,C2=1./(1.-.532); vec3 w0=1.-smoothstep(vec3(0.),vec3(m),x),w2=step(vec3(S0),x),w1=1.-w0-w2; vec3 T=m*pow(max(x,vec3(1e-6))/m,vec3(1.30)),S=1.-(1.-S1)*exp(-C2*(x-S0)); x=T*w0+x*w1+S*w2;
@@ -84,20 +84,25 @@ export class Post {
         if(zb<1e8&&lin(textureLod(uDepth,vUv+bent,0.).r)<zb+.4) bent=vec2(0.); // what stands in front of it is not bent, and not seen twice
         uv+=d+bent; float ca=uHurt*.004+uRewind*.004+edge*.003; vec2 cv=(vUv-.5)*ca*2.;
         vec3 c; c.r=texture2D(uCol,uv+cv).r; c.g=texture2D(uCol,uv).g; c.b=texture2D(uCol,uv-cv).b;
-        c*=uGrade.x; c+=texture2D(uBloom,uv).rgb*uGlowK*(1.-uStage.x*.72);
+        c*=uGrade.x; vec3 gl=texture2D(uBloom,uv).rgb*uGlowK*(1.-uStage.x*.72);
+        // when much of the picture is far too bright the eye closes, most of all where it is brightest, so that one still sees what is in it
+        float A=0.; if(vG>.01){ vec2 o=1./vec2(textureSize(uWide,0)); for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++) A+=dot(texture2D(uWide,vUv+vec2(i,j)*o).rgb,vec3(.3,.5,.2))*(i==0?2.:1.)*(j==0?2.:1.); A=max(A/16.*uWideN-.3,0.)*vG*uEase; }
+        c=(c+gl/(1.+A*1.6))/(1.+A*2.1);
         // the mage's picture: whatever lies behind and before falls into the night
         if(uStage.x>.0){ float z=lin(textureLod(uDepth,vUv,0.).r); vec3 P=(uCamM*vec4((vUv*2.-1.)*uTan*z,-z,1.)).xyz-uStage.yzw; float q=smoothstep(1.05,2.7,length(P.xz)), l=dot(c,vec3(.25,.6,.15)); c=mix(c*mix(1.,.86,uStage.x*smoothstep(.5,1.,l)),vec3(.0045,.0078,.0265)+min(l,1.2)*vec3(.0105,.0185,.053),q*uStage.x); }
         vec2 e=(vUv-.5)*vec2(min(uAspect/1.6,1.),1.); float vg=1.-dot(e,e)*.62; c*=vg;
         // stopped time: colour drains to a cold glassy blue away from the middle
         float g=dot(c,vec3(.25,.6,.15)); c=mix(c,g*vec3(.62,.82,1.22)+vec3(0.,.004,.012),uCold*.82);
         c=mix(c,g*vec3(1.16,.98,.78),uRewind*.6);
-        c*=1.+uWhite*(1.4+uWhite*8.); // a flash is too much light, not white paint
+        c*=1.+uWhite*(1.4+uWhite*8.)/(1.+dot(c,vec3(.25,.6,.15))*1.1+vG*2.); // a flash is too much light, not white paint, and what is bright already gets little of it
         c=film(c);
         // blue lifts into the shadows, a little warmth into the lights
         float l=dot(c,vec3(.2126,.7152,.0722)); c+=vec3(-.004,.000,.012)*(1.-smoothstep(0.,.35,l)); c*=mix(vec3(1.),vec3(1.025,1.,.968),smoothstep(.4,.95,l));
         c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c*=1.-uFade;
         vec3 s=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
-        s+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)/255.; gl_FragColor=vec4(s,dot(s,vec3(.299,.587,.114))); }`, u);
+        s+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)/255.; gl_FragColor=vec4(s,dot(s,vec3(.299,.587,.114))); }`, u, {
+      // how much of the picture is too bright
+      vertexShader: 'varying vec2 vUv; varying float vG; uniform sampler2D uWide; uniform float uWideN; void main(){ vUv=position.xy*.5+.5; float g=0.; for(int i=0;i<9;i++) for(int j=0;j<5;j++) g+=smoothstep(.25,1.1,dot(textureLod(uWide,vec2((float(i)+.5)/9.,(float(j)+.5)/5.),0.).rgb,vec3(.3,.5,.2))*uWideN); vG=smoothstep(.16,.46,g/45.); gl_Position=vec4(position.xy,0.,1.); }' });
     this.mAA = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; uniform float uSharp;
       float L(vec2 o){ return textureLod(uCol,vUv+o*uPx,0.).a; }
       void main(){ vec4 m=textureLod(uCol,vUv,0.); float n=L(vec2(0.,1.)),s=L(vec2(0.,-1.)),e=L(vec2(1.,0.)),w=L(vec2(-1.,0.)),M=m.a; float hi=max(max(max(n,s),max(e,w)),M),lo=min(min(min(n,s),min(e,w)),M),r=hi-lo;
@@ -130,6 +135,7 @@ export class Post {
     for (let i = 0, bw = w / 2, bh = h / 2; i < 6 && bh > 12; i++, bw /= 2, bh /= 2) this.bloom.push({ d: rt(bw, bh) });
     this.u.uFull.value.set(w, h); this.u.uHalfPx.value.set(1 / hw, 1 / hh); this.u.uAspect.value = w / h;
     this.u.uDepth.value = depth; this.u.uHalf.value = this.half.texture; this.u.uAO.value = this.aoB.texture; this.u.uSoft.value = this.soft.texture; this.u.uVol.value = this.volB.texture; this.u.uBloom.value = this.bloom[0].d.texture;
+    const wide = Math.max(this.bloom.length - 2, 0); this.u.uWide.value = this.bloom[wide].d.texture; this.u.uWideN.value = 1 / (this.bloom.length > 1 ? 1.74 : 1);
   }
 
   camera(cam) {

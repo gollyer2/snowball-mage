@@ -11,7 +11,7 @@ export const SKILLS = {
   third: { name: 'Third Hand', arm: 'hands', tier: 2, text: 'A second snowball waits beside you and flies along with everything you throw.' },
   curve: { name: 'Curveball', arm: 'hands', tier: 3, text: 'Your snowballs bend towards an enemy they would have just missed.' },
   heart: { name: 'Snow Heart', arm: 'robe', tier: 1, text: 'Your warmth comes back by itself once nothing has hit you for a while.' },
-  coat: { name: 'Coat of Snow', arm: 'robe', tier: 2, text: 'Snow settles on your robe. The next blow breaks the snow instead of you, and freezes whoever is close. It settles again after ten seconds.' },
+  coat: { name: 'Coat of Snow', arm: 'robe', tier: 2, text: 'Snow settles on your robe. The next blow breaks the snow instead of you, and freezes whoever is close. It settles again after ten seconds, or twenty while you fight the stove.' },
   decoy: { name: 'Decoy Snowman', arm: 'robe', tier: 3, text: 'Press <kbd>X</kbd> to leave a snowman in your hat. Enemies take it for you, and when it breaks it freezes everyone around it.' },
   hop: { name: 'Ball Jump', arm: 'rider', tier: 1, text: 'On a snowball, <kbd>Space</kbd> makes it jump with you. Press it again in the air to leap off.' },
   trick: { name: 'Tricks', arm: 'rider', tier: 2, text: 'In the air on your snowball, tap <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> or <kbd>D</kbd> to flip and spin. Every trick you land makes the ball bigger and faster. Land in the middle of one and you fall off.' },
@@ -60,7 +60,7 @@ export class Memories {
   forget() { this.know.clear(); this.done.clear(); this.points = 0; }
   all() { for (const k in SKILLS) this.know.add(k); this.tell(); }
 
-  learn(id) { if (!this.pay(id)) return false; this.points -= SKILLS[id].cost; this.know.add(id); this.tell(); this.g.sound.play('unlock', { v: 0.85, rate: 1.06, clear: true }); return true; }
+  learn(id) { if (!this.pay(id)) return false; this.points -= SKILLS[id].cost; this.know.add(id); this.tell(); this.g.story.soon(); this.g.sound.play('unlock', { v: 0.85, rate: 1.06, clear: true }); return true; }
 
   // What the simulation has to know about it.
   tell() {

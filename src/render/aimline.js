@@ -15,12 +15,12 @@ export class AimLine {
     for (let i = 0; i <= N; i++) for (let s = 0; s < 2; s++) a.set([i / N, s * 2 - 1, 0], (i * 2 + s) * 3);
     for (let i = 0; i < N; i++) { const k = i * 2; ix.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.setIndex(ix);
-    const u = (this.u = { uP: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector4() }, uC: { value: new THREE.Vector3() }, uDepth: P.uDepth, uZ: P.uZ }); // uT: time to the end, how visible, how strong 0..1, radius of the ball
+    const u = (this.u = { uP: { value: new THREE.Vector3() }, uV: { value: new THREE.Vector3() }, uT: { value: new THREE.Vector4() }, uC: { value: new THREE.Vector3() }, uG: { value: G }, uDepth: P.uDepth, uZ: P.uZ }); // uT: time to the end, how visible, how strong 0..1, radius of the ball
     this.line = new THREE.Mesh(g, mat({
       ...BLEND, uniforms: u,
       // A flat band in the air, as wide as the snowball needs it, so that the eye can read how the way rises and falls.
-      vs: /* glsl */ `${HEAD} uniform vec3 uP,uV; uniform vec4 uT; varying float vL,vS,vZ,vE,vW;
-        void main(){ float t=position.x*uT.x, k=${f(DRAG)}*t, a=t*(1.-k*.5+k*k/6.), b=t*t*(.5-k/6.+k*k/24.); vec3 p=uP+uV*a; p.y-=${f(G * STEP * 0.5)}*a+${f(G)}*b;
+      vs: /* glsl */ `${HEAD} uniform vec3 uP,uV; uniform vec4 uT; uniform float uG; varying float vL,vS,vZ,vE,vW;
+        void main(){ float t=position.x*uT.x, k=${f(DRAG)}*t, a=t*(1.-k*.5+k*k/6.), b=t*t*(.5-k/6.+k*k/24.); vec3 p=uP+uV*a; p.y-=uG*(${f(STEP * 0.5)}*a+b);
           float z=length(p-uCam); vW=max(clamp(uT.w*.46,.24,1.05),.0065*z)*smoothstep(-.02,.10,position.x+.02); p+=normalize(vec3(uV.z,0.,-uV.x)+vec3(1e-5))*position.y*vW;
           vec4 q=viewMatrix*vec4(p,1.); vL=a*length(uV); vE=(uT.x-t)*length(uV); vS=position.y; vZ=-q.z; gl_Position=projectionMatrix*q; }`,
       fs: /* glsl */ `${HEAD}${SEEN} uniform vec4 uT; uniform vec3 uC; varying float vL,vS,vZ,vE,vW;
@@ -42,9 +42,9 @@ export class AimLine {
     this.a = 0;
   }
 
-  // p, v: how it leaves · o: what Sight.path found · r: size of the ball · c: colour · k: strength 0..1 · a: how visible
-  show(p, v, o, r, c, k, a) {
-    const { u } = this; u.uP.value.set(p[0], p[1], p[2]); u.uV.value.set(v[0], v[1], v[2]); u.uT.value.set(o.t, a, k, r); u.uC.value.set(c[0], c[1], c[2]); this.line.visible = a > 0.01;
+  // p, v: how it leaves · o: what Sight.path found · r: size of the ball · c: colour · k: strength 0..1 · a: how visible · g: how fast it falls
+  show(p, v, o, r, c, k, a, g = G) {
+    const { u } = this; u.uG.value = g; u.uP.value.set(p[0], p[1], p[2]); u.uV.value.set(v[0], v[1], v[2]); u.uT.value.set(o.t, a, k, r); u.uC.value.set(c[0], c[1], c[2]); this.line.visible = a > 0.01;
     this.ring.visible = a > 0.01 && o.wall; if (o.wall) { this.r.uM.value.set(o.q[0] - o.n[0] * (r - 0.1), o.q[1] - o.n[1] * (r - 0.1), o.q[2] - o.n[2] * (r - 0.1), Math.max(r * 0.9, 0.7)); this.r.uN.value.set(o.n[0], o.n[1], o.n[2], a); }
   }
   hide() { this.line.visible = this.ring.visible = false; }

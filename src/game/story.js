@@ -29,7 +29,7 @@ export class Story {
 
   // How hard it is may change at any time, also in the middle of a fight.
   get hard() { return HARD[this.g.ui?.set.hard ?? 1] || HARD[1]; }
-  tell() { this.g.physics?.send({ t: 'hard', n: HARD.indexOf(this.hard) }); }
+  tell() { this.g.physics?.send({ t: 'hard', n: HARD.indexOf(this.hard), out: this.mode === 'free' ? 2 : this.g.boss?.on ? 1 : this.out }); }
 
   later(t, f) { this.wait.push({ t, f }); }
 
@@ -45,42 +45,49 @@ export class Story {
 
   // ---------------------------------------------------------------------------------- leaving and coming back
 
-  // Kept every few seconds, after every fire, and when the page is left.
-  keep() {
-    const g = this.g, s = g.spells;
-    if (this.mode === 'long') this.text = null; if (this.mode !== 'long' || this.over || g.reversed || g.stopped || !g.blocks || !g.cur) return;
-    this.keptAt = this.t;
+  // Kept every few seconds, after every fire, every new power and every part of the fight, and when the page is left.
+  // slow: spread over the next few pictures, so that nobody notices.
+  keep(slow) {
+    const g = this.g, mode = this.mode, B = g.boss; this.job = null;
+    if (mode === 'long') this.text = null; if (!winter.KEY[mode] || this.over || this.young || g.reversed || g.stopped || !g.blocks || !g.cur || (B?.on && !(B.hp > 0))) return;
+    this.keptAt = this.t; const job = this.put(mode); if (slow) this.job = job; else while (!job.next().done);
+  }
+  *put(mode) {
+    const g = this.g, s = g.spells, B = g.boss, valley = yield* winter.world(g); yield;
     const air = g.fx.flakes.list.reduce((n, f) => n + f.pay, 0) + (this.owed || 0), p = g.pl;
-    this.text = winter.text({
-      world: winter.world(g), out: g.hearths.filter((h) => h.counted).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
+    const text = winter.text({
+      when: Date.now(), boss: B?.on ? B.save() : this.wound, pick: this.waitTree, hp: p.down ? 100 : p.hp, less: mode === 'free' ? [...FREE.filter((k) => !s.know.has(k)), ...Object.keys(SKILLS).filter((k) => !g.mem.has(k))] : [],
+      world: valley, out: g.hearths.filter((h) => h.counted || (mode === 'free' && h.out)).map((h) => h.s.name), know: [...s.know], slots: s.slots, flakes: this.flakes + air, points: this.points, earned: this.earned,
       time: this.time, falls: this.falls, stats: g.stats, camp: this.camp, hard: this.easiest, at: [p.x, p.z], yaw: g.camera.yaw, mage: g.mem.save(),
     });
-    this.kept = winter.write(this.text);
+    if (mode === 'long') this.text = text; yield; this.kept = winter.write(mode, text);
   }
-  // The winter that was left, if there is one.
-  saved() { return winter.read(this.g.world.firstExtra); }
-  read(t) { return winter.read(this.g.world.firstExtra, t); }
+  soon() { this.keptAt = -99; }
+  // The world that was left in this way to play, if there is one.
+  saved(mode) { return winter.read(this.g.world.firstExtra, mode); }
+  read(t) { return winter.read(this.g.world.firstExtra, 'long', t); }
 
   resume(w) {
-    const g = this.g, s = g.spells;
+    const g = this.g, s = g.spells, free = this.mode === 'free';
     for (const [x, z, r, d, s] of w.world.pits) { carveCrater(g.world.H, x, z, r, d, s); g.snow.press(2, x, z, r * 1.05, 0.13, 0.16); }
     g.pits = w.world.pits.slice(); g.terrain.touched(); g.physics.send({ t: 'load', ...w.world, out: w.out });
     for (const h of g.hearths) if (w.out.includes(h.s.name)) { h.out = h.counted = true; h.v.z = 0; }
     // Three of the mage's skills once grew on the snowflake. They stay, and their points come back.
-    const old = w.know.filter((k) => !NODES[k] && SKILLS[k]); g.mem.load(w.mage, old);
-    for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k))); s.pick = 0;
-    Object.assign(this, { out: w.out.length, flakes: 0, points: w.points + old.length, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
+    const old = w.know.filter((k) => !NODES[k] && SKILLS[k]); if (!free) g.mem.load(w.mage, old);
+    for (const k of w.know) if (NODES[k]) s.learn(k); s.slots.splice(0, s.slots.length, ...w.slots.filter((k) => s.know.has(k)), ...s.slots.filter((k) => !w.slots.includes(k))); s.pick = 0;
+    if (free) { for (const k of w.less || []) { s.know.delete(k); g.mem.know.delete(k); } g.mem.tell(); }
+    Object.assign(this, { out: this.mode === 'long' ? w.out.length : this.out, flakes: 0, points: w.points + old.length, earned: w.earned, time: w.time, falls: w.falls, camp: w.camp, brood: 10 }); Object.assign(g.stats, w.stats);
     this.place(w.at[0], w.at[1], w.yaw); this.gain(w.flakes);
     // Where rubble lies is known once the valley has been put together.
-    g.ui.fade(1, 0); this.later(0.5, () => { const [x, z] = this.clear(w.at[0], w.at[1]); this.place(x, z, w.yaw); }); this.later(0.8, () => g.ui.fade(0, 0.9));
-    if (this.out >= 5) { this.goal = ''; this.later(4, () => this.wake()); }
+    g.ui.fade(1, 0); this.later(0.5, () => { const [x, z] = this.clear(w.at[0], w.at[1]); this.place(x, z, w.yaw); }); this.later(0.62, () => g.physics.send({ t: 'revive', hp: Math.max(45, w.hp ?? 100) })); this.later(0.8, () => { this.young = false; g.ui.fade(0, 0.9); });
+    this.wound = w.boss || null; if (this.out >= 5 && !w.pick) { this.goal = ''; this.later(4, () => this.wake()); }
   }
 
   async begin(mode, left = null) {
     const g = this.g, s = g.spells, first = this.mode === 'title' && !this.dirty;
     this.mode = mode; this.wait.length = 0; this.waitTree = false; this.dirty = true; g.cheer = false; g.mage.face = null; g.near = 0; this.over = false;
     if (!first) await this.fresh();
-    this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.camp = null; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
+    this.flakes = 0; this.points = mode === 'boss' ? 12 : 0; this.earned = 0; this.out = 0; this.time = 0; this.falls = 0; this.lastCold = -99; this.brood = 18; this.camp = this.wound = null; this.keptAt = this.t; this.job = null; this.young = !!left; this.mood = mode === 'boss' ? 1 : 0; this.night = 0;
     g.stats = { thrown: 0, broken: 0, rides: 0, biggest: 0 };
     s.forget(); s.reset(); s.half = 1; g.mem.forget(); if (mode === 'free') g.mem.all(); else { if (mode === 'boss') g.mem.points = 6; g.mem.tell(); }
     this.tell(); this.easiest = left ? Math.min(left.hard ?? 1, HARD.indexOf(this.hard)) : HARD.indexOf(this.hard);
@@ -92,12 +99,12 @@ export class Story {
     const cam = g.camera; cam.yaw = 0.05; cam.pitch = -0.1; cam.last = { p: c.position.toArray(), look: [c.position.x + d[0] * 9, c.position.y + d[1] * 9, c.position.z + d[2] * 9], fov: c.fov }; cam.mix = first ? 1 : 0; cam.free = null; cam.trauma = 0;
     g.fly = false; g.playing = true; g.paused = false; this.owed = 0; if (left) { cam.last = null; cam.mix = 0; }
     this.goal = mode === 'long' ? 'Knock each house down onto the stove burning inside it' : '';
-    if (left && !left.quiet) this.later(1.8, () => g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out ? `${COUNT[5 - this.out]} left` : 'Five fires left'));
+    if (left && !left.quiet && !left.pick) this.later(1.8, () => (mode === 'free' ? g.ui.say('Back in the snow', 4.5, 'The valley is as you left it. Backspace puts it back') : g.ui.say(this.out < 5 ? 'The winter goes on' : 'He is still down there', 4, this.out < 5 ? `${COUNT[5 - this.out]} left` : left.boss ? `With ${Math.max(1, Math.round(left.boss.hp * 100))}% of his fire left` : 'And he has not gone out')));
     if (mode === 'long' && !left) this.later(1.6, () => g.ui.say('Five fires are thawing the valley', 5, 'Bring the houses down on top of them'));
-    if (mode === 'free') this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press Backspace to put it back'));
-    if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } const ask = this.ask; this.ask = null; this.later(0.5, () => { this.waitTree = true; ask ? ask() : g.ui.open('tree'); }); }
+    if (mode === 'free' && !left) this.later(1.2, () => g.ui.say('Free Snow', 5, 'Every spell is yours. Break all of it, then press Backspace to put it back'));
+    if (mode === 'boss') { this.out = 5; for (const h of g.hearths) { h.out = true; h.v.z = 0; } const ask = this.ask; this.ask = null; if (!left || left.pick) this.later(0.5, () => { this.waitTree = true; ask ? ask() : g.ui.open('tree'); }); }
     if (left) this.resume(left);
-    g.ui.begin(mode);
+    g.ui.begin(mode, left?.time > 60);
   }
 
   async fresh() { const g = this.g; g.boss?.stop(); g.foes?.clear(); g.physics.send({ t: 'clearFoes' }); await g.restart(); this.dirty = false; }
@@ -110,7 +117,7 @@ export class Story {
     const g = this.g; this.flakes += n; g.ui.flake(); g.sound.play('flake', { v: 0.16, gap: 0.045, spread: 0.1, rate: 1 + clamp01(this.flakes / priceOf(this.earned)) * 0.5, clear: true });
     while (this.flakes >= priceOf(this.earned) && g.spells.spent() + this.points < Object.keys(NODES).length) { this.flakes -= priceOf(this.earned); this.earned++; this.points++; g.sound.play('point', { v: 0.75, clear: true }); g.ui.point(); }
   }
-  learn(id) { const g = this.g; if (this.points <= 0 || !g.spells.can(id)) return false; const was = g.spells.spent(); this.points--; g.spells.learn(id); g.sound.play('unlock', { v: 0.85, clear: true }); if (was < LATE_AT && was + 1 >= LATE_AT) g.ui.lateOpen(); return true; }
+  learn(id) { const g = this.g; if (this.points <= 0 || !g.spells.can(id)) return false; const was = g.spells.spent(); this.points--; g.spells.learn(id); this.soon(); g.sound.play('unlock', { v: 0.85, clear: true }); if (was < LATE_AT && was + 1 >= LATE_AT) g.ui.lateOpen(); return true; }
 
   // -------------------------------------------------------------------------------- what the world reports
 
@@ -130,17 +137,17 @@ export class Story {
     this.later(both ? 1.6 : 0.7, () => g.ui.say(both ? 'Two with one snowball' : COLD[name], 4.5, left ? `${COUNT[left]} left` : 'That was the last one'));
     g.sound.dip(0.35); g.ui.fires();
     // A fire put out is worth one whole snowflake.
-    this.owed = priceOf(this.earned); this.later(3, () => this.keep());
+    this.owed = priceOf(this.earned); this.later(3, () => this.keep(true));
     this.later(0.9, () => { this.owed = 0; g.fx.flakes.drop([h.x, heightAt(g.world.H, h.x, h.z) + 1.4, h.z], priceOf(this.earned), 14); });
     g.physics.send({ t: 'heal', n: 45 });
-    if (left) this.later(2.2, () => this.pour(h, 4 + this.out * 2));
+    this.tell(); if (left) this.later(2.2, () => this.pour(h, 3 + this.out * 2));
     if (!left) { this.goal = ''; this.later(4.5, () => this.wake()); }
   }
 
   // Cinderlings out of a fire that still burns, or out of the ruins.
   pour(h, n) {
     const g = this.g, room = MOST - (g.foes?.count || 0);
-    for (let i = 0; i < Math.round(Math.min(n * this.hard.pack, room, (6 + this.out * 3) * this.hard.pack - (g.foes?.count || 0))); i++) this.later(i * 0.22, () => {
+    for (let i = 0; i < Math.round(Math.min(n * this.hard.pack, room, (4 + this.out * 3) * this.hard.pack - (g.foes?.count || 0))); i++) this.later(i * 0.22, () => {
       if (this.over) return; const p = g.pl, dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) + 0.1, a = Math.atan2(dx, dz) + (Math.random() - 0.5) * (d > 45 ? 0.9 : 1.3), far = d > 45 ? d - 24 - Math.random() * 6 : Math.min(7.5, d * 0.5);
       // Never right on top of the mage.
       const x = h.x + Math.sin(a) * far, z = h.z + Math.cos(a) * far; if (Math.hypot(p.x - x, p.z - z) < 5) return;
@@ -179,9 +186,9 @@ export class Story {
       g.parts.ring_(best[0], h, best[1], 3 + i * 1.5, { n: 30, speed: 0.9 }); g.parts.burst(best[0], h + 0.3, best[1], 1.6 + i * 0.7, { n: 18, up: 2, lumps: 20 }); g.snow.mark(0, best[0], best[1], 3 + i * 2, 0.8, 0.45); g.snow.press(2, best[0], best[1], 3 + i * 1.6, 0.3, 0.25);
     });
     this.later(3.2, () => {
-      g.boss.start(best[0], best[1]); g.sound.score({ boss: 1 }); g.camera.add(0.7);
+      g.boss.start(best[0], best[1]); const again = this.wound; if (again) g.boss.load(again); this.wound = null; this.tell(); g.sound.score({ boss: 1 }); g.camera.add(0.7);
       const h = heightAt(g.world.H, best[0], best[1]); g.physics.send({ t: 'blast', x: best[0], y: h + 1, z: best[1], r: 9, power: 6, kind: 0, boss: 0 });
-      g.ui.say('Old Cinderbelly', 5.5, 'The stove that lit all the others'); g.ui.boss(true); this.goal = '';
+      g.ui.say('Old Cinderbelly', 5.5, again ? 'He has not forgotten you' : 'The stove that lit all the others'); g.ui.boss(true); this.goal = '';
       // A look at him, if the player is not busy.
       const b = [best[0], h + 6.5, best[1]], d = Math.atan2(p.x - best[0], p.z - best[1]) + 0.5; const e = [best[0] + Math.sin(d) * 21, 0, best[1] + Math.cos(d) * 21]; e[1] = Math.max(heightAt(g.world.H, e[0], e[2]) + 2.2, h + 1.6);
       g.camera.free = { p: e, look: b, fov: 58, speed: 2.4 }; g.ui.scene(true); g.physics.send({ t: 'god', on: true }); this.later(5.6, () => { g.camera.free = null; g.ui.scene(false); if (this.mode !== 'free') g.physics.send({ t: 'god', on: false }); });
@@ -189,7 +196,7 @@ export class Story {
   }
 
   won() {
-    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
+    const g = this.g; this.over = true; if (winter.KEY[this.mode]) winter.clear(this.mode); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
     const p = [g.boss.x, g.boss.y + 3, g.boss.z]; g.react.nova({ x: p[0], y: p[1] - 3, z: p[2] }); g.flash(0.85); g.camera.add(0.9); g.sound.play('collapse', { v: 1, clear: true, rate: 0.7 });
     for (let i = 0; i < 40; i++) this.later(Math.random() * 1.4, () => { const a = Math.random() * 6.283, r = 2 + Math.random() * 7; g.parts.burst(p[0] + Math.cos(a) * r, p[1] + Math.random() * 5, p[2] + Math.sin(a) * r, 1 + Math.random(), { n: 5, lumps: 4, glints: 12 }); });
     this.later(1.5, () => g.ui.say('Winter stays', 6, ''));
@@ -247,13 +254,13 @@ export class Story {
     if (this.mode === 'title') { this.view(); this.light(dt); return; }
     if (g.paused) return;
     if (g.playing && !this.over) this.time += dt;
-    if (this.mode === 'long' && this.t - (this.keptAt || 0) > 15 && !g.pl.down) this.keep();
+    if (this.job) { if (this.over || g.stopped || g.reversed || g.pl.down || (g.boss?.on && !(g.boss.hp > 0))) { this.job = null; this.soon(); } else if (this.job.next().done) this.job = null; } else if (winter.KEY[this.mode] && this.t - (this.keptAt || 0) > 15 && !g.pl.down) this.keep(true);
     // Now and then a few cinderlings come out of what still burns.
     if (this.mode === 'long' && this.out < 5 && !g.pl.down) {
       this.brood -= dt * (g.stopped ? 0 : 1);
-      if (this.brood <= 0 && (g.foes?.count || 0) < (4 + this.out) * this.hard.pack) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 4 + this.out * 2); this.brood = (25 - this.out * 2.5 + Math.random() * 6) * this.hard.gap; }
+      if (this.brood <= 0 && (g.foes?.count || 0) < (2 + this.out) * this.hard.pack) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 3 + this.out * 1.6); this.brood = (25 - this.out * 2.5 + Math.random() * 6) * this.hard.gap; }
     }
-    if (this.waitTree && g.ui.view === 'play') { this.waitTree = false; this.later(1.2, () => this.wake()); }
+    if (this.waitTree && g.ui.view === 'play') { this.waitTree = false; this.soon(); this.later(1.2, () => this.wake()); }
     if (this.mode === 'try') this.practice.update(dt);
     this.light(dt);
     const near = (g.foes?.count || 0) > 0 || g.stats.broken > (this.heard || 0) + 14; if (near) this.busy = 9; this.heard = damp(this.heard || 0, g.stats.broken, 1.2, dt); this.busy = Math.max(0, (this.busy || 0) - dt);

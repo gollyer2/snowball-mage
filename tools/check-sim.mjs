@@ -1,10 +1,13 @@
 // Plays scenes in the simulation without a browser and measures what happened and how long it took.
-// node tools/check-sim.mjs [scene ...]
+// node tools/check-sim.mjs [scene ...]        SIM=../src/physics/other.js plays another version of it
 import R from '@dimforge/rapier3d-simd-compat';
 import { aim as throwAt, at as wayAt, REACH, SPEED } from '../src/game/throw.js';
-import { heightAt } from '../src/world/height.js';
-import { KIND, Sim, ST } from '../src/physics/sim.js';
+import { floorAt, heightAt } from '../src/world/height.js';
+import { MAT } from '../src/world/build.js';
 
+const { KIND, Sim, ST } = await import(process.env.SIM || '../src/physics/sim.js');
+
+const MATN = Object.fromEntries(Object.entries(MAT).map(([k, v]) => [v, k]));
 if (process.env.MARGIN) globalThis.MARGIN = +process.env.MARGIN;
 await R.init();
 const t0 = performance.now();
@@ -17,6 +20,7 @@ const ref = () => { const a = performance.now(); for (let i = 0; i < 2e5; i++) s
 const REF = 0.26; // ms on a free core of this machine
 const at = (n) => sim.w.structs.find((s) => s.name === n);
 // A start in the open air: at least r and a bit above the ground.
+Object.assign(sim.input, { ex: 0, ez: 400, fx: 0, fz: 1 }); // somebody far away who looks elsewhere
 const free = (x, y, z, r) => { let g = -1e9; for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) g = Math.max(g, heightAt(sim.H, x + a, z + b)); return { x, y: Math.max(y, g + r + 0.4), z }; };
 const aim = (a, b, v) => { const d = [b[0] - a.x, b[1] - a.y, b[2] - a.z], l = Math.hypot(...d); return { ...a, vx: (d[0] / l) * v, vy: (d[1] / l) * v, vz: (d[2] / l) * v }; };
 
@@ -289,6 +293,25 @@ const scenes = {
     show('rewind', c);
     console.log('  ' + down('cottage'), 'loose', sim.loose.length, 'gone', sim.st.slice(0, sim.w.nBlocks).filter((q) => q === ST.GONE).length);
   },
+  held() { // time held: what flies may never jump in the picture, and afterwards it lands where it would have landed
+    const x0 = -6, z0 = 82, y0 = heightAt(sim.H, x0, z0) + 2, W = (v, up) => ({ vx: 0.35 * v, vy: up, vz: -0.94 * v });
+    const kinds = [['small', (w) => ({ t: 'shot', kind: 0, r: 0.25, x: x0, y: y0, z: z0, ...w, g: 9 })], ['icicle', (w) => ({ t: 'shot', kind: 1, r: 0.2, x: x0, y: y0, z: z0, ...w, g: 4 })], ['big snow', (w) => ({ t: 'ball', kind: 0, r: 1.2, x: x0, y: y0 + 1, z: z0, ...w, hurled: 3 })], ['big fire', (w) => ({ t: 'ball', kind: 2, r: 0.9, x: x0, y: y0 + 1, z: z0, ...w, hurled: 3 })], ['black hole', (w) => ({ t: 'ball', kind: 5, r: 0.9, x: x0, y: y0 + 1, z: z0, ...w, hurled: 3 })]];
+    for (const [name, make] of kinds) {
+      const line = [];
+      // when: the throw, stop: when time stops, go: when it goes on again, in steps
+      for (const [how, when, stop, go] of [['free', 5, 0, 0], ['held in flight', 5, 20, 90], ['thrown while held', 40, 10, 130]]) {
+        sim.reset(); sim.pl.god = true; order({ t: 'put', x: x0, z: z0 + 3 }); run(0.2); let id = 0, was = null, jump = 0, jt = 0, last = null, end = null, flew = 0, hung = 0;
+        for (let k = 0; k < 420 && !end; k++) {
+          if (k === when) order(make(W(24, 7))); if (stop && k === stop) order({ t: 'stop', sec: 9 }); if (go && k === go) order({ t: 'go' });
+          const o = sim.step(), B = o.balls; let q = null; for (let j = 0; j < B.length; j += 16) if (id ? B[j] === id : k >= when) { q = B.subarray(j, j + 16); id = B[j]; break; }
+          if (q && was) { const d = Math.hypot(q[1] - was[1], q[2] - was[2], q[3] - was[3]), sp = Math.max(Math.hypot(q[9], q[10], q[11]), Math.hypot(was[9], was[10], was[11])), e = d / (sp / 60 + 0.03); if (e > jump) { jump = e; jt = k; } if (d > 1e-3) flew++; else hung++; }
+          if (q) { last = [q[1], q[2], q[3]]; if (q[13] && !q[14] === false && q[2] - heightAt(sim.H, q[1], q[3]) < q[8] + 0.12) end = last; } else if (id) end = last; was = q && q.slice();
+        }
+        line.push(`${how}: ${end ? end.map((v) => v.toFixed(1)).join(' ') : 'never came down'}, moved ${flew} steps, hung ${hung}, biggest step ${jump.toFixed(2)}x its speed (step ${jt})`);
+      }
+      console.log('  ' + name.padEnd(11) + line.join('\n             '));
+    }
+  },
   onball() { // riding is no armour: eight cinderlings against somebody who sits still, rolls in circles, or swerves
     for (const [name, steer] of [['sits', () => [0, 0]], ['circles', (t) => [Math.cos(t * 0.8), Math.sin(t * 0.8)]], ['swerves', (t) => (t % 1.6 < 0.8 ? [1, 0.25] : [-1, 0.25])]]) for (const r0 of [1.2, 2.8]) {
       sim.reset(); sim.pl.god = false; order({ t: 'put', x: -6, z: 70 }); run(0.1);
@@ -303,9 +326,21 @@ const scenes = {
   debris() { const max0 = sim.maxLoose; // nothing that can be seen may be without a body
     const s = at('cottage');
     for (let k = 0; k < 3; k++) order({ t: 'ball', kind: 0, r: 2, x: s.x + (k - 1) * 4, y: s.y + 4, z: s.z + 17, vx: 0, vy: 0, vz: -20, max: 6 });
-    const bad = () => { let n = 0; const sink = new Set(sim.sinking.map((q) => q.i)); for (let i = 0; i < sim.n; i++) { const st = sim.st[i]; if ((st === ST.SINK && !sink.has(i)) || (st === ST.LOOSE && !sim.body[i]) || (!sim.back && st === ST.GHOST)) n++; } return n; };
-    const seen = []; for (const sec of [5, 9]) { run(3); order({ t: 'max', n: 40 }); let k = 0; while (k++ < 80 && sim.sinking.length < 20) run(0.1); const n = sim.sinking.length; order({ t: 'rewind', sec }); run(6); order({ t: 'max', n: 900 }); seen.push(`${n} sinking, then ${bad()} without a body`); order({ t: 'blast', x: s.x, y: s.y + 2, z: s.z, r: 9, power: 9 }); }
+    const bad = () => { let n = 0; for (let i = 0; i < sim.n; i++) { const st = sim.st[i]; if ((st === ST.LOOSE && !sim.body[i]) || (!sim.back && st === ST.GHOST)) n++; } return n; };
+    const seen = []; for (const sec of [5, 9]) { run(3); order({ t: 'max', n: 40 }); const was = sim.loose.length; let k = 0; while (k++ < 80 && sim.loose.length > was - 20) run(0.1); const n = was - sim.loose.length; order({ t: 'rewind', sec }); run(6); order({ t: 'max', n: 900 }); seen.push(`${n} taken away, then ${bad()} without a body`); order({ t: 'blast', x: s.x, y: s.y + 2, z: s.z, r: 9, power: 9 }); }
     sim.maxLoose = max0; console.log((bad() ? '!! ' : '') + 'rewound twice: ' + seen.join('; '));
+  },
+  deep() { // nothing may lie stuck in the ground: rubble, then craters and a moon right beside it, then another round
+    // As one sees it: the whole piece under the snow line, not its body under the ground of the physics (sim.deep).
+    const shown = (i) => { const F = sim.fit, o = i * 3, was = F.slice(o, o + 3), k = sim.w.shape[i] >= 40 ? 0.62 : 0.95; for (let e = 0; e < 3; e++) F[o + e] = sim.w.half[o + e] * k; sim.sheet = (x, z) => floorAt(sim.H, x, z); const d = sim.deep(i); delete sim.sheet; F.set(was, o); return d; };
+    const look = (name) => { const l = sim.loose.filter((i) => sim.restT[i] > 0.2 || sim.body[i].isSleeping()), d = l.map((i) => [shown(i), i]).sort((a, b) => b[0] - a[0]), n = (v) => d.filter((q) => q[0] > v).length, big = d.filter(([, i]) => sim.big[i] > 0.4);
+      console.log(`  ${name}: ${l.length} at rest of ${sim.loose.length}; deeper than 0.15 m ${n(0.15)}, 0.25 ${n(0.25)}, 0.4 ${n(0.4)}, 0.6 ${n(0.6)}; the large ones over 0.25: ${big.filter((q) => q[0] > 0.25).length} of ${big.length}; whole slabs in it ${sim.chunks.filter((c) => !c.dead && c.still > 0.3 && c.ids.some((i) => shown(i) > 0.4)).length}; worst ${d.slice(0, 5).map(([v, i]) => `${v.toFixed(2)} (${MATN[sim.w.mat[i]]}, ${(sim.big[i] * 2).toFixed(1)} m, shape ${sim.w.shape[i]})`).join(', ')}`); };
+    for (const n of ['cottage', 'abbey', 'keep']) {
+      const s = at(n); if (!s) continue; sim.reset(); order({ t: 'put', x: s.x + 60, z: s.z }); run(0.1);
+      for (let k = 0; k < 5; k++) order({ t: 'ball', kind: 0, r: 2.2, x: s.x + (k - 2) * 4, y: s.y + 4 + (k % 3) * 3, z: s.z + 20, vx: 0, vy: 0, vz: -26, max: 6 });
+      run(9); look(n + ', thrown at'); for (let k = 0; k < 6; k++) order({ t: 'shot', kind: 2, r: 0.7, x: s.x + (k - 2.5) * 4, y: s.y + 12, z: s.z + 10 + (k % 2) * 5, vx: 0, vy: -20, vz: -4, dmg: 2 }); run(7); look(n + ', craters beside it');
+      order({ t: 'sky', kind: 6, x: s.x + 4, z: s.z + 13, dx: 0.3, dz: -0.9, dmg: 1 }); run(12); look(n + ', the moon on it');
+    }
   },
   foes() {
     for (let k = 0; k < 12; k++) order({ t: 'foe', x: -6 + Math.cos(k) * 12, z: 82 + Math.sin(k) * 12 });

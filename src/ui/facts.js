@@ -15,7 +15,7 @@ export const FACTS = {
   comet: { walls: 5, foes: 5, good: 'Good against thick stone. Nothing it hits stays up.', pair: ['hole', 'Nobody can run from it any more.'], how: SKY },
   shock: { walls: 4, foes: 5, good: 'Good against crowds. They freeze first, so nobody gets away.', pair: ['decoy', 'They all gather round the snowman.'], how: BIG },
   frostfire: { walls: 4, foes: 2, good: 'Good against big buildings. Enemies hardly mind it.', pair: ['hands', 'The bigger it is, the further it burns.'], how: BIG },
-  hole: { walls: 5, foes: 5, good: 'Good against groups. It pulls them in from far off.', pair: ['comet', 'Nobody can run from it any more.'], how: BIG },
+  hole: { walls: 5, foes: 5, good: 'Good against everyone. It swallows the small ones and holds Old Cinderbelly fast.', pair: ['comet', 'Nobody can run from it any more.'], how: BIG },
   heavy: { walls: 4, foes: 3, good: 'Good against houses, and when enemies are all around you.', pair: ['hands', 'The bigger the ball, the further the ground jumps.'], how: `Hold ${L}, ${HURL}` },
   moon: { walls: 5, foes: 5, good: 'Good against everything you can see.', pair: ['rewind', 'Puts it all back, so you can do it again.'], how: SKY },
   breath: { good: 'Good when you are surrounded.', pair: ['flurry', 'All twenty wait in the air, then land at once.'], how: `${R} stops time. Throw something, then press ${R} again` },

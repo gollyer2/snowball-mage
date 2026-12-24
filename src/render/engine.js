@@ -89,14 +89,17 @@ export class Engine {
     this.cam.aspect = W / H;
   }
 
-  // Drops the inner resolution when frames take too long, and brings it back when there is room. When even the
-  // lowest one is too slow, it asks for the next simpler picture.
-  pace(ms, hidden) {
+  // Drops the inner resolution when the graphics card needs too long. ms: how long the last picture stood, work: how much
+  // of that the page itself was busy, for then a smaller picture is no help. beat: how often the screen asks for one.
+  // Making the picture's buffers anew costs a hitch: they grow again while a page is open, otherwise only after a long
+  // quiet stretch. When even the smallest is too slow, it asks for the next simpler picture.
+  pace(ms, work, beat, calm, hidden) {
     if (hidden || ms > 200) return null;
-    this.avg = damp(this.avg || ms, ms, 2, ms / 1000);
-    if (this.avg > 17.8) { this.slow += ms; this.fast = 0; } else if (this.avg < 10.5) { this.fast += ms; this.slow = 0; } else this.slow = this.fast = 0;
-    if (this.slow > 1400 && this.auto > 0.56) { this.auto = clamp(this.auto - 0.12, 0.55, 1); this.slow = 0; this.held = (this.held || 0) + 1; }
-    if (this.fast > 9000 && this.auto < 1 && (this.held || 0) < 4) { this.auto = clamp(this.auto + 0.12, 0.55, 1); this.fast = 0; }
+    this.avg = damp(this.avg || ms, ms, 2, ms / 1000); this.work = damp(this.work ?? work, work, 2, ms / 1000);
+    const slow = beat > 12 ? beat * 1.12 : 15.5, card = this.work < this.avg * 0.6;
+    if (this.avg > slow && card) { this.slow += ms; this.fast = 0; } else if (this.avg < slow * 0.75 || (beat > 12 && this.avg < beat * 1.04)) { this.fast += ms; this.slow = 0; } else this.slow = this.fast = 0;
+    if (this.slow > 1500 && this.auto > 0.56) { this.auto = clamp(this.auto - 0.15, 0.55, 1); this.slow = 0; this.held = Math.min(8, (this.held || 0.5) * 2); }
+    if (this.auto < 1 && this.fast > (calm ? 1500 : 25000 * this.held)) { this.auto = clamp(this.auto + 0.15, 0.55, 1); this.fast = 0; }
     if (this.slow > 3500 && this.level !== 'low') { this.slow = 0; return this.level === 'high' ? 'medium' : 'low'; }
     return null;
   }

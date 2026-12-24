@@ -215,11 +215,27 @@ export class React {
   // ------------------------------------------------------------------------------------ gravity, sky
 
   well(e) {
-    const h = this.fx.hole(e.p, e.r, e.life); this.wells.push({ p: e.p, r: e.r, t: this.g.clock, life: e.life, h, n: 0 });
+    const h = this.fx.hole(e.p, e.r, e.life); this.wells.push({ id: e.id, p: e.p, r: e.r, t: this.g.clock, life: e.life, h, n: 0 });
     this.s.play('gravity_open', { p: e.p, v: 1, ref: 40, wet: 0.3 }); this.s.dip(0.4); this.cam.boom(e.p, 0.2);
     this.g.traces.whirl(e.p[0], e.p[2], e.r * 0.95, e.life);
   }
-  wellEnd(e) { this.wells = this.wells.filter((w) => w.p[0] !== e.p[0]); this.g.impacts.wellEnd(e); }
+  wellEnd(e) { this.wells = this.wells.filter((w) => w.id !== e.id); this.g.impacts.wellEnd(e); this.g.boss?.freed(e); }
+  // The open hole nearest to a place.
+  hole(x, y, z) { let b = null, d = 1e9; for (const w of this.wells) { const l = Math.hypot(w.p[0] - x, w.p[1] - y, w.p[2] - z); if (l < d) { d = l; b = w; } } return b; }
+  // It has caught the stove, and stays open for as long as it holds him: it grows on as it did, only more slowly.
+  trap(e) {
+    const w = this.wells.find((q) => q.id === e.id), on = (q, now) => { const f = clamp01((now - q.t) / q.life); q.life = e.sec / Math.max(0.04, 1 - f); q.t = now - f * q.life; };
+    if (w) { on(w, this.g.clock); on(w.h, this.fx.now ?? this.g.clock); }
+    this.g.boss?.trap(e);
+  }
+  bossCrash(e) { this.g.boss?.crash(e); }
+  foePulled(e) { this.s.play('cinder_hop', { p: e.p, v: 0.6, rate: 1.7, gap: 0.03 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 8, [10, 4, 1], { speed: 3 }); }
+  // Swallowed: nothing is left of it but a spark or two, and the hole is a little larger for a moment.
+  gone(e) {
+    const [x, y, z] = e.into, w = this.hole(x, y, z), R = w ? 0.9 + w.r * 0.1 : 1.4; if (w) w.h.gulp = this.fx.now ?? this.g.clock;
+    for (let i = 0; i < 14 * this.few(); i++) { const a = Math.random() * TAU, u = Math.random() * 2 - 1, c = Math.sqrt(1 - u * u), r = R * (1.6 + Math.random()), X = Math.cos(a) * c * r, Y = u * r, Z = Math.sin(a) * c * r, T = 0.16 + Math.random() * 0.16; this.p.dot(S.streak, x + X, y + Y, z + Z, -X / T + Z * 3, -Y / T, -Z / T - X * 3, T, 0.05, 0.02, [9, 4, 1.4], { drag: 0, pull: 0, floor: -99 }); }
+    this.fx.flash([x, y, z], mul(VIOLET, 9), 7 + R * 3, 0.25); this.s.play('cinder_die', { p: e.into, v: 0.5, rate: 1.9, gap: 0.04 }); this.s.play('gravity_open', { p: e.into, v: 0.32, rate: 1.9, gap: 0.05 }); this.cam.boom(e.into, 0.12);
+  }
 
   skyfall(e) {
     const q = { ...e, t: this.g.clock, o: { q: [0, 0, 0, 1], kind: e.k, r: 0.01, x: 0, y: 500, z: 0, seed: 0.37, hot: 0 } };
@@ -227,6 +243,8 @@ export class React {
     if (e.k === K.comet) this.s.play('comet', { p: e.p, v: 1, rate: this.cometLen() / e.life, spread: 0, ref: 90 }); else { this.s.play('gravity_open', { v: 0.7, rate: 0.6 }); this.s.play('boss_step', { v: 0.4, rate: 0.5, delay: 0.7 }); }
     this.s.dip(0.3);
   }
+  // It goes along with whom it is meant for.
+  skyAt(e) { const q = this.sky.find((o) => o.id === e.id); if (q) q.goal = e.p; }
   cometLen() { const b = this.s.buf.get('comet'); return b ? b.b.duration - b.at : 4; }
   dropSky(k) { const i = this.sky.findIndex((q) => q.k === k); if (i < 0) return; this.g.impacts.skyQ = this.sky[i].o.q.slice(); const j = this.g.balls.extra.indexOf(this.sky[i].o); if (j >= 0) this.g.balls.extra.splice(j, 1); this.sky.splice(i, 1); }
 
@@ -284,6 +302,7 @@ export class React {
 
   foe(e) { const [x, y, z] = e.p; this.fx.boom([x, y + 0.3, z], 1.2, 0, 0.7); this.p.sparks(x, y, z, 14, [10, 4, 1], { speed: 6 }); this.s.play('cinder_hop', { p: e.p, v: 0.7 }); this.snow.soot(x, z, 1.5, 0.75, 0.3); }
   foeLeap(e) { this.s.play('cinder_hop', { p: e.p, v: 0.7, rate: 1.15 }); }
+  foeCrouch(e) { this.s.play('cinder_hop', { p: e.p, v: 0.5, rate: 0.55 }); this.p.sparks(e.p[0], e.p[1] + 0.9, e.p[2], 7, [10, 4, 1], { speed: 3.4 }); }
   foeClimb(e) { this.s.play('cinder_hop', { p: e.p, v: 0.9, rate: 0.8 }); this.g.ui?.climbed(); }
   foeAim(e) { this.s.play('cinder_hop', { p: e.p, v: 0.55, rate: 0.62 }); }
   foeSpit(e) { this.s.play('boss_spit', { p: e.p, v: 0.4, rate: 1.7 }); this.p.sparks(e.p[0], e.p[1], e.p[2], 8, [10, 4, 1], { speed: 5 }); }
@@ -297,7 +316,7 @@ export class React {
   // It breaks into its own pieces. Frozen ones go like glass; out of the others flies what burned in them.
   foeDead(e) {
     const g = this.g, f = g.foes?.by.get(e.i), p = f ? [f.x, f.y, f.z] : [e.p[0], e.p[1] - 0.4, e.p[2]], [x, , z] = p, y = p[1] + 0.42, n = this.few(), q = this.p, [dx, dz, d] = e.d || [0, 0, 0], k = clamp(0.75 + d / 60, 0.8, 1.7), l = Math.hypot(dx, dz) || 1, D = d ? [dx / l, dz / l] : [0, 0], rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
-    g.story?.foeDown(e); if (p[1] < -20) return;
+    g.story?.foeDown(e); if (p[1] < -20) return; if (e.into) { this.gone(e); return; }
     g.wrecks.fall(p, f ? f.yaw : e.yaw || 0, { cold: e.cold, push: D, k, v: e.v });
     if (e.cold) {
       if (f) g.icicles.drop(f.ice, { p: [x, y, z], out: 4.5 * k, push: [D[0] * 2, 1.6, D[1] * 2], floor: p[1] - 0.05, wait: 0.02 });
@@ -504,6 +523,7 @@ export class React {
 
     // Moon and comet on their way.
     for (const q of this.sky) {
+      if (q.goal && !still) for (let i = 0; i < 3; i++) q.p[i] = damp(q.p[i], q.goal[i], 16, dt);
       const f = clamp01((clock - q.t) / q.life), o = q.o; this.cam.heaven = [o.x, o.y + o.r * 0.5, o.z];
       if (q.k === K.moon) {
         const e = f * f * f, b = 1 - e; o.x = q.p[0] + q.d[0] * 300 * b; o.z = q.p[2] + q.d[1] * 300 * b; o.y = q.p[1] + lerp(176, q.r * 0.62, e); o.r = q.r * smooth(0, 0.06, f) * lerp(3.4, 1, e); this.fore(o, cam);

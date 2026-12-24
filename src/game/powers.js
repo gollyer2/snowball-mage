@@ -8,6 +8,7 @@ import { Rope } from '../render/rope.js';
 import { M } from '../render/shell.js';
 import { Snowman } from '../render/snowman.js';
 import { K } from './kinds.js';
+import { Lock } from './lock.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const SHINE = [1.9, 2.5, 3.2], PALE = [1.7, 1.9, 2.2], COLD = [1.6, 2.8, 4.2], WARM = [4.2, 1.7, 0.45], ICE = [0.55, 0.85, 1];
@@ -87,7 +88,7 @@ export class Powers {
   back() {
     const { g } = this, h = this.held, s = g.spells; this.held = null; this.cut(h.b); g.mage.act('ThrowB'); s.plainT = -9;
     const from = this.place(this.left), a = s.aim().p, w = s.arc(from, a, 50, 5); g.balls.heir = { p: from, r: 0.25, q: h.b.q, seed: h.b.seed, kind: K.fire };
-    g.physics.send({ t: 'shot', kind: K.fire, r: 0.45, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 2.5, g: 5, pierce: 0, split: 0, seek: h.from }); g.stats.thrown++;
+    g.physics.send({ t: 'shot', kind: K.fire, r: 0.45, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 2.5, g: 5, pierce: 0, split: 0, seek: h.from, pay: 'back' }); g.stats.thrown++;
     this.s.play('hurl', { v: 0.6, rate: 1.2 }); this.s.play('fire_whoosh', { v: 0.7, rate: 1.1 }); this.fx.wave(from, 2, 0.6, 0.3); this.fx.flash(from, [12, 5, 1.3], 8, 0.3); this.cam.kick = 1; this.cam.punch(2.4); g.react.puffAt(from, K.fire, w);
   }
   // What the next snowball is worth: more for whoever has just stepped out of the way of something.
@@ -96,7 +97,7 @@ export class Powers {
     for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU, y = this.cam.yaw, c = Math.cos(a) * 5, s = Math.sin(a) * 5; this.p.dot(S.crystal, from[0], from[1], from[2], Math.cos(y) * c, s, -Math.sin(y) * c, 0.4, 0.10, 0.02, SHINE, { pull: 0, drag: 3.4 }); } return 2;
   }
   // The snowball that waits beside the mage goes the same way.
-  follow(to) { const h = this.third; if (h.k > 0.9 && !h.go) { h.go = this.g.clock + 0.09; h.to = [...to]; } }
+  follow(a) { const h = this.third; if (h.k > 0.9 && !h.go) { h.go = this.g.clock + 0.09; h.to = a; } }
 
   // --------------------------------------------------------------------------------- what the scarf could take
 
@@ -231,7 +232,7 @@ export class Powers {
     const live = g.portrait.on, w0 = live ? g.mage.yaw + Math.PI : c.yaw, rx = Math.cos(w0), rz = -Math.sin(w0), fx = -Math.sin(w0), fz = -Math.cos(w0), a = g.time * 2.1, out = (live ? 0.74 : 0.60) + 0.03 * Math.sin(a * 0.7), in_ = live ? -0.12 : 0.24, tx = pl.x - rx * out - fx * in_, ty = pl.y + (live ? 1.02 : 1.26) + 0.06 * Math.sin(a), tz = pl.z - rz * out - fz * in_;
     if (h.x === undefined || Math.hypot(tx - h.x, ty - h.y, tz - h.z) > 4) { h.x = tx; h.y = ty; h.z = tz; } const k = 1 - Math.exp(-dt * 17); h.x += (tx - h.x) * k; h.y += (ty - h.y) * k; h.z += (tz - h.z) * k; { const X_ = h.x - tx, Y_ = h.y - ty, Z_ = h.z - tz, l = Math.hypot(X_, Y_, Z_); if (l > 0.26) { const s = 0.26 / l; h.x = tx + X_ * s; h.y = ty + Y_ * s; h.z = tz + Z_ * s; } }
     if (h.go && now >= h.go) {
-      const from = [h.x, h.y, h.z], w = g.spells.arc(from, h.to, 44, 9); g.balls.heir = { p: from, r: 0.2, q: b.q, seed: b.seed, kind: 0 }; g.spells.fire({ t: 'shot', kind: 0, r: 0.18, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 0.7, g: 9, pierce: 0, split: 0 });
+      const from = [h.x, h.y, h.z], on = h.to.on && g.lock.now(h.to.on), w = g.spells.arc(from, on ? g.lock.meet(on, from, 52) : h.to.p, 52, 8); g.balls.heir = { p: from, r: 0.2, q: b.q, seed: b.seed, kind: 0 }; g.spells.fire({ t: 'shot', kind: 0, r: 0.18, x: from[0], y: from[1], z: from[2], vx: w[0], vy: w[1], vz: w[2], dmg: 0.7, g: 8, pierce: 0, split: 0, ...Lock.mark(on) });
       g.react.puffAt(from, 0, w); this.s.play('throw', { v: 0.35, rate: 1.25, spread: 0.08 }); h.go = 0; h.k = 0; h.back = now + 1.15; b.seed = R(); this.cut(b); return;
     }
     if (now < h.back - 3) h.back = now; if (now >= h.back && h.k < 1) { // snow comes together out of the air

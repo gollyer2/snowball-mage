@@ -7,7 +7,7 @@ import { P, S } from '../render/particles.js';
 import { heightAt } from '../world/height.js';
 
 export const MOST = 20;
-const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', '', 'Dizzy', 'Idle', 'Run'];
+const N = 10, CLIP = ['Run', 'Leap', 'Frozen', 'Dizzy', '', 'Dizzy', 'Idle', 'Run', 'Idle', 'Dizzy'];
 
 export class Foes {
   constructor(game, gltf) {
@@ -43,7 +43,7 @@ export class Foes {
       }
       let j = -1; for (let q = 0; q < B.length; q += N) if (B[q] === id) { j = q; break; }
       const far = j < 0 || Math.hypot(A[i + 1] - B[j + 1], A[i + 3] - B[j + 3]) > 3, k = far ? 1 : t, o = far ? A : B, s0 = far ? i : j;
-      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, aim = st === 6, climbs = st === 7;
+      const x = lerp(o[s0 + 1], A[i + 1], k), y = lerp(o[s0 + 2], A[i + 2], k), z = lerp(o[s0 + 3], A[i + 3], k), st = A[i + 5], age = A[i + 6], sp = A[i + 8], stuck = st === 5, aim = st === 6, climbs = st === 7, duck = st === 8 ? smooth(0, 0.22, age) : 0, sunk = st === 9 ? lerp(far ? A[i + 9] : B[j + 9], A[i + 9], k) : 0;
       this.count++;
       f.x = x; f.y = y; f.z = z; f.born += dt;
       f.yaw += angleDelta(f.yaw, A[i + 4]) * (1 - Math.exp(-12 * dt));
@@ -57,20 +57,21 @@ export class Foes {
       if (f.idle) f.late = (f.late || 0) + dt; else { f.a.mixer.update(dt + (f.late || 0)); f.late = 0; }
       // Leans into turns, tumbles when thrown about.
       const R = f.a.root, gy = heightAt(H, x, z);
-      R.position.set(x, stuck ? y - 0.4 : Math.max(y, gy - 0.05), z);
-      R.rotation.set(st === 1 ? -0.25 + age * 0.9 : aim ? -0.32 * smooth(0, 0.6, age) : climbs ? -0.3 : 0, f.yaw, st === 3 ? Math.sin(age * 14) * 0.22 : stuck ? Math.sin(age * 9) * 0.5 : 0);
-      const pop = f.born < 0.3 ? 0.4 + 0.6 * smooth(0, 0.3, f.born) : 1; R.scale.setScalar(pop);
+      R.position.set(x, stuck ? y - 0.4 : Math.max(y, gy - 0.05), z); // on its way into a black hole its own middle is what flies
+      R.rotation.set(st === 1 ? -0.25 + age * 0.9 : aim ? -0.32 * smooth(0, 0.6, age) : climbs ? -0.3 : 0.16 * duck, f.yaw, st === 3 ? Math.sin(age * 14) * 0.22 : stuck ? Math.sin(age * 9) * 0.5 : Math.sin(age * 62) * 0.035 * duck);
+      const U0 = f.a.u.uPull.value; if (sunk > 0) { const w = g.react.hole(x, y, z); R.rotation.x = Math.sin(age * 5) * 1.2 * sunk; R.rotation.z = age * 5.5 * sunk; if (w) { U0.set(w.p[0], w.p[1], w.p[2], Math.min(0.94, sunk * 1.1)); f.a.u.uReach.value = 2.6; } } else U0.w = 0;
+      const pop = (f.born < 0.3 ? 0.4 + 0.6 * smooth(0, 0.3, f.born) : 1) * (1 - 0.72 * smooth(0.55, 1, sunk)); f.duck = damp(f.duck || 0, duck, duck ? 30 : 14, dt); R.scale.set(pop * (1 + 0.12 * f.duck), pop * (1 - 0.30 * f.duck), pop * (1 + 0.12 * f.duck)); // down on its haunches before it leaps
       const L = f.a.u.uLook.value; f.cold = damp(f.cold, st === 2 ? 1 : 0, st === 2 ? 8 : 4, dt); L.x = f.cold; if (f.last === 2 && st !== 2) g.icicles.drop(f.ice, { p: [x, y + 0.45, z], out: 0.9, floor: y - 0.03 }); // whatever hung there comes off as it shakes itself free
       if (st === 3 && f.last !== 3) f.hot = 1;
-      // Takes a breath and glows before it spits.
-      f.last = st; f.hot = aim ? clamp01(age * 1.5) : damp(f.hot, 0, 7, dt); L.z = f.hot;
+      // Glows before it spits, and before it leaps.
+      f.last = st; f.hot = aim ? clamp01(age * 1.5) : duck ? duck * 0.8 : damp(f.hot, 0, 7, dt); L.z = f.hot;
       // Not drawn when nowhere near the picture.
       let out = false; for (let q = 0; q < 5; q++) if (pl[q * 4] * x + pl[q * 4 + 1] * (y + 0.5) + pl[q * 4 + 2] * z + pl[q * 4 + 3] < -1.4) out = true;
       const d = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
       f.idle = (out && d > 24) || d > 150; f.a.show(true); f.a.root.visible = !out && d < 150;
       const sh = !f.idle && d < 70; if (sh !== f.sh) { f.sh = sh; for (const c of f.a.shadows) c.visible = sh; }
       if (!f.idle) { f.a.settle(); if (st === 2 && d < 60) g.icicles.show(f.ice, f.cold, dt * wait); }
-      if (!stuck && st !== 2 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
+      if (!stuck && st !== 2 && st !== 9 && d < 45) glow.push([d, x + Math.sin(f.yaw) * 0.5, y + 0.45, z + Math.cos(f.yaw) * 0.5, 4.2, 2.6, 0.95, 0.24]);
       // Sparks from the pipe, melted dabs where it has run.
       f.hop -= dt * wait;
       if (f.hop <= 0 && d < 70) {
