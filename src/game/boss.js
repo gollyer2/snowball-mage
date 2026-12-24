@@ -271,7 +271,7 @@ export class Boss {
   // of it he is held in. What he does while he is open anyway he goes on with.
   cancel(sec = 0.6, hold = 0) {
     if (!this.fighting || this.down || this.grip || this.act === 'Rise' || this.act === 'Drink' || this.act === 'Death') return false;
-    const len = this.play.Stagger.len; this.unmark(); this.v0 = 0; this.chain = 0; this.do('Stagger', hold ? { sec, pose: (t) => lerp(0.34 * smooth(0, 0.16, t) + Math.sin(t * 37) * 0.012, len, smooth(sec - 0.45, sec, t)) } : { pace: len / sec }); this.rest = 0.35;
+    sec *= this.g.story.hard.hold; const len = this.play.Stagger.len; this.unmark(); this.v0 = 0; this.chain = 0; this.do('Stagger', hold ? { sec, pose: (t) => lerp(0.34 * smooth(0, 0.16, t) + Math.sin(t * 37) * 0.012, len, smooth(sec - 0.45, sec, t)) } : { pace: len / sec }); this.rest = 0.35;
     this.g.sound.play('boss_roar', { p: this.at('Lid'), v: 0.55, rate: 1.5, ref: 80 }); return true;
   }
   // The shadow of what is coming down lies on him: he looks up, and does not get away any more.
@@ -391,7 +391,7 @@ export class Boss {
 
   // Ice through and through: he stands there, and whatever strikes him goes deeper. So soon after the last time it does not hold him for long.
   freeze(sec) {
-    if (this.hp <= 0 || this.act === 'Climb' || this.act === 'Death') return; const g = this.g; if (this.stiff > 0) return; this.stiff = sec * lerp(0.35, 1, this.soft); this.cold = 1; this.unmark(); this.v0 = 0; this.chain = 0;
+    if (this.hp <= 0 || this.act === 'Climb' || this.act === 'Death') return; const g = this.g; if (this.stiff > 0) return; this.stiff = sec * g.story.hard.hold * lerp(0.35, 1, this.soft); this.cold = 1; this.unmark(); this.v0 = 0; this.chain = 0;
     g.sound.play('freeze', { p: this.at('Belly'), v: 1.1, rate: 0.6, ref: 80 });
   }
   thaw() { const g = this.g, p = this.at('Belly', 0, 2, 2); g.icicles.drop(this.ice, { p, out: 7 }); g.impacts.shards(p, 40, 12, 0.5); g.sound.play('ice_break', { p, v: 1.2, rate: 0.55, ref: 80 }); g.sound.play('boss_roar', { p, v: 0.6, rate: 1.4, ref: 90 }); g.camera.boom(p, 0.5); this.cold = 0.12; this.cancel(0.5); }
