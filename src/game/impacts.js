@@ -19,6 +19,7 @@ export class Impacts {
   later(sec, f) { this.queue.push({ t: this.g.clock + sec, f }); }
   run(sec, f, end) { this.runs.push({ t: this.g.clock, T: sec, f, end }); }
   update(lamps) {
+    this.burns = 0;
     const now = this.g.clock; if (this.g.reversed) { this.queue.length = this.runs.length = 0; return; }
     if (this.queue.length) { const due = this.queue.filter((q) => q.t <= now); if (due.length) { this.queue = this.queue.filter((q) => q.t > now); for (const q of due) q.f(); } }
     for (let i = this.runs.length - 1; i >= 0; i--) { const q = this.runs[i], f = (now - q.t) / q.T; if (f < -0.5 || f >= 1) { this.runs.splice(i, 1); q.end?.(); continue; } q.f(clamp01(f), lamps); }
@@ -141,7 +142,7 @@ export class Impacts {
   iceHop(e) {
     const { s, b, fx } = this, [x, y, z] = e.p, r = e.r, G = [x, y, z], up = [x, y + r * 0.5, z];
     fx.flash([x, y + 1, z], mul(COLD, 11 + r * 6), 8 + r * 5, 0.5); this.star(up, COLD, 1.4 + r, 0.35); b.front(G, { R: r * 3.6 + 2, T: 0.34, kind: FRONT.frost, k: 0.9, from: r * 0.5 });
-    this.crown(G, r * 0.5, r * 2.3 + 0.8, 15 + r * 12, r * (1.15 + e.n * 0.3) + 0.6, { hold: 1.7, vary: 0.9, v: 2.6, run: 0.16, grow: 0.11, light: 1.2 });
+    this.crown(G, r * 0.5, r * 2.3 + 0.8, 15 + r * 12, r * (0.72 + e.n * 0.22) + 0.45, { hold: 0.8, vary: 0.5, v: 2.6, run: 0.16, grow: 0.11, light: 1.2 });
     b.glow(G, { R: r * 4.2 + 2, kind: GLOW.frost, T: 2.6, c: COLD, k: 1.1, grow: 0.24 }); this.surge(G, { from: r * 0.6, R: r * 3.6 + 1.6, h: 0.16 + r * 0.15, T: 0.66 + r * 0.14, kind: WAVE.ice, hot: 0.9 });
     this.shards(up, 9 + r * 10, 7.5 + r * 2.6, 0.2 + r * 0.16, { d: [e.d[0] * 0.5, 0.9, e.d[1] * 0.5] }); if (this.dry(x, z)) this.g.traces.flowers(x, z, r * 2.6 + 1, 5);
     s.play('hit_big', { p: e.p, v: clamp(0.4 + r * 0.22, 0, 1), rate: 1.25, ref: 30 }); s.play('ice_grow', { p: e.p, v: 0.55 + r * 0.1, rate: 1.15 + e.n * 0.12, wet: 0.3 }); s.play('ice_break', { p: e.p, v: 0.35, rate: 1.4 }); this.cam.boom(e.p, 0.12 + r * 0.11);
@@ -169,7 +170,7 @@ export class Impacts {
   fire(e) {
     const { p, fx, b, s, g } = this, [x, y, z] = e.p, R = e.r, big = clamp01(R / 9), fl = this.floor(x, z), low = y - fl < R * 0.8, dry = this.dry(x, z), at = [x, y, z], few = this.few(); if (low) p.hot(x, z, R * 0.8, R < 4 ? 1.8 : 3 + R);
     const q = this.pieces(at, { k: 6 + R * 1.25, life: 4.4 + big * 2, inner: 0.5, heat: 1.6, cool: 0.42, hot: 1 });
-    fx.boom([x, y + R * 0.16, z], R * 0.84, 0, 0.8 + big * 0.55); fx.flash([x, y + 0.7, z], mul(FIRE, 12 + R * 4.5), 9 + R * 4.4, 0.55 + big * 0.35, 0.04); fx.wave(at, R * 2.5, 0.9 + big * 0.8, 0.5);
+    fx.boom([x, y + R * 0.16, z], R * 0.72, 0, 0.62 + big * 0.14); fx.flash([x, y + 0.7, z], mul(FIRE, 12 + R * 4.5), 9 + R * 4.4, 0.55 + big * 0.35, 0.04); fx.wave(at, R * 2.5, 0.9 + big * 0.8, 0.5);
     b.front(at, { R: R * 1.75, T: 0.26 + big * 0.14, k: 1.1, kind: FRONT.fire, from: R * 0.2 }); if (R > 4) this.rays(at, 10 + R, R * 1.5, 0.16 + R * 0.05, { up: low, T: 0.28, c: [1, 0.5, 0.18], k: 1.1, from: R * 0.15 });
     this.coals([x, Math.max(y, fl + 0.2), z], 4 + R * 2.1, 5 + R * 1.5, 0.05 + R * 0.013, q && !low ? { d: mul(q.v, -1 / (Math.hypot(...q.v) || 1)) } : {});
     p.sparks(x, y, z, (16 + R * 9) * few, [12, 4.6, 1.1], { speed: 9 + R * 2.4, size: 0.04, drag: 1.3, life: 1.2 });
@@ -185,7 +186,7 @@ export class Impacts {
   // Blue fire: it does not blow up, it takes hold. Tongues of it run out over the ground; the stones do the rest.
   blueFire(e) {
     const { p, fx, b, s, g } = this, [x, y, z] = e.p, fl = this.floor(x, z), low = y - fl < 3.5, at = [x, y, z], q = this.pieces(at, { k: 10, life: 4.4, inner: 0.45, heat: 1.5, cool: 0.5, hot: 1 }), r = q ? q.r : 0.5, R = 3 + r * 2.2;
-    fx.boom([x, y + 0.5, z], R * 0.78, 1, 0.95); fx.flash([x, y + 0.6, z], mul(BLUE, 22 + r * 12), 12 + R * 2.5, 0.8, 0.04); fx.wave(at, R * 2.4, 1.1, 0.5); b.front(at, { R: R * 1.5, T: 0.32, k: 1.1, kind: FRONT.blue, from: 0.5 });
+    fx.boom([x, y + 0.5, z], R * 0.70, 1, 0.72); fx.flash([x, y + 0.6, z], mul(BLUE, 22 + r * 12), 12 + R * 2.5, 0.8, 0.04); fx.wave(at, R * 2.4, 1.1, 0.5); b.front(at, { R: R * 1.5, T: 0.32, k: 1.1, kind: FRONT.blue, from: 0.5 });
     this.coals([x, Math.max(y, fl + 0.2), z], 8 + r * 8, 8 + r * 3, 0.06 + r * 0.02, { blue: true, d: q && !low ? mul(q.v, -1 / (Math.hypot(...q.v) || 1)) : [0, 0, 0] }); p.sparks(x, y, z, 34 * this.few(), [2, 6, 12], { speed: 12, size: 0.04, drag: 1.3, life: 1.2 });
     if (low) { const G = [x, fl, z]; const seed = rnd(), turn = rnd() * TAU; b.glow(G, { R: R * 2.1, kind: GLOW.cracks, T: 2.6, c: [0.10, 0.42, 1.2], k: 2, grow: 0.5, seed, turn }); b.glow(G, { R: R * 2.1, kind: GLOW.cracks, T: 34, c: [0.08, 0.40, 1.2], k: 0.8, grow: 0.5, seed, turn }); this.crown(G, 0.5, R * 0.85, 9 + r * 7, 0.9 + r * 0.6, { wait: 0.35, run: 0.5, grow: 0.5, hold: 99, life: 44, light: 7, lean: 0.12 }); b.glow(G, { R: R * 1.8, kind: GLOW.frost, T: 1.6, c: [0.2, 0.55, 1.2], k: 1, grow: 0.5 }); this.surge(G, { from: 0.6, R: R * 2.1, h: 0.2 + r * 0.12, T: 0.8, kind: WAVE.ice, hot: 1.4 }); this.crown(G, 0.8, R * 0.8, 10 + r * 7, 0.7 + r * 0.4, { hold: 1.5, vary: 0.6, v: 4 }); if (this.dry(x, z)) g.traces.scorch(x, z, R, true); }
     else if (y - fl < 9) this.later(1.5, () => { const G = [x, this.floor(x, z), z], c = [0.08, 0.40, 1.2]; b.glow(G, { R: R * 1.8, kind: GLOW.cracks, T: 34, c, k: 1, grow: 0.7 }); b.glow(G, { R: R * 1.7, kind: GLOW.frost, T: 1.6, c: [0.2, 0.55, 1.2], k: 1, grow: 0.6 }); this.crown(G, 0.8, R * 1.05, 10 + r * 7, 0.9 + r * 0.6, { run: 0.5, grow: 0.5, hold: 99, life: 44, light: 7, lean: 0.12 }); if (this.dry(x, z)) g.traces.scorch(x, z, R, true); }); // from a wall or a roof it runs down into the ground
@@ -193,6 +194,44 @@ export class Impacts {
   }
   // It leaps from one stone to the next.
   leap(e) { const [a, c] = [e.a, e.b], d = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], t = 0.16, k = 0.12, g = 13, m = (1 - Math.exp(-k * t)) / k; this.p.tail.put(this.p.now, a[0], a[1], a[2], d[0] / m, (d[1] + g / k * t) / m - g / k + 0, d[2] / m, 0.42, 0.09, 0.2, rnd(), T.blue, 1, 1, 1, 1, k, g, 0.12, t); if (rnd() < 0.3) this.p.sparks(c[0], c[1], c[2], 2, [2, 6, 12], { speed: 3, life: 0.6 }); }
+
+  // ----------------------------------------------------------------------------- from one small one to the next
+
+  // Fire springs over, blue fire too; frost runs along the ground, and a trail of it stays behind.
+  pass(e) {
+    const { p, g, b, s, fx } = this, [x, y, z] = e.p, [X, Y, Z] = e.to, dx = X - x, dz = Z - z, l = Math.hypot(dx, dz) + 0.01, ux = dx / l, uz = dz / l, n = Math.max(2, Math.ceil(l / 0.42)), blue = e.k === K.frostfire;
+    if (e.k !== K.ice) {
+      const t = 0.15, k = 0.12, G = 13, m = (1 - Math.exp(-k * t)) / k; // two tongues, side by side, that meet where they come down
+      for (let i = -1; i < 2; i += 2) { const o = i * 0.14; p.tail.put(p.now, x - uz * o, y + 0.12, z + ux * o, (dx + uz * o) / m, (Y - y + (G / k) * t) / m - G / k, (dz - ux * o) / m, t + 0.34, 0.22, 0.32, rnd(), blue ? T.blue : T.fire, 1, 1, 1, 1, k, G, 0.16, t); }
+      for (let i = 1; i < n; i++) this.later((i / n) * t, () => { const f = i / n, a = x + dx * f + r2(0.2), c = z + dz * f + r2(0.2), h = this.floor(a, c); p.puff(blue ? P.blue : P.flame, a, h + 0.08, c, ux * 0.8, 0.8, uz * 0.8, 0.4 + rnd() * 0.25, 0.17 + rnd() * 0.10, 0.06, { a: 0.95, pull: -1.6, drag: 1.6 }); if (this.dry(a, c)) g.snow.mark(blue ? 1 : 3, a, c, 0.24 + rnd() * 0.14, 0.8, 0.4); });
+      this.later(t, () => { p.sparks(X, Y, Z, 9, blue ? [2, 6, 12] : [12, 4.6, 1.1], { speed: 4.5, life: 0.7, dir: [ux * 0.5, 0.2, uz * 0.5] }); fx.flash([X, Y + 0.2, Z], mul(blue ? BLUE : FIRE, 7), 4.5, 0.3); });
+      s.play('fire_whoosh', { p: e.p, v: 0.42, rate: blue ? 1.15 : 1.45, gap: 0.05, ref: 20 }); return;
+    }
+    for (let i = 0; i <= n; i++) this.later((i / n) * 0.15, () => {
+      const f = i / n, wide = 0.55 + 0.35 * f;
+      for (let q = -1; q < 2; q++) {
+        const o = q * wide * (0.5 + rnd() * 0.35), a = x + dx * f - uz * o, c = z + dz * f + ux * o, h = this.floor(a, c); if (q === 0) { if (this.dry(a, c)) g.snow.mark(1, a, c, wide + 0.35, 0.85, 0.45); if (i % 3 === 1) g.traces.flower(a, c, wide * 1.1); }
+        const L = (0.16 + rnd() * 0.22) * (q ? 1 : 0.7); b.crystal([a, h - 0.05, c], [ux * 0.7 - uz * q * 0.5 + r2(0.3), 1, uz * 0.7 + ux * q * 0.5 + r2(0.3)], L, L * (0.12 + rnd() * 0.06), { grow: 0.09, hold: 3.6 + rnd() * 1.4, life: 6, light: 0.9 });
+      }
+      const a = x + dx * f, c = z + dz * f; p.dot(S.crystal, a, this.floor(a, c) + 0.12, c, ux * 2 + r2(1), 0.9 + rnd(), uz * 2 + r2(1), 0.7, 0.09, 0.02, [1.8, 2.8, 3.4], { drag: 2, pull: 1.4 });
+    });
+    this.later(0.13, () => { b.glow([X, this.floor(X, Z), Z], { R: 1.7, kind: GLOW.frost, T: 0.9, c: COLD, k: 1.2, grow: 0.22 }); fx.flash([X, Y + 0.2, Z], mul(COLD, 5), 4, 0.3); s.play('ice_grow', { p: e.to, v: 0.3, rate: 1.5 + rnd() * 0.3, gap: 0.05, ref: 20 }); });
+  }
+  // One that has caught fire, and one that turns to glass.
+  caught(e, blue) {
+    const [x, y, z] = e.p; this.p.sparks(x, y, z, 10, blue ? [2, 6, 12] : [12, 4.6, 1.1], { speed: 4, life: 0.8 }); this.fx.flash([x, y + 0.2, z], mul(blue ? BLUE : FIRE, 6), 4, 0.3);
+    if (blue) { const G = [x, this.floor(x, z), z]; this.b.glow(G, { R: 1.5, kind: GLOW.cracks, T: 1.6, c: [0.10, 0.42, 1.2], k: 1.6, grow: 0.3 }); this.crown(G, 0.3, 0.75, 6, 0.4, { hold: 1.1, vary: 0.3, v: 2, lean: 0.4 }); this.s.play('ice_grow', { p: e.p, v: 0.4, rate: 1.35, gap: 0.05, ref: 20 }); } else this.s.play('cinder_hop', { p: e.p, v: 0.6, rate: 1.6, gap: 0.04 });
+  }
+  // What goes on burning on the ground: a low wreath of small clear flames round the dark, wet place, and a few inside it. One looks over it and through it.
+  patch(e) {
+    const { p } = this, [x, , z] = e.p, r = e.r, s0 = rnd() * TAU, W = (a) => r * (0.88 + 0.09 * Math.sin(a * 3 + s0) + 0.05 * Math.sin(a * 7 + s0 * 3)), y = this.floor(x, z); let last = this.g.clock, n = 0;
+    this.run(e.T, (f, L) => {
+      const now = this.g.clock, k = smooth(0, 0.07, f) * smooth(1, 0.72, f), dt = clamp(now - last, 0, 0.05); last = now; const far = this.near([x, y, z]);
+      n += dt * (14 + r * 34) * (0.5 + 0.5 * p.quality) * clamp(26 / (far + 6), 0.3, 1);
+      while (n > 1) { n--; const inside = rnd() < 0.16, a = rnd() * TAU, d = inside ? Math.sqrt(rnd()) * r * 0.7 : W(a) + r2(0.16), X = x + Math.cos(a) * d, Z = z + Math.sin(a) * d, s = (0.31 + rnd() * rnd() * 0.30) * (0.55 + 0.45 * k) * (inside ? 0.7 : 1); p.puff(P.flame, X, this.floor(X, Z) + 0.03, Z, r2(0.3), 0.45 + rnd() * 0.6, r2(0.3), 0.42 + rnd() * 0.28, s, s * 0.7, { a: 0.95 * k, pull: -1.2, drag: 1.6 }); if (rnd() < 0.05) p.dot(S.spark, X, this.floor(X, Z) + 0.2, Z, r2(0.8), 1.4 + rnd() * 1.4, r2(0.8), 0.9, 0.022, 0.008, [10, 3.8, 0.9], { pull: -0.8, drag: 0.9, swirl: 2 }); }
+      const w = k * (0.85 + 0.15 * Math.sin(now * 19 + s0)); L.push([x, y + 0.7, z, 4 + r * 1.7, FIRE[0] * 3 * w, FIRE[1] * 3 * w, FIRE[2] * 3 * w]); this.burns = Math.max(this.burns || 0, (0.45 * k) / (1 + (far / 14) ** 1.6));
+    });
+  }
 
   // ------------------------------------------------------------------------------------------ fire and ice
 

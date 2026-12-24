@@ -4,6 +4,7 @@ import R from '@dimforge/rapier3d-simd-compat';
 import { aim as throwAt, at as wayAt, REACH, SPEED } from '../src/game/throw.js';
 import { floorAt, heightAt } from '../src/world/height.js';
 import { MAT } from '../src/world/build.js';
+import { walls } from './walls.mjs';
 
 const { KIND, Sim, ST } = await import(process.env.SIM || '../src/physics/sim.js');
 
@@ -47,6 +48,7 @@ const down = (n) => { const s = at(n), q = sim.structState[s.id]; return `${n}: 
 const order = (c) => { (sim.queue = sim.queue || []).push(c); };
 
 const scenes = {
+  walls() { walls(sim, ST, KIND, order); }, // no invisible wall anywhere
   ride() { // on a big one, down the hill and into the cottage
     for (const [x, z, r0] of [[-2, 58, 2.3], [-6, 82, 1.2]]) {
       sim.reset(); order({ t: 'put', x, z }); run(0.3);
@@ -143,6 +145,20 @@ const scenes = {
         I.mx = I.mz = I.sprint = 0; console.log(`${n.padEnd(8)} ${name.padEnd(5)} ${a.toFixed(1).padStart(4)}: on it ${(on / 60).toFixed(2)} s, ${len.toFixed(1)} m along, up to ${(top - y0).toFixed(1)} m, ends ${(p().y - y0).toFixed(1)} m up`, ['wall', 'wallTop', 'wallJump', 'wallOff', 'land'].map((e) => `${e} ${r.ev[e] || 0}`).join(' '));
       }
     }
+  },
+  grab() { // the scarf on two hundred places of the ground, near and far, from the ground and out of the air: he has to get there, low and unhurt
+    const p = () => sim.pl, I = sim.input, K = sim.skills; let seed = +process.env.SEED || 7; const go = (n, f) => { for (let k = 0; k < n; k++) { if (f && f(k)) break; sim.step(); } }, rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), N = +process.env.N || 200, bad = [], sum = { t: 0, v: 0, high: 0 }; let n = 0, tries = 0;
+    sim.reset(); Object.assign(sim.pl.up, { hook: 1 });
+    while (n < N && tries++ < 4000) {
+      const a = rnd() * 6.283, r = Math.sqrt(rnd()) * 112, x = Math.cos(a) * r, z = Math.sin(a) * r, air = rnd() < 0.4 ? 2 + rnd() * 22 : 0, b = rnd() * 6.283, d = 1.5 + rnd() * 34, tx = x + Math.cos(b) * d, tz = z + Math.sin(b) * d; if (Math.hypot(tx, tz) > 128) continue;
+      const y = floorAt(sim.H, x, z) + 0.05 + air, ty = floorAt(sim.H, tx, tz) + 0.08, eye = [x, y + 1.8, z], w = [tx - eye[0], ty - eye[1], tz - eye[2]], l = Math.hypot(...w); if (l > 38) continue;
+      const u = w.map((v) => v / l), h = sim.world.castRay(new R.Ray({ x: eye[0], y: eye[1], z: eye[2] }, { x: u[0], y: u[1], z: u[2] }), l - 0.4, true, undefined, ((16 << 16) | (1 | 2 | 128 | 256)) >>> 0); if (h) continue; // not to be seen from there
+      if (sim.world.intersectionWithShape({ x, y: y + 1, z }, { x: 0, y: 0, z: 0, w: 1 }, new R.Ball(0.9), undefined, ((16 << 16) | (2 | 128 | 256)) >>> 0)) continue;
+      order({ t: 'put', x, z, y }); go(3); p().vx = p().vy = p().vz = 0; const from = p().y, tap = rnd() < 0.3; n++; order({ t: 'hook', k: 'point', i: -1, x: tx, y: ty, z: tz, n: [0, 1, 0] }); let near = 99, at0 = 0, v = 0, high = -9, hit = 0, sank = 0;
+      go(150, (k) => { if (tap && k === 5) order({ t: 'unhook' }); const q = p(), f = floorAt(sim.H, q.x, q.z), m = Math.hypot(q.x - tx, q.y - ty, q.z - tz); if (!at0) { near = Math.min(near, m); high = Math.max(high, q.y - Math.max(from, ty, f)); if (k > 3 && !K.hook) { at0 = k / 60; v = Math.hypot(q.vx, q.vz); hit = q.vy; } } sank = Math.min(sank, q.y - f); return at0 && k / 60 > at0 + 0.15; });
+      sum.t += at0; sum.v += v; sum.high = Math.max(sum.high, high); if (near > 3 || !at0 || sank < -0.45 || high > 3.2 || hit < -14) bad.push(`(${x.toFixed(1)} ${air.toFixed(1)} ${z.toFixed(1)}) to ${tx.toFixed(1)} ${tz.toFixed(1)}, ${d.toFixed(0)} m: nearest ${near.toFixed(1)}, after ${at0.toFixed(2)} s, ${high.toFixed(1)} m up, ${v.toFixed(0)} m/s, down ${hit.toFixed(0)}, sank ${sank.toFixed(2)}`);
+    }
+    console.log(`${bad.length ? '!! ' : ''}the scarf on the ground: ${n - bad.length} of ${n} get there, ${(sum.t / n).toFixed(2)} s on the way, ${(sum.v / n).toFixed(1)} m/s on arrival, never more than ${sum.high.toFixed(1)} m up`); for (const b of bad.slice(0, 12)) console.log('  ' + b);
   },
   scarf() { // swinging, pulled along, on to a ball in the air, and somebody at the other end
     const p = () => sim.pl, I = sim.input, K = sim.skills, up = () => Object.assign(sim.pl.up, { hook: 1, dive: 1 });
@@ -347,6 +363,18 @@ const scenes = {
     const r = run(6);
     show('twelve cinderlings', r);
     console.log(`  mage health ${sim.pl.hp.toFixed(0)}, ` + sim.foes.map((f) => f.state).join(' '));
+  },
+  elements() { // what one ball of each does to eight and to fourteen of them, and that nothing burns or panics for ever
+    for (const [name, kind, then] of [['fire', KIND.fire], ['ice, then a tap', KIND.ice, 1], ['fire and ice', KIND.shock], ['frostfire', KIND.frostfire]]) for (const n of [8, 14]) {
+      sim.reset(); const x = -20, z = 49, y = heightAt(sim.H, x, z); order({ t: 'put', x, z: 68 }); run(0.1); order({ t: 'clearFoes' });
+      for (let i = 0; i < n; i++) { const a = i * 2.4, r = 1 + Math.sqrt(i) * 1.1; order({ t: 'foe', x: x + Math.cos(a) * r, z: z + Math.sin(a) * r }); }
+      run(0.4); const alive = () => sim.foes.filter((f) => f.state !== 'dead'); order({ t: 'ball', kind, r: 1.5, x, y: y + 7, z: z + 6, vx: 0, vy: -20, vz: -20, dmg: 1, hurled: 3 }); let odd = 0; const each = () => { for (const f of alive()) if (f.doom) odd = Math.max(odd, f.t); };
+      run(1.8, each); const f = then && alive().find((q) => q.state === 'frozen'); if (f) order({ t: 'shot', kind: 0, r: 0.2, x: f.x, y: f.y + 4, z: f.z, vx: 0, vy: -40, vz: 0 });
+      run(6, each); const left = alive(), stuck = left.filter((q) => q.doom).length + sim.patches.length;
+      console.log(`${name}: ${n - left.length} of ${n}, longest burning ${odd.toFixed(1)} s, left burning ${stuck}${n - left.length < n * 0.7 || stuck ? '   <-- wrong' : ''}`);
+    }
+    sim.reset(); order({ t: 'put', x: -20, z: 68 }); for (let i = 0; i < 8; i++) order({ t: 'foe', x: -23 + i, z: 49 }); run(0.4); order({ t: 'ball', kind: KIND.fire, r: 1.5, x: -20, y: heightAt(sim.H, -20, 49) + 4, z: 50, vx: 0, vy: -20, vz: -4, dmg: 1 });
+    run(1); order({ t: 'rewind' }); run(6); console.log(`time runs back over the fire: patches ${sim.patches.length}, burning ${sim.foes.filter((f) => f.state !== 'dead' && f.doom).length}, standing ${sim.foes.filter((f) => f.state !== 'dead').length}`);
   },
   avalanche() {
     order({ t: 'avalanche', x: -10, z: 40, dx: -0.3, dz: -0.95, dmg: 1 });

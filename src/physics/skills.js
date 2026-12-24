@@ -1,7 +1,7 @@
 // What the mage has remembered, as far as bodies are concerned: running along walls, the scarf as a rope, coming down
 // as a snowball, a snowman to be mistaken for, a coat that takes a blow, and all that can be done on top of a ball.
 import { clamp, clamp01, lerp } from '../core/util.js';
-import { floorAt, LAKE } from '../world/height.js';
+import { floorAt, LAKE, STORM } from '../world/height.js';
 import { ALL, B, DT, grp, T_DECOY } from './tags.js';
 
 const ID = { x: 0, y: 0, z: 0, w: 1 };
@@ -18,7 +18,7 @@ export class Skills {
   constructor(sim) { this.s = sim; this.probe = new sim.R.Ball(0.2); this.head = new sim.R.Ball(0.28); this.reset(); }
 
   reset() {
-    this.wall = null; this.wallN = null; this.wallT = 0; this.wallNo = -9; this.hook = null; this.hookT = -9; this.dive = null; this.top = -1e9;
+    this.wall = null; this.wallN = null; this.wallT = 0; this.wallNo = -9; this.hook = null; this.slide = null; this.dive = null; this.top = -1e9;
     this.rode = false; this.coat = 1; this.decoy = null; this.decoyT = 0; this.guard = 1; this.trick = null; this.early = []; this.tapped = -9;
   }
 
@@ -27,8 +27,8 @@ export class Skills {
   order(c) {
     const { s } = this, p = s.pl;
     switch (c.t) {
-      case 'hook': if (p.up.hook && !p.down && s.time - this.hookT > 0.3) this.grab(c); return true;
-      case 'unhook': this.letGo(); return true;
+      case 'hook': if (p.up.hook && !p.down) this.grab(c); return true;
+      case 'unhook': this.loose(); return true;
       case 'dive': this.drop(c); return true;
       case 'decoy': if (p.up.decoy && this.decoyT <= 0 && !p.down) this.leave(c.yaw || 0); return true;
       case 'catch': this.caught(c.id); return true;
@@ -55,9 +55,11 @@ export class Skills {
   // Moves the mage where legs do not: true when one of these has the say.
   move(i, mx, mz, l) {
     const { s } = this, p = s.pl;
-    if (p.dash > 0 || p.down) { if (this.wall) this.off(); if (this.dive) this.dive = null; if (this.hook && this.hook.k !== 'foe') this.letGo(); return false; }
+    if (p.dash > 0 || p.down) { if (this.wall) this.off(); if (this.dive) this.dive = null; this.slide = null; if (this.hook && this.hook.k !== 'foe' && (p.down || !this.hook.late)) this.letGo(); return false; }
+    if (this.hook) this.hook.late = false;
     if (this.dive) return this.fall(i);
     if (this.hook && this.hook.k !== 'foe') return this.swing(i, mx, mz, l);
+    if (this.slide && this.slip(i, mx, mz, l)) return true;
     if (p.up.wall) return this.run(i, mx, mz, l);
     return false;
   }
@@ -139,55 +141,71 @@ export class Skills {
 
   // ----------------------------------------------------------------------------------- the scarf as rope
 
-  // c: { k: 'point' | 'foe' | 'ball' | 'boss', id, i (block it holds on to), x, y, z }
+  // c: { k: 'point' | 'foe' | 'ball' | 'boss', id, i (block it holds on to), x, y, z, n (which way it looks there) }
+  // Whatever it was meant for may be gone by now: then it is the place that counts. It never takes hold of nothing.
   grab(c) {
-    const { s } = this, p = s.pl; this.letGo();
-    const h = { k: c.k, t: 0, x: c.x, y: c.y, z: c.z, id: c.id, i: c.i ?? -1, slack: 0 };
-    if (c.k === 'foe') { const f = s.foes.find((q) => q.id === c.id && q.body); if (!f) return; if (f.state === 'climb') s.letLoose(f, 2); h.o = f; if (f.state !== 'frozen') { f.state = 'dizzy'; f.t = -1.2; } } else {
-      if (c.k === 'ball') { const b = s.balls.find((q) => q.id === c.id && !q.dead); if (!b || b === p.ride) return; h.o = b; }
-      if (c.k === 'boss') { if (!s.boss) return; const a = s.boss.p, k = (h.part = c.id) * 4; h.ox = c.x - a[k]; h.oy = c.y - a[k + 1]; h.oz = c.z - a[k + 2]; }
-      if (h.i >= 0) { h.st = s.st[h.i]; const o = h.i * 7; h.ox = c.x - s.pos[o]; h.oy = c.y - s.pos[o + 1]; h.oz = c.z - s.pos[o + 2]; }
-      if (p.ride) { p.ride.born = s.time; p.ride = null; p.vy = 6; s.ev.push({ e: 'dismount' }); }
-      const dx = c.x - p.x, dy = c.y - p.y - HAND, dz = c.z - p.z, d = Math.hypot(dx, dy, dz) + 0.01; h.len = d;
-      // Level with it, under the feet or right overhead: straight there. In between it is a swing.
-      const e = Math.asin(clamp(dy / d, -1, 1)); h.zip = c.k === 'ball' || e < 0.2 || e > 1.0;
-      if (p.ground) { p.vy = Math.max(p.vy, h.zip ? 3 : 7.5); p.ground = false; p.air = 0.13; }
-      this.wall = null; this.dive = null;
+    const { s } = this, p = s.pl; this.hook = null; this.slide = null;
+    const h = { k: c.k, t: 0, x: c.x, y: c.y, z: c.z, id: c.id, i: c.i ?? -1, slack: 0, overs: 0, up: 0, tall: 0, back: 0 };
+    if (h.k === 'foe') {
+      const f = s.foes.find((q) => q.id === c.id && q.body); if (f) { h.x = f.x; h.y = f.y + 0.5; h.z = f.z; }
+      if (!f || s.stopT > 0) this.place(h); // nothing can be pulled while time stands still: the mage goes there instead
+      else { if (f.state === 'climb') s.letLoose(f, 2); h.o = f; if (f.state !== 'frozen') { f.state = 'dizzy'; f.t = -1.2; } }
     }
-    this.hook = h; s.ev.push({ e: 'hook', p: [h.x, h.y, h.z], k: c.k, zip: h.zip ? 1 : 0, i: h.i });
+    if (h.k !== 'foe') {
+      if (h.k === 'ball') { h.o = s.balls.find((q) => q.id === c.id && !q.dead); if (!h.o || h.o === p.ride) this.place(h); else this.anchor(h); }
+      if (h.k === 'boss') { if (!s.boss) this.place(h); else { const a = s.boss.p, k = (h.part = c.id) * 4; h.ox = c.x - a[k]; h.oy = c.y - a[k + 1]; h.oz = c.z - a[k + 2]; } }
+      if (h.i >= 0) { h.st = s.st[h.i]; const o = h.i * 7; h.ox = c.x - s.pos[o]; h.oy = c.y - s.pos[o + 1]; h.oz = c.z - s.pos[o + 2]; h.at = [c.x, c.y, c.z]; }
+      if (p.ride) { p.ride.born = s.time; p.ride = null; p.vy = 6; s.ev.push({ e: 'dismount' }); }
+      const dx = h.x - p.x, dy = h.y - p.y - HAND, dz = h.z - p.z, d = Math.hypot(dx, dy, dz) + 0.01, e = Math.asin(clamp(dy / d, -1, 1)); h.len = h.d0 = d;
+      h.snow = h.k === 'point' && h.i < 0 && h.y < floorAt(s.H, h.x, h.z) + 0.7;            // the ground itself
+      h.top = h.snow || (h.k === 'point' && h.i >= 0 && (c.n?.[1] ?? 0) > 0.45);             // something to stand on
+      // High up on a wall or in a tree it is a swing. Everything else: straight there; and what is close by, with one hop.
+      h.hop = h.k !== 'ball' && Math.hypot(dx, h.y - p.y - (h.top ? 0 : 0.8), dz) < 3.3 && dy < 1.6; h.zip = h.hop || h.top || h.k === 'ball' || e < 0.2 || e > 1.0 || dy < 3;
+      if (p.ground) { p.vy = Math.max(p.vy, h.snow ? 1.2 : h.zip ? 3 : 7.5); p.ground = false; p.air = 0.13; }
+      h.late = p.dash > 0; this.wall = null; this.dive = null; // out of a snow step: when that is over
+    }
+    this.hook = h; s.ev.push({ e: 'hook', p: [h.x, h.y, h.z], k: h.k, zip: h.zip ? 1 : 0, i: h.i });
   }
+  // From now on it is a place, and nothing that could get lost.
+  place(h) { h.k = 'point'; h.i = -1; h.o = null; }
 
-  letGo(hop) {
-    const { s } = this, h = this.hook, p = s.pl; if (!h) return; this.hook = null; this.hookT = s.time;
-    if (h.k !== 'foe' && !p.ride && !p.down) { p.jumps = 1; if (!hop && !h.zip) { const v = Math.hypot(p.vx, p.vz), k = v > 1 ? Math.min(1.12, 27 / v) : 1; p.vx *= k; p.vz *= k; if (p.vy > -4) p.vy = Math.min(p.vy + 3, 13); } }
-    this.top = p.y; s.ev.push({ e: 'unhook', p: [p.x, p.y, p.z], v: [p.vx, p.vy, p.vz], k: h.k, zip: h.zip ? 1 : 0 });
+  letGo(hop, slide) {
+    const { s } = this, h = this.hook, p = s.pl; if (!h) return; this.hook = null;
+    if (h.k !== 'foe' && !p.ride && !p.down) { p.jumps = 1; const v = Math.hypot(p.vx, p.vz); if (!hop && !h.zip) { const k = v > 1 ? Math.min(1.12, 27 / v) : 1; p.vx *= k; p.vz *= k; if (p.vy > -4) p.vy = Math.min(p.vy + 3, 13); } else if (v > 23) { p.vx *= 23 / v; p.vz *= 23 / v; } }
+    this.top = p.y; s.ev.push({ e: 'unhook', p: [p.x, p.y, p.z], v: [p.vx, p.vy, p.vz], k: h.k, zip: h.zip ? 1 : 0, slide: slide ? 1 : 0 });
   }
+  // The key is up, sooner or later: a pull still gets the mage there, one press, one pull. Only out of a swing he lets go of himself.
+  loose() { const h = this.hook; if (!h) return; if (h.k === 'foe' || h.zip || h.t < 0.62) h.tap = true; else this.letGo(); }
 
-  // Where it holds on now, or false when that is gone.
+  // Where it holds on now. What breaks, flies off or vanishes leaves its place behind.
   anchor(h) {
     const { s } = this;
-    if (h.k === 'ball') { const b = h.o; if (b.dead) return false; h.x = b.x; h.y = b.y + b.r * 0.6; h.z = b.z; return true; }
-    if (h.k === 'boss') { if (!s.boss) return false; const a = s.boss.p, k = h.part * 4; h.x = a[k] + h.ox; h.y = a[k + 1] + h.oy; h.z = a[k + 2] + h.oz; return true; }
-    if (h.i < 0) return true;
-    if (s.st[h.i] !== h.st && s.st[h.i] !== 2) return false; // it has been torn out of the wall
-    const o = h.i * 7; h.x = s.pos[o] + h.ox; h.y = s.pos[o + 1] + h.oy; h.z = s.pos[o + 2] + h.oz; return true;
+    if (h.k === 'ball') { const b = h.o; if (b.dead) return this.place(h); h.x = b.x; h.y = b.y + b.r * 0.6; h.z = b.z; return; }
+    if (h.k === 'boss') { if (!s.boss) return this.place(h); const a = s.boss.p, k = h.part * 4; h.x = a[k] + h.ox; h.y = a[k + 1] + h.oy; h.z = a[k + 2] + h.oz; return; }
+    if (h.i < 0) return;
+    const o = h.i * 7, x = s.pos[o] + h.ox, y = s.pos[o + 1] + h.oy, z = s.pos[o + 2] + h.oz, a = h.at;
+    if ((s.st[h.i] !== h.st && s.st[h.i] !== 2) || !(Math.hypot(x - a[0], y - a[1], z - a[2]) < 3)) return this.place(h);
+    h.x = x; h.y = y; h.z = z;
   }
 
   swing(i, mx, mz, l) {
-    const { s } = this, p = s.pl, h = this.hook; h.t += DT;
-    if (!this.anchor(h)) { this.letGo(); return false; }
+    const { s } = this, p = s.pl, h = this.hook; h.t += DT; this.anchor(h);
     const hand = p.y + HAND, dx = h.x - p.x, dy = h.y - hand, dz = h.z - p.z, d = Math.hypot(dx, dy, dz) + 1e-3;
     if (i.jump) { i.jump = 0; p.vy = Math.max(p.vy, 0) * 0.6 + 8.9; this.letGo(true); s.ev.push({ e: 'jump2', p: [p.x, p.y, p.z], d: [p.vx, p.vz] }); return true; }
+    if (h.hop) return this.hopTo(h, l);
     if (h.t < 0.1) { p.vy -= 12 * DT; return true; } // it is still on its way
-    if (h.zip) {
-      const near = h.k === 'ball' ? h.o.r + 1.3 : 1.7, v = 28;
+    if (h.k === 'ball') {
+      const near = h.o.r + 1.3, v = 28, a = 0.3;
       if (d < near || h.t > 1.7 || h.slack > 5) {
-        if (h.k === 'ball' && d < near + 1.5) { const b = h.o; this.hook = null; this.hookT = s.time; p.ride = b; b.still = 0; b.wave = false; s.ev.push({ e: 'ride', r: b.r, from: [p.x, p.y, p.z] }, { e: 'unhook', p: [p.x, p.y, p.z], v: [0, 0, 0], k: 'ball', zip: 1 }); return true; }
+        if (d < near + 3) { const b = h.o; this.hook = null; p.ride = b; b.still = 0; b.wave = false; s.ev.push({ e: 'ride', r: b.r, from: [p.x, p.y, p.z] }, { e: 'unhook', p: [p.x, p.y, p.z], v: [0, 0, 0], k: 'ball', zip: 1 }); return true; }
         const f = Math.hypot(dx, dz) + 0.1; p.vx = (dx / f) * 6.5; p.vz = (dz / f) * 6.5; p.vy = 8.2; this.letGo(true); return true;
       }
-      const a = 0.3, lead = h.k === 'ball' ? 1 : 0; p.vx = lerp(p.vx, (dx / d) * v + lead * (h.o?.vx || 0), a); p.vy = lerp(p.vy, (dy / d) * v + 1.5 + lead * (h.o?.vy || 0), a); p.vz = lerp(p.vz, (dz / d) * v + lead * (h.o?.vz || 0), a);
+      const b = h.o, k = s.stopT > 0 ? 0 : 1; p.vx = lerp(p.vx, (dx / d) * v + k * (b.vx || 0), a); p.vy = lerp(p.vy, (dy / d) * v + 1.5 + k * (b.vy || 0), a); p.vz = lerp(p.vz, (dz / d) * v + k * (b.vz || 0), a);
       p.air = Math.max(p.air, 0.2); return true;
     }
+    if (h.zip) return this.pull(h, d);
+    if (h.tap && h.t > 0.62) { this.letGo(); return false; }
+    if (h.slack > 7) { h.slack = 0; h.zip = true; return this.pull(h, d); } // a ceiling in between: round it, instead of hanging there
     // A weight on a rope that is hauled in, hard at first.
     if (h.t > 0.35 && (p.ground || p.y + 1 > h.y)) { this.letGo(); return false; }
     h.len = Math.max(2.6, Math.min(h.len, d + 0.3) - (h.t < 0.45 ? 11 : 2.6) * DT);
@@ -200,10 +218,66 @@ export class Skills {
     p.air = Math.max(p.air, 0.2); return true;
   }
 
+  // What is within a few steps: one quick light leap that comes down exactly there.
+  hopTo(h, l) {
+    const { s } = this, p = s.pl, G = 25; if (h.t < 0.06) { p.vy = Math.max(p.vy, 0); return true; }
+    if (!h.go) {
+      const f = Math.hypot(h.x - p.x, h.z - p.z) + 1e-3, short = h.top ? 0 : 0.55, k = Math.max(0, f - short) / f, x = (h.x - p.x) * k, z = (h.z - p.z) * k, y = Math.max(h.top ? h.y + 0.08 : h.y - 1.2, floorAt(s.H, p.x + x, p.z + z)) - p.y; h.T = clamp(0.2 + 0.045 * f + 0.05 * Math.max(0, y), 0.24, 0.42); h.go = h.t;
+      p.vx = x / h.T; p.vz = z / h.T; p.vy = y / h.T + 0.5 * G * h.T;
+    } else p.vy -= G * DT;
+    p.air = Math.max(p.air, 0.2); const t = h.t - h.go; if (t < h.T && !(t > 0.12 && p.ground)) return true;
+    p.vy = Math.min(p.vy, 4); if (l < 0.1) { p.vx *= 0.55; p.vz *= 0.55; } this.letGo(true); return true;
+  }
+
+  // Hauled straight there, fast, and low over the snow: he comes in flat, never into the ground, and is let go at full speed.
+  pull(h, d) {
+    const { s } = this, p = s.pl, H = s.H, dx = h.x - p.x, dz = h.z - p.z, f = Math.hypot(dx, dz) + 1e-3, v = clamp(18 + h.d0 * 0.5, 21, 35), ux = dx / f, uz = dz / f, fl = floorAt(H, p.x, p.z);
+    if (!h.way) { h.way = [ux, uz]; h.near = 1e9; } if (d < h.near - 0.25 || h.up > 0 || h.round || h.back > 0) { h.near = d; h.nearT = h.t; } // gets no nearer: that is near enough
+    const past = dx * h.way[0] + dz * h.way[1] < 0.3 && f < 4;
+    // the feet, not the hand, get to what can be stood on; to a wall it is the hand
+    const ty = h.top ? Math.max(h.y, floorAt(H, h.x, h.z)) + 0.12 : Math.max(h.y - HAND, floorAt(H, h.x, h.z) + 0.15), dy = ty - p.y, rim = Math.hypot(p.x, p.z) > STORM.turn - 0.5 && p.x * ux + p.z * uz > 0;
+    const there = h.top ? (f < 1.5 || past) && Math.abs(dy) < 1.1 : d < 1.7 || (f < 1.45 && Math.abs(dy) < 1.2) || (h.slack > 2 && f < 2.6 && Math.abs(dy) < 1.6);
+    if (there || rim || h.overs > 5 || h.t - h.nearT > 0.6 || h.t > 0.7 + (h.d0 / v) * 1.6 + h.overs * 0.2 + h.tall) {
+      if (h.top && there) { const m = Math.hypot(p.vx, p.vz), q = h.snow ? clamp(m, 7, 21) : Math.min(m, 8), [wx, wz] = m > 4 ? [p.vx / m, p.vz / m] : h.way; if (f > 1 || m > 4) { p.vx = wx * q; p.vz = wz * q; } p.vy = Math.min(p.vy, 0); this.slide = h.snow && q > 7.5 ? { t: 0, off: 0 } : null; this.letGo(true, !!this.slide); return true; }
+      const low = h.y - p.y < 1.3, q = f < 0.35 ? 0 : low ? 11 : 6.5; p.vx = ux * q; p.vz = uz * q; p.vy = low ? 6.2 : 8.2; this.letGo(true); return true;
+    }
+    p.air = Math.max(p.air, 0.2);
+    // Something stands in the way: round it where there is room, else up along it, and out from under what juts out.
+    if (h.slack > 3 || (h.t - h.nearT > 0.28 && !h.round && h.up <= 0 && h.back <= 0)) { h.slack = 0; h.overs++; h.nearT = h.t; h.round = null; if (h.up > 0) { h.up = 0; h.back = 0.14; } else if (h.overs === (dy > 1.2 ? 2 : 1) && (h.round = this.gap(ux, uz, h))) h.aside = clamp(h.round[2] / 20, 0.1, 0.3); else h.up = 0.2; }
+    if (h.round) { h.aside -= DT; p.vx = h.round[0] * 20; p.vz = h.round[1] * 20; p.vy = lerp(p.vy, clamp((fl + 0.35 - p.y) * 9, -1, 9), 0.4); if (h.aside <= 0) h.round = null; return true; }
+    if (h.back > 0) { h.back -= DT; p.vx = -ux * 7; p.vz = -uz * 7; p.vy = lerp(p.vy, -1, 0.3); if (h.back <= 0) h.up = 0.24; return true; }
+    if (h.up > 0) { // to the very top of it, however high
+      h.up -= DT; p.vx = ux * 4; p.vz = uz * 4; p.vy = 13; if (h.up < 0.04 && h.tall < 1.1 && s.world.castRay(new s.R.Ray({ x: p.x, y: p.y + 0.4, z: p.z }, { x: ux, y: 0, z: uz }), 1.3, true, undefined, WALLS)) { h.up += 0.08; h.tall += 0.08; } return true;
+    }
+    let y; if (h.top) y = clamp(dy / Math.max(0.12, (f - 4.5) / v), -v, v); else { const q = Math.hypot(f, dy); y = (dy / q) * v + 1; }
+    // Over every rise of the ground before it comes, down with every slope, and over a fence without losing a step.
+    const m = Math.max(Math.hypot(p.vx, p.vz), v * 0.4); let up = p.y < fl + 0.12 ? 1.5 : -99; for (const k of [0.07, 0.13, 0.2]) { const t = Math.min(m * k, f); up = Math.max(up, (floorAt(H, p.x + ux * t, p.z + uz * t) + 0.32 - p.y) / k); }
+    if (f > 3) { const far = Math.min(m * 0.2, f - 1.5) + 0.5, bar = (e) => s.world.castRay(new s.R.Ray({ x: p.x, y: p.y + e, z: p.z }, { x: ux, y: 0, z: uz }), far, true, undefined, WALLS); if (bar(0.3) || bar(0.9)) { if (!bar(2.1)) up = Math.max(up, 9.5); } }
+    y = clamp(Math.max(y, up), -v, v);
+    const a = 0.32, w = Math.min(Math.sqrt(Math.max(v * v - y * y, v * v * (up > -90 && y === up ? 0.5 : 0.08))), f / 0.045);
+    p.vx = lerp(p.vx, ux * w, a); p.vz = lerp(p.vz, uz * w, a);
+    p.vy = lerp(p.vy, y, p.vy < 0 && y > p.vy ? 0.5 : a); return true;
+  }
+
+  // A way past what is straight ahead, as little out of the way as can be and always to the same side: [x, z, how far it is free]. Null: none.
+  gap(ux, uz, h) {
+    const { s } = this, p = s.pl, m = grp(B.player, B.held | B.chunk | B.boss | B.tree | B.ground), at = { x: p.x, y: p.y + 1, z: p.z }; let best = null, bs = 1.6;
+    for (const a of [0.6, 1, 1.4, 1.75]) for (const e of h.hand ? [h.hand] : [1, -1]) { const c = Math.cos(a), q = Math.sin(a) * e, x = ux * c - uz * q, z = ux * q + uz * c, t = s.world.castShape(at, ID, { x, y: 0, z }, this.head, 0, 5, true, undefined, m), l = t ? t.time_of_impact - 0.35 : 5; if (l > bs) { bs = l + 0.9; best = [x, z, l, e]; } }
+    if (best) h.hand = best[3]; return best;
+  }
+
+  // Let go of low over the snow, he slides on standing, as on skates: steered a little, and the keys take over whenever they want to.
+  slip(i, mx, mz, l) {
+    const p = this.s.pl, o = this.slide, v = Math.hypot(p.vx, p.vz); o.t += DT; o.off = p.ground ? 0 : o.off + 1;
+    if (i.jump || p.ride || v < 7 || o.t > 1.2 || o.off > 7 || (p.ground && i.sprint && l > 0.1)) { this.slide = null; return false; }
+    let x = p.vx / v, z = p.vz / v, along = 0; if (l > 0.1) { const wx = mx / l, wz = mz / l, dot = x * wx + z * wz, a = clamp(Math.atan2(x * wz - z * wx, dot), -3.2 * DT, 3.2 * DT), c = Math.cos(a), q = Math.sin(a), k = x; x = k * c - z * q; z = k * q + z * c; along = clamp01(dot); }
+    const w = v - lerp(24, 10, along) * DT; p.vx = x * w; p.vz = z * w; p.vy = p.ground || p.y - floorAt(this.s.H, p.x, p.z) < 0.7 ? -2 - v * 0.55 : p.vy - 27 * DT; p.skate = true; return true;
+  }
+
   // A cinderling at the end of it, on its way to the mage's feet.
   reel() {
     const { s } = this, h = this.hook, f = h.o, p = s.pl; h.t += DT;
-    if (!f.body || f.state === 'dead' || h.t > 1.1) { this.letGo(); return; }
+    if (!f.body || f.state === 'dead' || h.t > 1.5) { this.letGo(); return; }
     h.x = f.x; h.y = f.y + 0.5; h.z = f.z; if (h.t < 0.1) return;
     const dx = p.x - f.x, dy = p.y + 0.4 - f.y, dz = p.z - f.z, d = Math.hypot(dx, dy, dz) + 0.01;
     if (d < 2.4) { f.body.setLinvel({ x: 0, y: 3.4, z: 0 }, true); if (f.state !== 'frozen') { f.state = 'dizzy'; f.t = -1.3; } s.ev.push({ e: 'hooked', p: [f.x, f.y + 0.5, f.z] }); this.letGo(); return; }
@@ -230,7 +304,7 @@ export class Skills {
   // After the body has moved: m is how far it got.
   moved(m) {
     const { s } = this, p = s.pl;
-    if (this.hook?.zip) { const v = Math.hypot(p.vx, p.vy, p.vz) * DT; this.hook.slack = this.hook.t > 0.2 && Math.hypot(m.x, m.y, m.z) < v * 0.3 ? this.hook.slack + 1 : 0; }
+    if (this.hook && this.hook.k !== 'foe') { const v = Math.hypot(p.vx, p.vy, p.vz) * DT; this.hook.slack = this.hook.t > 0.2 && Math.hypot(m.x, m.y, m.z) < v * 0.3 && (this.hook.zip || v > 2 * DT) ? this.hook.slack + 1 : 0; }
     const d = this.dive; if (!d?.go) return false;
     const want = d.v * DT, got = Math.hypot(m.x, m.y, m.z), ground = p.y < floorAt(s.H, p.x, p.z) + 0.45;
     if (got > want * 0.72 && !ground) return false;

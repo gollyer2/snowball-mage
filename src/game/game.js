@@ -43,6 +43,7 @@ import { Sight } from './sight.js';
 import { Spells } from './spells.js';
 import { Traces } from './traces.js';
 import { Story } from './story.js';
+import { Storm } from './storm.js';
 
 export class Game {
   constructor(canvas, ui) {
@@ -100,7 +101,7 @@ export class Game {
     this.react = new React(this); this.impacts = new Impacts(this); this.flight = new Flight(this);
     const [mage, cinder, boss] = await figures; this.icicles = new Icicles(e, w.H, this.parts, this.sound);
     this.mage = new Mage(this, mage); this.moves = new Moves(this); this.echo = new Echo(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.wrecks = new Wrecks(this, cinder, this.foes.pool[0].a.parts.get('Cinderling_Body').material.uniforms); this.boss = new Boss(this, boss);
-    this.story = new Story(this);
+    this.story = new Story(this); this.storm = new Storm(this, vol);
     this.sound.load();
     step(0.8); performance.mark('built');
     this.snow.warm(); await e.prepare();
@@ -286,6 +287,7 @@ export class Game {
     this.fx.marks.show(G, dt);
     this.stumps.update(); this.shells.update(now); this.blast.update(now);
     this.fx.update(dt, now, e.cam, L);
+    this.storm.update(dt * rate);
     this.parts.update(now);
 
     this.white = damp(this.white, 0, 5, dt); this.glare = damp(this.glare || 0, 0, 0.7, dt); this.hurtK = damp(this.hurtK, 0, 3.2, dt); this.warmth = Math.max(0, this.warmth - dt * 0.07);

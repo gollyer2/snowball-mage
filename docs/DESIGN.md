@@ -92,6 +92,16 @@ They crouch before they leap: half a second in Mage, less in Blizzard. Two attac
 fires that are out. What stays hard is their number, never their toughness (`src/game/hard.js`).
 
 **Old Cinderbelly** is won by looking and by choosing, not by pressing fast.
+- **He gets thirsty.** Every twenty seconds or so he stops, scoops up snow and drinks, and stands still for ten, eight or five
+  seconds by difficulty. This is the moment for everything the mage has.
+- **He has three lives**, one bar each; the three stove doors beside the bar count them. He leaps rarely, never twice in a row,
+  and stands where he came down.
+- **Every kind of magic does something of its own to him.** Ice slows him down to half his speed, and the third full one freezes
+  him solid. Fire leaves embers in his iron: at five a plate bursts off, and the iron there stays soft. Fire and Ice uses up
+  whatever heat or cold is in him in one great crack. Frostfire burns and slows him for eight seconds, and everything else hurts
+  a third more. He can be beaten with only fire or only ice.
+- **He can be stopped in the middle of anything**, a leap too: by a Black Hole, a Deep Freeze, an Ice Spike and any full Ice
+  Snowball. Quickly repeated it holds him for less long, but it always stops him.
 - **Snow Step only saves whoever has rested.** The marks beside the health show it. Used again straight away it is just a
   step, so stepping on and on gets the mage hit.
 - **His stance** is the golden bar under his life. Heavy hits shake it, and when it is full he goes down on one knee and
@@ -100,7 +110,8 @@ fires that are out. What stays hard is their number, never their toughness (`src
   swallowed, and come out again in pieces.
 - **He says what he is about to do** before every blow, he runs at whoever keeps away, and he falls over what he runs into.
 - Three levels change how he thinks: how far ahead he aims, how short his pauses are, how many blows follow each other.
-  Measured with a test player that is as slow as somebody new: four minutes in Mage, with one fall.
+  Measured with a test player that aims late, misses and throws whatever is ready: about two minutes in Mage with everything
+  learned, two with fire alone, just under four with ice alone. Whoever only steps away with Shift loses.
 
 ## The Snowflake (ability tree)
 

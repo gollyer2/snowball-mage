@@ -46,7 +46,7 @@ export class Ui {
     const ticks = Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3 - Math.PI / 2, c = Math.cos(a), s = Math.sin(a); return `M${(50 + c * 11).toFixed(1)} ${(50 + s * 11).toFixed(1)}L${(50 + c * 21).toFixed(1)} ${(50 + s * 21).toFixed(1)}`; }).join('');
     this.hud.innerHTML = `
       <svg class="aim" viewBox="0 0 100 100"><g class="tck" style="transform-origin:50px 50px"><path class="o" d="${ticks}"/><path class="t" d="${ticks}"/></g><circle cx="50" cy="50" r="2.6" fill="#f4f6ff" stroke="#131a38" stroke-width="1.6"/><circle class="cb" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><circle class="c" cx="50" cy="50" r="36" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 50 50)"/><g class="ga"><path class="ga0" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga0" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga0" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga0" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga0" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/><path class="ga1" d="M15.07 81.45A47 47 0 0 1 3.35 44.27"/><path class="ga1" d="M4.20 39.43A47 47 0 0 1 27.93 8.50"/><path class="ga1" d="M32.39 6.42A47 47 0 0 1 71.34 8.12"/><path class="ga1" d="M75.60 10.58A47 47 0 0 1 96.54 43.46"/><path class="ga1" d="M96.97 48.36A47 47 0 0 1 82.05 84.37"/></g></svg>
-      <div class="marks"></div><svg class="grab" viewBox="-20 -20 40 40"><path class="o" d="${RING}"/><path class="t" d="${RING}"/></svg><svg class="got" viewBox="-20 -20 40 40"><circle class="o" r="15"/><circle class="t" r="15"/></svg>
+      <div class="marks"></div><svg class="grab" viewBox="-20 -20 40 40" style="width:calc(var(--u)*2.9);height:calc(var(--u)*2.9);transition:opacity .16s"><path class="o" style="stroke-width:3.4;opacity:.45" d="${HOLD}"/><path class="t" style="stroke-width:1.7" d="${HOLD}"/></svg><svg class="got" viewBox="-20 -20 40 40"><circle class="o" r="15"/><circle class="t" r="15"/></svg>
       <div class="top"><div class="fires">${FIRES.map((f) => `<i class="lit">${edged(f)}</i>`).join('')}</div><div class="goal edge"></div>
         <div class="boss"><b class="big edge">Old Cinderbelly</b><div class="bar"><span class="lives"><i></i><i></i><i></i></span>${BAR}<span class="took big edge"></span></div><div class="bar stance">${BAR}</div></div></div>
       <div class="say"><div class="big edge"></div><p class="edge"></p></div>
@@ -480,9 +480,10 @@ export class Ui {
   spot(x0, y0, z0) { const m = this.g.engine.cam, v = m.matrixWorldInverse.elements, t = Math.tan((m.fov * Math.PI) / 360), z = -(v[2] * x0 + v[6] * y0 + v[10] * z0 + v[14]), d = Math.max(0.05, Math.abs(z)) * t; return [((v[0] * x0 + v[4] * y0 + v[8] * z0 + v[12]) / (d * m.aspect) * 0.5 + 0.5) * innerWidth, (0.5 - ((v[1] * x0 + v[5] * y0 + v[9] * z0 + v[13]) / d) * 0.5) * innerHeight, z]; }
   // What the scarf would grab, and a shot that could be caught.
   hands(dt) {
-    const g = this.g, { pl, powers: w } = g, E = this.e, k = w?.mark, on = k && (k.k !== 'point' || !pl.ground || pl.ride || k.p[1] > pl.y + 1.4 || Math.hypot(k.p[0] - pl.x, k.p[2] - pl.z) > 9) ? this.spot(...k.p) : null, a = on && on[2] > 0 ? 1 : 0;
+    const g = this.g, { pl, powers: w } = g, E = this.e, k = w?.mark, on = k ? this.spot(...k.p) : null, far = k ? Math.hypot(k.p[0] - pl.x, k.p[1] - pl.y - 1, k.p[2] - pl.z) : 0; // not in the way where a step would do as well
+    const a = on && on[2] > 0 ? (far < 5 && k.k === 'point' && pl.ground && !pl.ride && k.p[1] < pl.y + 1.4 ? 0 : 0.9) : 0;
     if (a !== this.last.grab) { this.last.grab = a; E.grab.style.opacity = a; if (a) this.grabAt = null; }
-    if (a) { const q = this.grabAt || (this.grabAt = [on[0], on[1]]), f = 1 - Math.exp(-dt * 28); q[0] += (on[0] - q[0]) * f; q[1] += (on[1] - q[1]) * f; E.grab.style.transform = `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(-50%,-50%) rotate(${((g.time * 40) % 360).toFixed(1)}deg)`; }
+    if (a) { const q = this.grabAt || (this.grabAt = [on[0], on[1]]), f = 1 - Math.exp(-dt * 28); q[0] += (on[0] - q[0]) * f; q[1] += (on[1] - q[1]) * f; E.grab.style.transform = `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(-50%,-50%) scale(${Math.hypot(q[0] - innerWidth / 2, q[1] - innerHeight / 2) < innerHeight * 0.012 ? 1 : 0.62})`; }
     const o = w?.near, p = o ? this.spot(o.x, o.y, o.z) : null, b = p && p[2] > 0 ? 1 : 0; if (b !== this.last.got) { this.last.got = b; E.got.style.opacity = b; }
     if (b) { const d = Math.hypot(o.x - pl.x, o.y - pl.y - 1, o.z - pl.z), v = Math.hypot(o.b[9] - pl.vx, o.b[10], o.b[11] - pl.vz) + 1; E.got.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-50%) scale(${(1 + Math.min(1, d / v / 0.4) * 1.7).toFixed(3)})`; }
   }
@@ -520,7 +521,8 @@ export class Ui {
     if (this.sayLate) { this.sayLate = false; this.say('Two more arms open', 4.5, 'Gravity and time are yours to grow'); }
   }
 }
-const RING = Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3, p = (q, r) => `${(Math.cos(a + q) * r).toFixed(1)} ${(Math.sin(a + q) * r).toFixed(1)}`; return `M${p(-0.27, 12)}A12 12 0 0 1 ${p(0.27, 12)}`; }).join('');
+// Three short threads round the place the scarf will hold on to: between the rays of the crosshair when it is right there, small anywhere else.
+const HOLD = [0, 1, 2].map((i) => { const a = (i * Math.PI * 2) / 3, p = (q, r) => `${(Math.cos(a + q) * r).toFixed(1)} ${(Math.sin(a + q) * r).toFixed(1)}`; return `M${p(-0.33, 13)}A13 13 0 0 1 ${p(0.33, 13)}`; }).join('');
 const ALL = { tabM: true, walk: 9, thrown: true, big: true, tab: true, cast: true, hurl: 9, ride: 9, surge: true, wheel: 9, off: true };
 
 // A bar with hand-cut ends: dark bed, what was just lost, what is left.

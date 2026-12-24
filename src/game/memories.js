@@ -5,7 +5,7 @@ export const SKILLS = {
   wall: { name: 'Wall Run', arm: 'feet', tier: 2, text: 'Jump at a wall and keep running: along it, or straight up and over the top. <kbd>Space</kbd> leaps off.' },
   hush: { name: 'Perfect Dodge', arm: 'feet', tier: 3, text: 'Step away at the last moment and time slows for twice as long. Your next snowball hits twice as hard.' },
   scarf: { name: 'Long Scarf', arm: 'scarf', tier: 1, text: 'Hold <kbd>Space</kbd> in the air to glide on your scarf.' },
-  hook: { name: 'Hook Scarf', arm: 'scarf', tier: 2, text: 'Hold <kbd>R</kbd> and your scarf grabs what you look at. Swing from houses and trees, pull yourself onto a snowball, or pull an enemy to you.' },
+  hook: { name: 'Hook Scarf', arm: 'scarf', tier: 2, text: 'Press <kbd>R</kbd> and your scarf grabs anything you look at. It pulls you over the snow, up onto roofs and onto snowballs, and pulls enemies to you. Hold it to swing from walls and trees.' },
   dive: { name: 'Dive Bomb', arm: 'scarf', tier: 3, text: 'Press <kbd>C</kbd> in the air. Snow packs round you and you come down as the snowball. The higher you were, the harder it hits.' },
   catch: { name: 'Catch', arm: 'hands', tier: 1, text: 'Click just before a shot hits you, and you catch it. The next click throws it back, much harder.' },
   third: { name: 'Third Hand', arm: 'hands', tier: 2, text: 'A second snowball waits beside you and flies along with everything you throw.' },

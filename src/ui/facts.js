@@ -3,21 +3,25 @@
 import { mouse } from './icons.js';
 
 const L = mouse('left'), R = mouse('right'), HURL = 'let go, then turn the wheel', BIG = `Hold ${R}, ${HURL}`, SKY = `Look far away, hold ${R} and let go`;
+
+// What it does to him in the big iron stove: how much of one of his three lives a full one costs, and what else, in a few words.
+const HIM = '<svg viewBox="0 0 24 26" aria-hidden="true" style="flex:none;width:calc(var(--u)*2.1);height:calc(var(--u)*2.3)"><path d="M10 6V1h5v5M3 15a9 8.500 0 0 1 18 0a9 8.500 0 0 1-18 0zM6 22l-1.500 3M18 22l1.500 3" fill="#26316b" stroke="#a9b9ea" stroke-width="1.500" stroke-linecap="round"/><path d="M7 11l3 1.500M17 11l-3 1.500" stroke="#ffc46b" stroke-width="1.600" stroke-linecap="round"/><path d="M7.500 16h9a4.500 3.600 0 0 1-9 0z" fill="#ff9a3c"/></svg>';
+const him = (n, what) => `<span style="display:flex;align-items:center;gap:calc(var(--u)*.7)">${HIM}<b style="font-size:calc(var(--u)*2);line-height:1;color:#fff;white-space:nowrap">&minus;${n} %</b><span style="line-height:1.15">${what}</span></span>`;
 export const FACTS = {
   hands: { walls: 2, foes: 2, good: 'Good against groups. It rolls them up and carries them off.', pair: ['heavy', 'Bigger and heavier at once.'], how: `Hold ${L}, ${HURL}` },
   flurry: { walls: 1, foes: 2, good: 'Good against one tough enemy. All twenty hit the same spot.', pair: ['zero', 'Twenty taps on whatever is frozen.'], how: `${R} sends all twenty where you look` },
   avalanche: { walls: 4, foes: 4, good: 'Good against whole crowds coming at you.', pair: ['glacier', 'Frozen walls shatter under it.'], how: `${R} smashes it into the ground in front of you` },
-  hail: { walls: 3, foes: 2, good: 'Good against whoever hides behind a wall.', pair: ['cinder', 'Frost, then fire. That cracks Old Cinderbelly.'], how: `${BIG}. Then hit the same place again` },
-  glacier: { walls: 4, foes: 3, good: 'Good against houses. It breaks them from below.', pair: ['avalanche', 'What still stands is frozen, and shatters.'], how: BIG },
-  zero: { walls: 5, foes: 5, good: 'Good against stone, and against any number of enemies.', pair: ['flurry', 'Twenty taps, and all of it comes down.'], how: `${BIG}. Then tap it with ${L}` },
-  cinder: { walls: 3, foes: 4, good: 'Good against wood. The fire spreads.', pair: ['hail', 'Frost, then fire. That cracks Old Cinderbelly.'], how: BIG },
+  hail: { walls: 3, foes: 4, good: him(3, 'slows him, 3 = frozen'), pair: ['cinder', ''], how: `${BIG}. Then hit the same place again` },
+  glacier: { walls: 4, foes: 5, good: him(8, 'pins him 1&ndash;2 s'), pair: ['avalanche', ''], how: BIG },
+  zero: { walls: 5, foes: 5, good: him(8, 'freezes him 2&ndash;3 s'), pair: ['flurry', ''], how: `${BIG}. Then tap it with ${L}` },
+  cinder: { walls: 3, foes: 5, good: him(5, '5 embers = armour melts'), pair: ['hail', ''], how: BIG },
   keg: { walls: 4, foes: 5, good: 'Good against enemies that stand far apart.', pair: ['echo', 'Twelve small ones instead of six.'], how: BIG },
-  comet: { walls: 5, foes: 5, good: 'Good against thick stone. Nothing it hits stays up.', pair: ['hole', 'Nobody can run from it any more.'], how: SKY },
-  shock: { walls: 4, foes: 5, good: 'Good against crowds. They freeze first, so nobody gets away.', pair: ['decoy', 'They all gather round the snowman.'], how: BIG },
-  frostfire: { walls: 4, foes: 2, good: 'Good against big buildings. Enemies hardly mind it.', pair: ['hands', 'The bigger it is, the further it burns.'], how: BIG },
-  hole: { walls: 5, foes: 5, good: 'Good against everyone. It swallows the small ones and holds Old Cinderbelly fast.', pair: ['comet', 'Nobody can run from it any more.'], how: BIG },
+  comet: { walls: 5, foes: 5, good: him(15, 'one blow, all at once'), pair: ['hole', ''], how: SKY },
+  shock: { walls: 4, foes: 5, good: him('9&ndash;20', '&times;2 if he is hot or cold'), pair: ['decoy', ''], how: BIG },
+  frostfire: { walls: 4, foes: 5, good: him(12, 'in 8 s, +33 % from everything'), pair: ['hands', ''], how: BIG },
+  hole: { walls: 5, foes: 5, good: him(18, 'holds him, eats his armour'), pair: ['comet', ''], how: BIG },
   heavy: { walls: 4, foes: 3, good: 'Good against houses, and when enemies are all around you.', pair: ['hands', 'The bigger the ball, the further the ground jumps.'], how: `Hold ${L}, ${HURL}` },
-  moon: { walls: 5, foes: 5, good: 'Good against everything you can see.', pair: ['rewind', 'Puts it all back, so you can do it again.'], how: SKY },
+  moon: { walls: 5, foes: 5, good: him(21, 'the hardest blow there is'), pair: ['rewind', ''], how: SKY },
   breath: { good: 'Good when you are surrounded.', pair: ['flurry', 'All twenty wait in the air, then land at once.'], how: `${R} stops time. Throw something, then press ${R} again` },
   rewind: { good: 'Good when nothing is left to break.', pair: ['moon', 'Puts it all back, so you can do it again.'], how: `Break something, then press ${R}` },
   echo: { good: 'Good with everything that explodes.', pair: ['keg', 'Twelve small ones instead of six.'], how: 'Throw anything at all' },

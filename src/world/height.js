@@ -7,7 +7,8 @@ import { angleDelta, clamp, clamp01, fbm2, lerp, noise2, ridge2, smooth } from '
 export const GRID = 385;          // samples per side
 export const HALF = 192;          // metres from the centre to the edge
 export const CELL = 1;            // metres between samples
-export const PLAY_RADIUS = 132;   // the mage is turned back softly beyond this
+export const PLAY_RADIUS = 132;   // the stove does not go beyond this
+export const STORM = { turn: 165, back: 152 }; // how far out in the white the mage is turned round, and where he comes out of it
 // Towards the sun: low, ahead and to the left of where the game begins.
 export const SUN = [-0.761, 0.2588, -0.595];
 const SUN_AZ = Math.atan2(SUN[0], SUN[2]);

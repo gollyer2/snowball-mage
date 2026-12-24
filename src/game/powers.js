@@ -7,13 +7,14 @@ import { C, P, S, WHITE } from '../render/particles.js';
 import { Rope } from '../render/rope.js';
 import { M } from '../render/shell.js';
 import { Snowman } from '../render/snowman.js';
+import { heightAt, LAKE, overLake, STORM } from '../world/height.js';
 import { K } from './kinds.js';
 import { Lock } from './lock.js';
 
 const R = Math.random, r2 = (k) => (Math.random() - 0.5) * k, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const SHINE = [1.9, 2.5, 3.2], PALE = [1.7, 1.9, 2.2], COLD = [1.6, 2.8, 4.2], WARM = [4.2, 1.7, 0.45], ICE = [0.55, 0.85, 1];
 const USED = { wall: 'wall', hook: 'hook', dive: 'dive', caught: 'catch', decoy: 'decoy', ballHop: 'hop', trick: 'trick' };
-const FLY = 0.1, BACK = 0.28, REACH = 32; // seconds the scarf needs to get there, and to come back · how far it goes
+const FLY = 0.1, BACK = 0.28, REACH = 38; // seconds the scarf needs to get there, and to come back · how far it goes
 const SHELL = 1.05, PACK = 0.2;           // the ball round the mage: how thick, how long it takes to close
 const HELD = 0.125;                       // the snowball beside the shoulder
 const HAND = 1.45;                        // where the simulation holds the scarf, above the feet
@@ -42,7 +43,7 @@ export class Powers {
 
   fresh() {
     this.rope.hide(); for (const t of this.tails) t.hide(); this.man.clear(); this.line = this.bomb = this.held = this.mark = this.near = null; this.third = { b: ball(HELD), k: 0, go: 0, back: 0 };
-    for (const o of this.ring) { o.pop = 0; this.cut(o); } this.cut(this.third.b); this.pose.k = 0; this.pose.on = false; this.tilt = 0; this.sharp = 0; this.beat = { t: 0, n: 0, k: 0, on: 0 }; this.hp = 100; this.coat = 0; this.look = 0; this.turn = 0; this.spun = 0; this.wait = 0; this.fan = 0; this.inside(false); this.gear(false);
+    for (const o of this.ring) { o.pop = 0; this.cut(o); } this.cut(this.third.b); this.pose.k = 0; this.pose.on = false; this.tilt = 0; this.sharp = 0; this.beat = { t: 0, n: 0, k: 0, on: 0 }; this.hp = 100; this.coat = 0; this.look = 0; this.turn = 0; this.spun = 0; this.last = -1; this.inside(false); this.gear(false);
   }
 
   has(id) { return this.g.mem.has(id); }
@@ -57,12 +58,10 @@ export class Powers {
 
   // -------------------------------------------------------------------------------------------- the keys
 
-  // The scarf: taken hold of something as long as the key is down.
+  // The scarf: taken hold of something as long as the key is down. There is always something.
   grab() {
-    const { g } = this, { pl } = g; if (!this.has('hook') || pl.down || this.line?.mode === 'on' || g.clock < this.wait) return;
-    const t = this.find(true); if (t) { const [x, y, z] = t.p; g.physics.send({ t: 'hook', k: t.k, id: t.id, i: t.i ?? -1, x, y, z }); this.grip = t.n; this.pulling = true; this.wait = g.clock + 0.3; return; }
-    // nothing there: it cracks like a whip and comes back
-    const d = g.camera.dir; this.line = { mode: 'miss', t: g.clock, d: [...d], L: 9 + R() * 2, b: V(), tip: null, hum: 0 }; this.gear(true); this.wait = g.clock + 0.55; this.m.act('Catch'); this.s.play('twirl', { v: 0.45, rate: 1.35, clear: true }); this.g.ui?.nudge?.('Nothing there for the scarf to hold on to.');
+    const { g } = this; if (!this.has('hook') || g.pl.down) return;
+    const { k, id, i = -1, p: [x, y, z], n } = this.find(); g.physics.send({ t: 'hook', k, id, i, x, y, z, n }); this.grip = n; this.pulling = true;
   }
   let() { if (this.pulling) { this.pulling = false; this.g.physics.send({ t: 'unhook' }); } }
   dive() { const { g } = this; if (!this.has('dive') || g.pl.ground || g.pl.ride || g.pl.down) return; const p = g.spells.aim().p; g.physics.send({ t: 'dive', x: p[0], y: p[1], z: p[2] }); }
@@ -101,23 +100,53 @@ export class Powers {
 
   // --------------------------------------------------------------------------------- what the scarf could take
 
-  // Snowballs, enemies, then what the eye rests on, then something high up near by. now: all at once.
-  find(now) {
-    const { g } = this, { pl, camera: c } = g, e = g.engine.cam.position, d = c.dir, hx = pl.x, hy = pl.y + HAND, hz = pl.z; let best = null, bs = 1;
-    const look = (x, y, z, r, far, wide, f) => { const ex = x - e.x, ey = y - e.y, ez = z - e.z, l = Math.hypot(ex, ey, ez) + 1e-3, w = Math.hypot(x - hx, y - hy, z - hz); if (w > far || w < r + 1.6) return; const co = (ex * d[0] + ey * d[1] + ez * d[2]) / l, a = Math.acos(clamp(co, -1, 1)), s = a / (wide + r / l) + w * 0.004; if (s < bs) { bs = s; best = f(); } };
-    if (!pl.ride) for (const o of g.balls.map.values()) { const b = o.b; if (b[13] === 1 && o.r > 0.6) look(o.x, o.y, o.z, o.r, 45, 0.03, () => ({ k: 'ball', id: o.id, p: [o.x, o.y + o.r * 0.6, o.z] })); }
-    for (const [id, f] of g.foes?.by || []) { if (f.now?.[5] === 4) continue; look(f.x, f.y + 0.45, f.z, 0.55, 26, 0.045, () => ({ k: 'foe', id, p: [f.x, f.y + 0.5, f.z] })); }
-    if (g.boss?.on || g.boss?.still) for (let k = 0; k < 15; k++) { const w = g.boss.where(k); if (!w) continue; const [, p, r] = w; look(p[0], p[1], p[2], r, 40, 0.01, () => { const x = hx - p[0], y = hy - p[1], z = hz - p[2], l = Math.hypot(x, y, z) || 1, q = (r * 0.92) / l; return { k: 'boss', id: k, p: [p[0] + x * q, p[1] + y * q, p[2] + z * q] }; }); }
-    if (best) return best;
-    // walls, roofs, trees: along the line of sight, then round about it, a few at a time
-    const y = c.yaw, rx = Math.cos(y), rz = -Math.sin(y), ux = d[1] * rz, uy = d[2] * rx - d[0] * rz, uz = -d[1] * rx, skip = Math.max(0, c.dist - 0.4), rays = this.rays || (this.rays = [[0, 0], ...Array.from({ length: 15 }, (_, i) => { const r = 0.045 + 0.21 * Math.sqrt((i + 0.5) / 15), a = i * 2.39996; return [Math.cos(a) * r, Math.sin(a) * r + 0.05]; })]), got = this.got || (this.got = rays.map(() => null));
-    const one = (i) => {
-      const [a, b] = rays[i], x = d[0] + rx * a + ux * b, Y_ = d[1] + uy * b, z = d[2] + rz * a + uz * b, l = Math.hypot(x, Y_, z), vx = x / l, vy = Y_ / l, vz = z / l, ox = e.x + vx * skip, oy = e.y + vy * skip, oz = e.z + vz * skip, h = g.sight.cast(ox, oy, oz, vx, vy, vz, REACH + 6, 0.02); got[i] = null; if (h.i < 0 || h.t >= REACH + 5.9) return;
-      const p = [ox + vx * h.t, oy + vy * h.t, oz + vz * h.t], w = Math.hypot(p[0] - hx, p[1] - hy, p[2] - hz); if (w > REACH || w < 2.6 || g.world.rad?.[h.i] < 0.12) return; const st = g.blocks.state[h.i]; if (st === 1 || st === 5) return;
-      got[i] = { k: 'point', i: h.i, p, n: g.sight.side(h.i, p), s: Math.hypot(a, b) * 3.2 - clamp((p[1] - hy) * 0.05, -0.4, 0.5) };
+  // Always something, never null. What the eye rests on, if the scarf can reach it, whatever it is; only when it rests on nothing,
+  // something close beside; and else the farthest place that way. The mark on the screen asks the same, so it is never wrong.
+  find() {
+    const { g } = this, { pl, camera: c } = g, e = g.engine.cam.position, [dx, dy, dz] = c.dir, hx = pl.x, hy = pl.y + HAND, hz = pl.z, s0 = Math.max(0, c.dist - 0.4), ox = e.x + dx * s0, oy = e.y + dy * s0, oz = e.z + dz * s0;
+    // how far the line of sight stays within reach
+    const wx = ox - hx, wy = oy - hy, wz = oz - hz, b = wx * dx + wy * dy + wz * dz, q = b * b - (wx * wx + wy * wy + wz * wz) + REACH * REACH, far = q > 0 ? Math.max(0.1, Math.sqrt(q) - b) : 0.1;
+    const h = g.sight.cast(ox, oy, oz, dx, dy, dz, far, 0), i = h.i; let t = h.t, best = null, near = null, ns = 0.13;
+    if (t < far - 1e-3) { const p = [ox + dx * t, oy + dy * t, oz + dz * t]; best = i >= 0 ? this.piece(i, p) : { k: 'point', i: -1, p, n: this.lie(p) }; }
+    // Balls, enemies and the stove are round enough: on them, or just beside them.
+    const look = (x, y, z, r, wide, f) => {
+      const X = x - ox, Y_ = y - oy, Z_ = z - oz, u = X * dx + Y_ * dy + Z_ * dz; if (u < 0 || Math.hypot(x - hx, y - hy, z - hz) > REACH + r) return;
+      const m = Math.sqrt(Math.max(0, X * X + Y_ * Y_ + Z_ * Z_ - u * u)); if (m < r) { const v = u - Math.sqrt(r * r - m * m); if (v < t) { t = Math.max(v, 0); best = f(t); } return; }
+      const s = (m - r) / (u + 1); if (s < wide && s < ns) { ns = s; near = () => f(u - 0.3 * r); }
     };
-    one(0); if (got[0]) return got[0]; if (now) for (let i = 1; i < rays.length; i++) one(i); else for (let k = 0; k < 3; k++) one(1 + (this.fan = (this.fan + 1) % (rays.length - 1)));
-    for (const q of got) if (q && q.i >= 0 && g.blocks.state[q.i] < 3 && (!best || q.s < best.s)) best = q; return best;
+    for (const o of g.balls.map.values()) if (o.b[13] === 1 && !(pl.ride && o.id === pl.id)) look(o.x, o.y, o.z, Math.max(o.r, 0.3), 0.07, () => ({ k: 'ball', id: o.id, p: [o.x, o.y + o.r * 0.6, o.z] }));
+    for (const [id, f] of g.foes?.by || []) if (f.now?.[5] !== 4 && f.x !== undefined) look(f.x, f.y + 0.45, f.z, 0.62, 0.08, () => ({ k: 'foe', id, p: [f.x, f.y + 0.5, f.z] }));
+    if (g.boss?.on || g.boss?.still) for (let k = 0; k < 15; k++) { const w = g.boss.where(k); if (!w) continue; const [, c0, r] = w; look(c0[0], c0[1], c0[2], r, 0.04, (v) => { const x = ox + dx * v - c0[0], y = oy + dy * v - c0[1], z = oz + dz * v - c0[2], l = Math.min(1, r / (Math.hypot(x, y, z) || 1)); return { k: 'boss', id: k, p: [c0[0] + x * l, c0[1] + y * l, c0[2] + z * l] }; }); }
+    if (best) return best;
+    return near ? near() : this.beside(ox, oy, oz, dx, dy, dz) || this.under(ox, oy, oz, dx, dy, dz, far);
+  }
+  // A place on a piece. A tree is nothing to stand on.
+  piece(i, p) { const s = this.g.world.shape[i]; return { k: 'point', i, p, n: s >= 32 && s < 40 ? [0, 0, 0] : this.g.sight.side(i, p) }; }
+  // Which way the snow lies there.
+  lie(p) { const H = this.g.world.H, e = 0.5, x = (heightAt(H, p[0] - e, p[2]) - heightAt(H, p[0] + e, p[2])) / (2 * e), z = (heightAt(H, p[0], p[2] - e) - heightAt(H, p[0], p[2] + e)) / (2 * e), l = Math.hypot(x, 1, z); return [x / l, 1 / l, z / l]; }
+  // What stands closest to the line of sight without touching it, seen from the eye; higher up counts a little more.
+  beside(ox, oy, oz, dx, dy, dz) {
+    const { g } = this, { pl } = g, { cur: C, rad: R_, state: S_, n } = g.blocks, L = [], hy = pl.y + HAND, W = 0.15;
+    for (let i = 0; i < n; i++) {
+      const s = S_[i]; if (s === 1 || s === 2 || s === 4 || s === 6 || s === 7) continue; const x = C[i * 3] - ox, y = C[i * 3 + 1] - oy, z = C[i * 3 + 2] - oz, u = x * dx + y * dy + z * dz; if (u < 2 || u > REACH) continue;
+      const m = Math.sqrt(Math.max(0, x * x + y * y + z * z - u * u)) - R_[i] * 0.6; if (m > u * W || Math.hypot(C[i * 3] - pl.x, C[i * 3 + 1] - hy, C[i * 3 + 2] - pl.z) > REACH - 0.5) continue;
+      const v = m / u - clamp((C[i * 3 + 1] - hy) * 0.003, -0.02, 0.05) - (i === this.last ? 0.012 : 0); if (L.length < 4 || v < L[L.length - 1][0]) { L.push([v, i, u]); L.sort((a, b) => a[0] - b[0]); if (L.length > 4) L.pop(); }
+    }
+    for (const [, i, u] of L) {
+      const x = C[i * 3] - ox, y = C[i * 3 + 1] - oy, z = C[i * 3 + 2] - oz, l = Math.hypot(x, y, z), h = g.sight.cast(ox, oy, oz, x / l, y / l, z / l, l + 1, 0); if (h.i < 0 || h.t > l + 0.9) continue;
+      const p = [ox + (x / l) * h.t, oy + (y / l) * h.t, oz + (z / l) * h.t]; if (Math.hypot(p[0] - pl.x, p[1] - hy, p[2] - pl.z) > REACH) continue; void u; this.last = i; return this.piece(h.i, p);
+    }
+    return null;
+  }
+  // Into the sky, or farther than it goes: the farthest place that way it does reach, on whatever lies below the line of sight.
+  under(ox, oy, oz, dx, dy, dz, far) {
+    const { g } = this, { pl, world: w } = g, yaw = g.camera.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw), hy = pl.y + HAND, flat = Math.hypot(dx, dz), L = Math.max(flat * far, 12), floor = (x, z) => { const h = heightAt(w.H, x, z) + 0.08; return h < LAKE.level && overLake(x, z) ? LAKE.level : h; };
+    for (let u = 1; u > 0.03; u -= 0.05) {
+      const x = pl.x + fx * L * u, z = pl.z + fz * L * u, y = floor(x, z); if (Math.hypot(x, z) > STORM.turn && u > 0.2) continue; if (Math.hypot(x - pl.x, y - hy, z - pl.z) > REACH) continue;
+      const top = Math.max(y + 0.5, Math.min(oy + (dy / Math.max(flat, 0.2)) * L * u, hy + REACH)), h = g.sight.cast(x, top, z, 0, -1, 0, top - y + 0.5, 0), p = [x, top - h.t, z];
+      if (h.i >= 0 && Math.hypot(x - pl.x, p[1] - hy, z - pl.z) <= REACH) return this.piece(h.i, p); return { k: 'point', i: -1, p: [x, y, z], n: this.lie([x, y, z]) };
+    }
+    const k = far * 0.6; return { k: 'point', i: -1, p: [ox + dx * k, oy + dy * k, oz + dz * k], n: [0, 1, 0] }; // high over everything: the air itself
   }
 
   // ------------------------------------------------------------------------------------ the body, and all round it
@@ -137,7 +166,9 @@ export class Powers {
       else { U.set(nx * 0.68, 0.733, nz * 0.68); F.set(pl.vx, pl.vy * 0.55, pl.vz); B.set(-nx * 0.3, 0, -nz * 0.3); o.v = this.g.speed; }
     } else if (pl.hook && pl.hook !== 3 && this.line?.mode === 'on') {
       clip = 'Swing'; const b = this.line.b; U.set(b.x - pl.x, b.y - pl.y - HAND, b.z - pl.z).normalize(); if (pl.hook !== 1) U.addScaledVector(Y, 0.95).normalize(); if (pl.hook === 1) F.set(pl.vx, pl.vy, pl.vz).multiplyScalar(0.12).add(D.set(fx * 0.5, 0, fz * 0.5)); else F.set(pl.vx, pl.vy, pl.vz);
-      A.copy(this.reach); B.set(0, HAND, 0);
+      // Pulled along the ground: stretched out flat behind the hand, close over the snow, never head first into it.
+      const low = pl.hook === 2 ? clamp01((pl.y + 1.3 - b.y) / 1.2) * clamp01(2.2 - (pl.y - heightAt(this.g.world.H, pl.x, pl.z))) : 0; if (low > 0) { U.y = Math.max(U.y, 0.42 * low); U.normalize(); }
+      A.copy(this.reach); B.set(0, HAND - 0.42 * low, 0);
     } else if (pl.ride && pl.trick) {
       const u = pl.trickT, e = lerp(u, smooth(0, 1, u), 0.45), k = pl.trick, up = Math.sin(Math.PI * u); quick = 1;
       if (k < 3) { clip = 'Tuck'; over((k === 1 ? 1 : -1) * TAU * e); A.set(0, 0.92, 0); B.set(0, 0.92 + 0.62 * up, 0); }
@@ -157,19 +188,20 @@ export class Powers {
 
   // Every frame, when the figure stands where it stands.
   update(dt, L) {
-    const { g } = this, { pl } = g, now = g.clock; if (g.reversed) { this.line = null; this.rope.hide(); this.gear(false); return; }
+    const { g } = this, { pl } = g, now = g.clock; this.at = (this.at || 0) + dt; if (g.reversed) { this.line = null; this.rope.hide(); this.gear(false); return; }
     this.thread(dt); this.steps(); this.hand(g.portrait.on ? g.dt : dt); this.fire(dt, L); this.robe(dt); this.heart(dt, L);
     // something flies past the ears
     const v = Math.hypot(pl.vx, pl.vy, pl.vz); if ((pl.hook === 1 || pl.hook === 2 || pl.hook === 4 || pl.dive === 2) && v > 13) g.leaps.rush = Math.max(g.leaps.rush, 0.24);
     if (this.sharp > 0) { this.sharp -= dt; if (this.sharp > 0) { const [x, y, z] = this.m.tipAt(), a = now * 9; for (const i of [0, 1]) this.p.dot(S.crystal, x + Math.cos(a + i * Math.PI) * 0.16, y + r2(0.08), z + Math.sin(a + i * Math.PI) * 0.16, pl.vx * 0.9, 0.5, pl.vz * 0.9, 0.22, 0.05, 0.01, SHINE, { pull: 0, drag: 1 }); L.push([x, y, z, 6, 1.6, 2.8, 4.2]); } }
     // what a key would do right now
-    this.tick = (this.tick || 0) + dt; if (this.tick > 0.03 || !this.mark) { this.tick = 0; this.mark = g.playing && !pl.hook && !this.line && !pl.down && !pl.dive && this.has('hook') && !g.spells.carry.on && g.spells.charge <= 0 ? this.find(false) : null; }
+    this.tick = (this.tick || 0) + dt; if (this.tick > 0.03 || !this.mark) { this.tick = 0; this.mark = g.playing && !pl.hook && !pl.down && !pl.dive && this.has('hook') && !g.spells.carry.on && g.spells.charge <= 0 ? this.find() : null; }
     this.near = this.has('catch') && !this.held && !pl.down ? this.coming() : null;
   }
 
   // The scarf out of the hand and back.
   thread(dt) {
-    const l = this.line, { g } = this, { pl } = g, now = g.clock; if (!l) { this.rope.hide(); this.gear(false); return; }
+    const l = this.line, { g } = this, { pl } = g, now = this.at; if (!l) { // a clock of its own: the scarf flies on while time stands still
+      this.rope.hide(); this.gear(false); return; }
     const h = this.place(this.left); let t = now - l.t; if (t < -0.4 || pl.dive) { this.unline(); return; } t = Math.max(t, 0);
     if (l.mode === 'out' || l.mode === 'on') { if (pl.hook) l.b.set(pl.hx, pl.hy, pl.hz); else if (t > 0.35) { this.home(l); t = 0; } }
     if (l.mode === 'out') { const u = clamp01(t / FLY), e = u ** 0.8, b = [lerp(h[0], l.b.x, e), lerp(h[1], l.b.y, e) + Math.sin(u * Math.PI) * 0.35, lerp(h[2], l.b.z, e)]; this.rope.show(h, b, { coil: 0.42 * (1 - u * 0.6), turn: t * 52, loose: 1, twist: 1.2, wide: 0.15 }); this.tip(l, b, dt); if (u >= 1) this.latch(l); return; }
@@ -177,24 +209,19 @@ export class Powers {
       const a = Math.max(0, now - l.on), b = [l.b.x, l.b.y, l.b.z], d = Math.hypot(b[0] - h[0], b[1] - h[1], b[2] - h[2]), v = Math.hypot(pl.vx, pl.vy, pl.vz);
       this.rope.show(h, b, { hum: (0.03 + 0.021 * Math.min(d, 14)) * Math.exp(-a * 5.5) + clamp01(v / 25) * 0.012, beat: a * 52, sag: pl.hook === 1 ? 0.012 * d * (1 - clamp01(v / 16)) : 0, twist: 0.35 + 1.1 * Math.exp(-a * 7), tight: 1, wide: 0.165 }); this.tip(l, b, dt); l.last = b; return;
     }
-    if (l.mode === 'miss') {
-      const u = t < 0.13 ? 1 - (1 - t / 0.13) ** 2 : 1 - smooth(0, 1, (t - 0.13) / 0.27), d = l.d, k = l.L * Math.max(u, 0); if (t > 0.4) { this.unline(); return; }
-      if (t > 0.13 && !l.crack) { l.crack = true; const p = [h[0] + d[0] * k, h[1] + d[1] * k, h[2] + d[2] * k]; this.p.burst(p[0], p[1], p[2], 0.16, { n: 3, lumps: 6, glints: 10 }); this.s.play('hit_snow', { p, v: 0.35, rate: 1.5 }); }
-      this.rope.show(h, [h[0] + d[0] * k, h[1] + d[1] * k - (t > 0.13 ? (t - 0.13) * 5 : 0), h[2] + d[2] * k], { coil: 0.2 + 0.5 * clamp01(t / 0.3), turn: t * 44, loose: 1, twist: 1.4 }); return;
-    }
     const u = t / BACK; if (u >= 1) { this.unline(); return; } const e = u * u, b = l.from; this.rope.show(h, [lerp(b[0], h[0], e), lerp(b[1], h[1], e) - Math.sin(u * Math.PI) * 0.5, lerp(b[2], h[2], e)], { coil: 0.55 * Math.sin(u * Math.PI) + 0.1, turn: 3 + t * 40, loose: 1, twist: 1.4, wide: 0.165 * (1 - 0.5 * u) });
   }
   tip(l, b, dt) { const q = l.tip; if (!q) return; const n = this.grip && l.k === 'point' && l.mode === 'on' ? this.grip : null; q.x = b[0] + (n ? n[0] * 0.05 : 0); q.y = b[1] + (n ? n[1] * 0.05 : 0); q.z = b[2] + (n ? n[2] * 0.05 : 0); if (l.mode === 'out') { this.turn += dt * 26; Q.setFromAxisAngle(A.set(0.6, 0.5, 0.62).normalize(), this.turn); q.q = arr(Q); } this.add(q); }
   unline() { const l = this.line; if (l?.tip) this.cut(l.tip); this.line = null; this.rope.hide(); this.gear(false); }
   home(l) {
     const p = l.last || [l.b.x, l.b.y, l.b.z]; if (l.tip) { this.cut(l.tip); l.tip = null; this.p.burst(p[0], p[1], p[2], 0.2, { n: 3, lumps: 9, glints: 10 }); this.s.play('hit_snow', { p, v: 0.35, rate: 1.35 }); }
-    l.mode = 'back'; l.t = this.g.clock; l.from = p;
+    l.mode = 'back'; l.t = this.at; l.from = p;
   }
   // The snowball at its end bursts and freezes fast to whatever it has met.
   latch(l) {
-    const { g } = this, now = g.clock, p = [l.b.x, l.b.y, l.b.z], n = this.grip || [0, 1, 0]; l.mode = 'on'; l.on = now;
+    const { g } = this, now = g.clock, p = [l.b.x, l.b.y, l.b.z], n = this.grip && Math.hypot(...this.grip) > 0.5 ? this.grip : [0, 1, 0]; l.mode = 'on'; l.on = this.at;
     this.p.burst(p[0], p[1], p[2], 0.3, { n: 4, lumps: 14, glints: 14, up: 0.4 }); this.fx.wave(p, 1.5, 0.5, 0.3); this.fx.flash(p, COLD, 6, 0.3);
-    if (l.k === 'point') { this.star(p, n, 11, 0.42, { hold: 1.2 }); if (l.i >= 0 && g.blocks.state[l.i] < 3) { const f = this.face(l.i, p, 0.3); g.splats.stick(now, l.i, f.p, f.n, null, 0.42, true); g.splats.stick(now, l.i, f.p, f.n, null, 0.26); g.blocks.rattle?.(l.i, p); } g.trees(p, 2.4); } else this.star(p, [0, 1, 0], 9, 0.36, { hold: 0.5 });
+    if (l.k === 'point') { this.star(p, n, 11, 0.42, { hold: 1.2 }); if (l.i >= 0 && g.blocks.state[l.i] < 3) { const f = this.face(l.i, p, 0.3); g.splats.stick(now, l.i, f.p, f.n, null, 0.42, true); g.splats.stick(now, l.i, f.p, f.n, null, 0.26); g.blocks.rattle?.(l.i, p); } else if (l.i < 0 && p[1] - heightAt(g.world.H, p[0], p[2]) < 0.4) g.snow.mark(1, p[0], p[2], 1.1, 0.8, 0.45); g.trees(p, 2.4); } else this.star(p, [0, 1, 0], 9, 0.36, { hold: 0.5 });
     const f = clamp(1.2 - Math.hypot(p[0] - g.pl.x, p[2] - g.pl.z) / 60, 0.4, 1); this.s.play('freeze', { p, v: 0.7 * f, rate: 1.35, ref: 26 }); this.s.play('hit_snow', { p, v: 0.7, rate: 0.9, ref: 24 }); this.s.play('dash', { v: 0.4, rate: 1.25, clear: true });
     if (l.k !== 'foe') { const x = p[0] - g.pl.x, y = p[1] - g.pl.y, z = p[2] - g.pl.z, q = 2.2 / (Math.hypot(x, y, z) + 0.1); this.cam.shove(x * q, y * q, z * q); this.cam.punch(l.zip ? 4.5 : 2.6); this.m.cloth?.push(-x * q * 2, 1, -z * q * 2); } else { this.m.act('Sweep'); this.cam.punch(-1.6); }
   }
@@ -329,12 +356,14 @@ export class Powers {
   // ------------------------------------------------------------------------------------------- the scarf as a rope
 
   on_hook(e) {
-    const { g } = this; if (this.line?.tip) this.cut(this.line.tip); this.line = { mode: 'out', t: g.clock, k: e.k, zip: e.zip, i: e.i, b: V(...e.p), tip: ball(0.18), hum: 0 }; this.gear(true); this.m.act('Catch'); this.s.play('twirl', { v: 0.55, rate: 1.3, clear: true }); this.s.play('throw', { v: 0.35, rate: 0.8 }); this.cam.punch(-1.2);
+    const { g } = this; if (this.line?.tip) this.cut(this.line.tip); this.line = { mode: 'out', t: this.at, k: e.k, zip: e.zip, i: e.i, b: V(...e.p), tip: ball(0.18), hum: 0 }; this.gear(true); this.m.act('Catch'); this.s.play('twirl', { v: 0.55, rate: 1.3, clear: true }); this.s.play('throw', { v: 0.35, rate: 0.8 }); this.cam.punch(-1.2);
   }
   on_unhook(e) {
     const { g, m } = this, l = this.line, v = Math.hypot(...e.v); if (l) this.home(l); this.s.play('twirl', { v: 0.4, rate: 1.1, clear: true }); if (e.k === 'foe' || e.k === 'ball' || g.pl.down) return;
-    if (v > 7) { m.flip(e.zip ? 1 : g.leaps.ahead(e.v[0], e.v[2]), e.zip ? 0.5 : 0.62); this.cam.punch(3.4); g.leaps.air(...e.p, e.v[0] * 0.8, Math.max(e.v[1], 4), e.v[2] * 0.8, 14); this.s.play('jump', { v: 0.45, rate: 1.1 }); }
-    if (e.zip) { const [x, y, z] = e.p; g.leaps.stir(x, y + 0.8, z, 0.8, 14, 0.7); }
+    if (e.slide) { const [x, y, z] = e.p; this.cam.punch(2.6); g.leaps.stir(x, y, z, 0.8, 11, 0.7); this.s.play('land', { v: 0.4, rate: 1.2 }); return; } // out of it standing, on the edge of an ice skate
+    if (v > 7 && (!e.zip || e.v[1] > 3)) { // a somersault needs air under it: who is set down on a roof stands
+      m.flip(e.zip ? 1 : g.leaps.ahead(e.v[0], e.v[2]), e.zip ? 0.5 : 0.62); this.cam.punch(3.4); g.leaps.air(...e.p, e.v[0] * 0.8, Math.max(e.v[1], 4), e.v[2] * 0.8, 14); this.s.play('jump', { v: 0.45, rate: 1.1 }); }
+    if (e.zip) { const [x, y, z] = e.p; g.leaps.stir(x, y, z, 0.8, 8, 0.7); } // at the feet, not over the mage
   }
   on_hooked(e) { const [x, y, z] = e.p, { g, p } = this; p.burst(x, y, z, 0.4, { n: 5, lumps: 18, glints: 18 }); this.fx.wave(e.p, 2.2, 0.6, 0.3); this.star(e.p, [0, 1, 0], 9, 0.36, { hold: 0.12 }); this.s.play('hit_snow', { p: e.p, v: 0.9, rate: 0.8 }); this.s.play('catch', { v: 0.5, rate: 0.85, clear: true }); this.cam.add(0.14); g.hitch(0.045); }
 

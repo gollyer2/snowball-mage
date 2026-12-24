@@ -206,6 +206,10 @@ export class React {
   chill(e) { this.g.impacts.chill(e); }
   shock(e) { this.g.impacts.shock(e); }
   leap(e) { this.g.impacts.leap(e); }
+  foePass(e) { this.g.impacts.pass(e); }
+  foeBurn(e) { this.g.impacts.caught(e, false); }
+  foeGlass(e) { this.g.impacts.caught(e, true); }
+  patch(e) { this.g.impacts.patch(e); }
 
   glacier(e) { this.g.impacts.spikes(e); }
   spike(e) { this.g.impacts.spike(e); }
@@ -297,7 +301,7 @@ export class React {
   surge(e) { this.g.stats.surged = (this.g.stats.surged || 0) + 1; this.g.leaps.surge(e); }
   hurt(e) { this.g.leaps.hurt(e); }
   down(e) { this.g.leaps.down(e); this.g.story?.down(); }
-  edge() { this.g.ui?.nudge('The mountains are too steep here.'); }
+  edge(e) { this.g.storm?.around(e); }
 
   // --------------------------------------------------------------------------------------- cinderlings
 
@@ -327,7 +331,7 @@ export class React {
       if (this.room > 0) { for (let i = 0; i < 3; i++) q.puff(P.mist, x, y, z, rnd(2.2) + D[0], 0.4 + Math.random(), rnd(2.2) + D[1], 0.55 + Math.random() * 0.3, 0.16, 0.95, { c: [0.82, 0.92, 1], a: 0.42, drag: 3, pull: 0.3 }); this.puffs(3); }
       this.fx.flash([x, y, z], mul(COLD, 5), 5, 0.22); if (y - heightAt(this.g.world.H, x, z) < 1.4) this.snow.mark(1, x, z, 1.1, 0.7, 0.45);
       this.s.play('ice_break', { p: [x, y, z], v: 0.95, rate: 1.05, ref: 22, gap: 0.03 }); this.s.play('glass', { p: [x, y, z], v: 0.7, rate: 0.95, ref: 22, gap: 0.03 }); this.s.play('metal', { p: [x, y, z], v: 0.3, rate: 1.7, gap: 0.05 });
-      if (this.near(p) < 22) { this.cam.boom(p, 0.12); g.hitch(0.03); }
+      if (this.near(p) < 22 && Math.abs(g.time - (this.broke1 ?? -9)) > 0.4) { this.broke1 = g.time; this.cam.boom(p, 0.12); g.hitch(0.03); } // when a whole crowd goes, the first one is felt, the rest is seen
       return;
     }
     // The fire that lived in it: a burst, coals that melt their way into the snow, a last wisp of smoke.
@@ -574,7 +578,7 @@ export class React {
       this.chim += dt * 2.6;
       while (this.chim > 1) { this.chim--; for (const h of g.hearths) if (!h.out && h.top) { const [x, y, z] = h.top, d = Math.hypot(x - cam.x, z - cam.z); if (d < 190) p.puff(P.smoke, x + (Math.random() - 0.5) * 0.4, y, z + (Math.random() - 0.5) * 0.4, 0.4, 1.9, 0.2, 5 + Math.random() * 3, 0.45, 2.5 + Math.random() * 1.2, { c: [0.74, 0.72, 0.77], a: 0.32, drag: 0.5, pull: -0.45, swirl: 1.6, floor: -99 }); } }
     }
-    s.loop('roll_loop', roll * 1.05, rollR, rollP); s.loop('fire_loop', fire, 1); s.loop('slide_loop', slide * 0.9, 0.8);
+    s.loop('roll_loop', roll * 1.05, rollR, rollP); s.loop('fire_loop', Math.max(fire, g.impacts.burns || 0), 1); s.loop('slide_loop', slide * 0.9, 0.8);
     s.loop('wind_loop', 0.16 + clamp01((cam.y - 8) / 40) * 0.2 + clamp01(g.speed / 26) * 0.28 + g.flight.wind * 0.8, 0.9 + clamp01(g.speed / 30) * 0.35 + g.flight.wind * 0.25); g.flight.wind = 0;
   }
 }
