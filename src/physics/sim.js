@@ -1724,6 +1724,7 @@ export class Sim {
       case 'revive': p.hp = c.hp ?? 100; p.down = false; p.inv = 2; if (c.x !== undefined) { p.x = c.x; p.z = c.z; p.y = floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; } break;
       case 'put': p.x = c.x; p.z = c.z; p.y = c.y ?? floorAt(this.H, c.x, c.z) + 0.05; p.vx = p.vy = p.vz = 0; p.ride = null; break;
       case 'load': this.load(c); break;
+      case 'ground': { putGround(this.H, c.g); this.remould(c.g, c.x, c.z, c.r); const y = floorAt(this.H, p.x, p.z); if (p.y < y) p.y = y + 0.02; break; } // snow has drifted up here
       case 'hard': this.hard = HARD[c.n] || HARD[1]; break;
       case 'max': this.maxLoose = c.n; break;
       case 'reset': this.reset(); break;

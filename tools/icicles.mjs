@@ -1,6 +1,7 @@
 // Finds where icicles hang on the figures: on every edge from which water would drip in the pose they freeze in.
 // Writes src/render/icicles.json: for each figure, pose and piece a list of [vertex, way down as the piece sees it
-// (x, y, z), length, thickness]. Run it again when a figure has come out of Blender anew.
+// (x, y, z), length, thickness]; and under "open" how much sky each corner of the fallen boss has straight above it (0…f),
+// for the snow that settles on him. Run it again when a figure has come out of Blender anew.
 //   NODE_ENV=development npx vite build --mode development --outDir .test
 //   node tools/icicles.mjs
 import { writeFileSync } from 'node:fs';
@@ -37,6 +38,23 @@ const out = await page.evaluate(() => {
     // Straight down, through cells of a grid.
     const C = o.size * 0.6, grid = new Map(); T.forEach((t, k) => { const xs = t.map((i) => P[i][0]), zs = t.map((i) => P[i][2]); for (let x = Math.floor(Math.min(...xs) / C); x <= Math.max(...xs) / C; x++) for (let z = Math.floor(Math.min(...zs) / C); z <= Math.max(...zs) / C; z++) { const c = x + ',' + z; if (!grid.has(c)) grid.set(c, []); grid.get(c).push(k); } });
     const hit = (p, d, list, max) => { let best = max; for (const k of list) { const [A, B, D] = T[k].map((i) => P[i]); const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [D[0] - A[0], D[1] - A[1], D[2] - A[2]], h = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]], det = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2]; if (Math.abs(det) < 1e-12) continue; const s = [p[0] - A[0], p[1] - A[1], p[2] - A[2]], u = (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]) / det; if (u < 0 || u > 1) continue; const w = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], y = (d[0] * w[0] + d[1] * w[1] + d[2] * w[2]) / det; if (y < 0 || u + y > 1) continue; const t = (e2[0] * w[0] + e2[1] * w[1] + e2[2] * w[2]) / det; if (t > 0 && t < best) best = t; } return best; };
+    // How open it is above: nine ways straight up from places close together, so that the snow thins out under an edge.
+    if (o.cover) {
+      const open = new Map(); let s = '', c = 0;
+      for (let i = 0; i < P.length; i++) {
+        if (from[i][0] !== o.cover) continue; const h = head[i]; c++;
+        if (!open.has(h)) {
+          let n1 = 0; const p = P[h]; for (let k = 0; k < 9; k++) { const an = k * 2.4, r = 0.42 * Math.sqrt(k / 8), x1 = p[0] + Math.cos(an) * r, z1 = p[2] + Math.sin(an) * r, y1 = p[1] + 0.34; if (hit([x1, y1, z1], [0, 1, 0], grid.get(Math.floor(x1 / C) + ',' + Math.floor(z1 / C)) || [], 99) >= 99) n1++; }
+          open.set(h, Math.round((n1 / 9) * 15).toString(16));
+        }
+        s += open.get(h);
+      }
+      // Evened out over the neighbours, three times: the edge of the snow should run in curves, not from corner to corner.
+      const next = new Map(); for (const t of T) for (const a1 of t) for (const b1 of t) if (head[a1] !== head[b1]) { if (!next.has(head[a1])) next.set(head[a1], new Set()); next.get(head[a1]).add(head[b1]); }
+      let soft = new Map([...open].map(([h, v1]) => [h, parseInt(v1, 16)])); for (let r = 0; r < 3; r++) soft = new Map([...soft].map(([h, v1]) => { let a1 = 0, n1 = 0; for (const q1 of next.get(h) || []) if (soft.has(q1)) { a1 += soft.get(q1); n1++; } return [h, n1 ? v1 * 0.4 + (a1 / n1) * 0.6 : v1]; }));
+      s = ''; for (let i = 0; i < P.length; i++) if (from[i][0] === o.cover) s += Math.round(soft.get(head[i])).toString(16);
+      o.out.open = s; say.push(`${o.cover}: ${c} corners, ${[...s].filter((q1) => q1 === 'f').length} wide open, ${[...s].filter((q1) => q1 === '0').length} covered`);
+    }
     const all = T.map((_, k) => k), found = [];
     for (let i = 0; i < P.length; i++) {
       if (head[i] !== i) continue; const p = P[i], low = up[i] / Math.max(1, num[i]); let ny = 0; for (const j of at.get(key(p))) ny = Math.min(ny, P[j][4]);
@@ -55,11 +73,11 @@ const out = await page.evaluate(() => {
     say.push(`${o.clip}: ${P.length} corners, ${found.length} edges, ${l.length} icicles, ${Object.keys(map).map((k) => k + ' ' + map[k].length).join(', ')}`); return map;
   };
   say.push('boss ' + [...g.boss.a.clips.keys()].join(' ')); say.push('cinderling ' + [...g.foes.pool[0].a.clips.keys()].join(' '));
-  const r = {
+  const more = {}, r = {
     cinderling: find(g.foes.pool[0].a, { clip: 'Frozen', at: 1, size: 0.10, near: 0.055, most: 34, ground: 0.02 }),
     boss: find(g.boss.a, { clip: 'Walk', at: 0.25, size: 1.15, near: 0.44, most: 180, ground: 0.3 }),
-    dead: find(g.boss.a, { clip: 'Death', at: 1, size: 1.15, near: 0.36, most: 240, ground: 0.2, skip: (m) => /Plate/.test(m.name) }),
+    dead: find(g.boss.a, { clip: 'Death', at: 1, size: 1.15, near: 0.36, most: 240, ground: 0.2, cover: 'Boss_Body', out: more, skip: (m) => /Plate/.test(m.name) }),
   };
-  return { r, say };
+  return { r: { ...r, ...more }, say };
 });
 console.log(out.say.join('\n'), errors.slice(0, 3)); writeFileSync('src/render/icicles.json', JSON.stringify(out.r) + '\n'); await close(); process.exit(0);

@@ -181,12 +181,12 @@ export class Ui {
     for (const k in this.pages) this.pages[k].classList.toggle('on', k === v);
     this.hud.classList.toggle('off', v !== 'play');
     g.input.active = v === 'play' || !!LEAF[v]; if (v === 'mage') g.portrait?.open(); else g.portrait?.close();
-    if (v === 'play') { g.paused = false; g.playing = true; g.input.lock(); } else if (v !== 'title' && v !== 'load') { g.playing = false; g.paused = v !== 'end'; g.spells.drop(); g.input.keys.clear(); }
+    if (v === 'play') { g.paused = false; g.playing = !g.story?.over; g.input.lock(); } else if (v !== 'title' && v !== 'load') { g.playing = false; g.paused = v !== 'end'; g.spells.drop(); g.input.keys.clear(); }
     if (v !== 'play' && !LEAF[v]) g.input.unlock();
     this.cur.classList.toggle('on', !!LEAF[v] && g.input.locked);
     if (LEAF[v]) { this.leaf = v; if (v === 'tree') { this.showTree(); this.seen.tab = true; } else { this.showMage(); this.seen.tabM = true; } this.reel(Object.keys(v === 'tree' ? NODES : SKILLS)); if (!LEAF[was]) { this.cx = PAGE.wide / 2; this.cy = innerHeight * (v === 'tree' ? 0.5 : 0.8); this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; } }
     this.roll(); if (v === 'end') this.ending();
-    if (v === 'title') { this.left(); this.mark(); }
+    if (v === 'title') { this.left(); this.mark(); this.scene(false); }
     if (v === 'settings' || v === 'help') this.from = was === 'settings' || was === 'help' ? this.from : was;
     if (v === 'settings') this.mark();
     if (v === 'pause') { const on = !!g.story.practice.on; for (const [k, show] of [['leave', on], ['tree', !on], ['mage', !on]]) this.pages.pause.querySelector(`[data-do="${k}"]`).style.display = show ? '' : 'none'; }
@@ -230,8 +230,11 @@ export class Ui {
   async start(mode, left) { const g = this.g; g.input.active = true; g.input.lock(); this.starting = true; await g.story.begin(mode, left); this.starting = false; }
 
   // The story says that play has begun.
+  // While a scene plays there is nothing on the screen but its words.
+  scene(on) { this.hud.classList.toggle('scene', on); }
+
   begin(mode) {
-    this.mode = mode; this.open('play'); this.boss(false); this.fires(); this.slots(); this.hintNow = null; this.hintT = 0; this.e.hint.classList.remove('on'); this.e.say.classList.remove('on'); this.said = 0; this.fresh = []; this.told = []; this.toldT = 0; this.e.deed.classList.remove('on'); this.e.tricks.classList.remove('on'); this.skillAt = null; this.leaf = 'tree'; this.seen = mode === 'long' ? { t0: this.g.time } : { ...ALL };
+    this.scene(false); this.mode = mode; this.open('play'); this.boss(false); this.fires(); this.slots(); this.hintNow = null; this.hintT = 0; this.e.hint.classList.remove('on'); this.e.say.classList.remove('on'); this.said = 0; this.fresh = []; this.told = []; this.toldT = 0; this.e.deed.classList.remove('on'); this.e.tricks.classList.remove('on'); this.skillAt = null; this.leaf = 'tree'; this.seen = mode === 'long' ? { t0: this.g.time } : { ...ALL };
     this.e.fires.style.display = mode === 'long' ? '' : 'none'; this.e.meter.style.display = mode === 'free' || mode === 'try' ? 'none' : ''; this.marks(true);
   }
 

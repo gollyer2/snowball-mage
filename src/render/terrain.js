@@ -132,7 +132,7 @@ export class SnowMap {
       }` });
     // Fresh snow: takes prints and marks away again.
     const min = { blending: THREE.CustomBlending, extra: { blendEquation: THREE.MinEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, transparent: true, depthTest: false, side: THREE.DoubleSide };
-    this.mW = mat({ vs, ...min, uniforms: { uO }, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=smoothstep(.8,1.05,d)*2.; gl_FragColor=vec4(s); }` });
+    this.mW = mat({ vs, ...min, uniforms: { uO }, fs: /* glsl */ `${HEAD} varying vec2 vU; varying vec4 vK; varying float vR; void main(){ float d=length(vU)*(1.+nz(vU*vR*.8)*.2); float s=max(smoothstep(.8,1.05,d)*2.,vK.y); gl_FragColor=vec4(s); }` });
     this.scene = new THREE.Scene();
     this.mesh = new THREE.Mesh(g, this.mA);
     this.mesh.frustumCulled = false;
@@ -194,6 +194,14 @@ export class SnowMap {
   mark(ch, x, z, radius, k = 1, solid = 0.55) { if (this.qb.length < 4000) this.qb.push([x, z, radius, 0, ch, k, clamp(solid, 0, 0.95), (x * 1.13 + z * 0.7) % 1]); }
   refill(x, z, radius) { this.boots = this.boots.filter((b) => Math.hypot(b[0] - x, b[1] - z) > radius * 0.9); this.fineAt[0] = 1e9; this.wipe.push([x, z, radius, 0, 0, 0, 0, 0]); }
 
+  // Fresh snow falls into it. left, 1…0: how much of the deepest hollow and of the darkest stain can still be seen.
+  fill(x, z, radius, left) {
+    if (left <= 0.01) { this.refill(x, z, radius); return; }
+    const most = left * 0.34; let near = 0; for (const b of this.boots) if ((b[5] > most || b[6] > most) && Math.hypot(b[0] - x, b[1] - z) < radius) { b[5] = Math.min(b[5], most); b[6] = Math.min(b[6], most); near++; }
+    if (near && Math.hypot(x - this.fineAt[0], z - this.fineAt[1]) < radius + FINE * 0.71) this.fineAt[0] = 1e9;
+    this.wipe.push([x, z, radius, 0, 0, most, left, 0]);
+  }
+
   draw(q, m, target) {
     if (!q.length) return;
     const l = q.splice(0, this.max);
@@ -212,8 +220,8 @@ export class SnowMap {
     const auto = this.r.autoClear;
     this.r.autoClear = false;
     this.note(this.qa, 0); this.note(this.qb, 1);
-    for (const w of this.wipe) for (const p of this.past) for (let o = 0; o < p.d.length; o += 8) if (Math.hypot(p.d[o] - w[0], p.d[o + 1] - w[1]) < w[2] * 0.9) p.d[o + 2] = 0;
-    if (this.wipe.length) { const w = this.wipe.slice(); this.draw(this.wipe, this.mW, this.A); this.wipe = w; this.draw(this.wipe, this.mW, this.B); this.wipe = []; }
+    for (const w of this.wipe) if (!w[5]) for (const p of this.past) for (let o = 0; o < p.d.length; o += 8) if (Math.hypot(p.d[o] - w[0], p.d[o + 1] - w[1]) < w[2] * 0.9) p.d[o + 2] = 0;
+    if (this.wipe.length) { const w = this.wipe.slice(); this.draw(this.wipe, this.mW, this.A); this.wipe = w.map((q) => [q[0], q[1], q[2], 0, 0, q[6], 0, 0]); this.draw(this.wipe, this.mW, this.B); this.wipe = []; }
     this.draw(this.qa, this.mA, this.A);
     this.draw(this.qb, this.mB, this.B);
     this.r.autoClear = auto;

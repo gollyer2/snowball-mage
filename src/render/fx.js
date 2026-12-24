@@ -187,23 +187,23 @@ class Marks {
 // Snow in the air around the eye, for ever.
 class Snowfall {
   constructor(engine) {
-    const n = 2600, g = new THREE.InstancedBufferGeometry(), a = new Float32Array(n * 4);
+    const n = 5200, g = new THREE.InstancedBufferGeometry(), a = new Float32Array(n * 4); // half of them on any day, all of them when winter means it
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
     for (let i = 0; i < a.length; i++) a[i] = Math.random();
     g.setAttribute('aR', new THREE.InstancedBufferAttribute(a, 4));
     g.instanceCount = n;
-    this.u = { uDrift: { value: new THREE.Vector3() }, uAmt: { value: 1 } };
+    this.u = { uDrift: { value: new THREE.Vector3() }, uAmt: { value: 0.5 } }; this.want = 0.5;
     const m = mat({
       uniforms: this.u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, extra: { blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor },
       vs: /* glsl */ `${HEAD}${LIGHT} attribute vec4 aR; uniform vec3 uDrift; uniform float uAmt; varying vec2 vU; varying vec3 vC; varying float vA;
-        void main(){ const vec3 B=vec3(34.,20.,34.); if(aR.w>uAmt){ gl_Position=vec4(2.,2.,2.,1.); return; } vec3 p=aR.xyz*B+uDrift*(.7+.6*aR.w); p+=vec3(sin(uTime*.9+aR.x*40.),0.,cos(uTime*.8+aR.z*40.))*.45; p=mod(p-uCam+B*.5,B)-B*.5; float d=length(p); vec3 P=uCam+p;
+        void main(){ const vec3 B=vec3(34.,20.,34.); if(fract(aR.x*61.+aR.z*17.)>uAmt){ gl_Position=vec4(2.,2.,2.,1.); return; } vec3 p=aR.xyz*B+uDrift*(.7+.6*aR.w); p+=vec3(sin(uTime*.9+aR.x*40.),0.,cos(uTime*.8+aR.z*40.))*.45; p=mod(p-uCam+B*.5,B)-B*.5; float d=length(p); vec3 P=uCam+p;
           vec4 mv=viewMatrix*vec4(P,1.); float s=(.010+.016*aR.w); float k=max(s,-mv.z*.00075); mv.xy+=position.xy*k; gl_Position=projectionMatrix*mv; vU=position.xy; float lit=sunQuick(P); float f=pow(max(dot(normalize(p),uSun),0.),6.);
           vC=uSunCol*lit*(.20+1.5*f)+uZen*.75; vA=(s/k)*(s/k)*smoothstep(17.,11.,d)*smoothstep(.5,1.4,d)*.85; }`,
       fs: 'varying vec2 vU; varying vec3 vC; varying float vA; void main(){ float a=smoothstep(1.,.25,length(vU))*vA; gl_FragColor=vec4(vC*a,a*.7); }',
     });
     this.m = new THREE.Mesh(g, m); this.m.frustumCulled = false; this.m.renderOrder = 30; engine.over.add(this.m);
   }
-  update(dt) { const w = U.uWind.value, k = this.still ? 0 : 1; this.u.uDrift.value.x += w.x * dt * 1.6 * k; this.u.uDrift.value.y -= dt * 1.15 * k; this.u.uDrift.value.z += w.z * dt * 1.6 * k; }
+  update(dt) { const w = U.uWind.value, k = this.still ? 0 : 1, a = this.u.uAmt; a.value += clamp(this.want - a.value, -dt * 0.1, dt * 0.2); this.u.uDrift.value.x += w.x * dt * 1.6 * k; this.u.uDrift.value.y -= dt * (0.9 + 0.5 * a.value) * k; this.u.uDrift.value.z += w.z * dt * 1.6 * k; }
 }
 
 // What broken things give: flakes that leap out, hang for a moment and rush to the mage.

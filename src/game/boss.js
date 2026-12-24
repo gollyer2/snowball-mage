@@ -1,13 +1,14 @@
 // Old Cinderbelly. The page moves him and tells the simulation where his iron is; the simulation says
 // what hit him and what he broke.
 import * as THREE from 'three';
-import { angleDelta, clamp, clamp01, damp, lerp, TAU } from '../core/util.js';
+import { angleDelta, clamp, clamp01, damp, lerp, noise2, smooth, TAU } from '../core/util.js';
 import { Actor } from '../render/actor.js';
 import { U } from '../render/glsl.js';
 import { P, S } from '../render/particles.js';
 import { SHAPE } from '../world/build.js';
-import { heightAt, PLAY_RADIUS } from '../world/height.js';
+import { CELL, groundAt, HALF, heightAt, LAKE, PLAY_RADIUS, putGround } from '../world/height.js';
 import { K } from './spells.js';
+import ICE from '../render/icicles.json';
 
 // Where he is solid: bone, place in that bone, radius.
 const BODY = [
@@ -23,7 +24,7 @@ const LOOP = { Idle: 1, Walk: 1, KneelLoop: 1 };
 export class Boss {
   constructor(game, gltf) {
     this.g = game;
-    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5, frost: 3.4 });
+    this.a = new Actor(game.engine, gltf, { fire: 1.15, emit: 1, snow: 0.5, frost: 3.4, cap: 0.36, open: ICE.open });
     this.root = this.a.root; this.a.show(false);
     this.play = {};
     for (const [n] of this.a.clips) { const x = this.a.action(n, !!LOOP[n]); x.play(); x.setEffectiveWeight(0); this.play[n] = { a: x, w: 0, len: this.a.clips.get(n).duration }; }
@@ -36,7 +37,7 @@ export class Boss {
   }
 
   // The bone behind part k, the middle of that part in the world, and how far out its iron is.
-  where(k) { const b = BODY[k]; return b && this.on ? [this.bone(b[0]), this.at(b[0], b[1], b[2], b[3]), b[4] * this.size] : null; }
+  where(k) { const b = BODY[k]; return b && (this.on || this.still) ? [this.bone(b[0]), this.at(b[0], b[1], b[2], b[3]), b[4] * this.size] : null; }
   bone(n) { return this.a.bones.get(n) || this.root; }
   at(n, x = 0, y = 0, z = 0) { return this.v.set(x, y, z).applyMatrix4(this.bone(n).matrixWorld).toArray(); }
 
@@ -44,7 +45,7 @@ export class Boss {
 
   start(x, z) {
     this.on = true; this.x = x; this.z = z; this.y = heightAt(this.g.world.H, x, z); this.yaw = Math.atan2(this.g.pl.x - x, this.g.pl.z - z);
-    this.hp = LIFE; this.show = LIFE; this.stage = 0; this.cold = 0; this.flash = 0; this.rest = 1.4; this.time = 0; this.sendT = 0; this.vx = this.vz = 0; this.rings = []; this.marks = []; this.log = []; this.fed = 0; this.ash = 0; this.lean = 0; this.gone = false;
+    this.hp = LIFE; this.show = LIFE; this.stage = 0; this.cold = 0; this.flash = 0; this.rest = 1.4; this.time = 0; this.sendT = 0; this.vx = this.vz = 0; this.rings = []; this.marks = []; this.log = []; this.fed = 0; this.ash = 0; this.lean = 0; this.gone = this.still = false; this.lie = 0; this.pile = null; this.a.cap(0);
     this.rate = 1; this.last = '';
     for (const p of this.plates) { p.home.add(p.n); p.n.position.copy(p.p0); p.n.quaternion.copy(p.q0); p.n.scale.setScalar(1); p.n.visible = true; p.on = true; p.hp = PLATE; }
     this.fallen.clear(); this.waiting.length = 0;
@@ -58,7 +59,9 @@ export class Boss {
   // The mage has fallen: he takes back an eighth of his life, but nothing of a part that is over.
   mend(k = 1) { if (!this.on || this.hp <= 0) return; this.hp = Math.min(this.hp + LIFE * 0.125 * k, [LIFE, LIFE * 0.66, LIFE * 0.33][this.stage]); }
 
-  stop() { this.on = false; this.a.show(false); for (const p of this.plates) p.n.visible = false; this.g.physics.send({ t: 'bossGone' }); this.rings = []; this.marks = []; }
+  stop() { this.on = this.still = false; this.pile = null; this.a.show(false); for (const p of this.plates) p.n.visible = false; this.g.physics.send({ t: 'bossGone' }); this.rings = []; this.marks = []; }
+  // The fight is long over, and he stays where he fell, a part of the valley now.
+  remain() { this.on = false; this.still = this.gone; if (!this.still) this.stop(); }
   get fighting() { return this.on && this.hp > 0 && this.act !== 'Climb'; }
 
   // Starts a movement; o.hits: [[second, what happens], ...]
@@ -221,27 +224,27 @@ export class Boss {
       const st = q.b[7]; q.n.visible = st !== 4 && st !== 6;
       q.n.position.set(lerp(q.a[0], q.b[0], al), lerp(q.a[1], q.b[1], al), lerp(q.a[2], q.b[2], al)); q.n.quaternion.set(q.a[3], q.a[4], q.a[5], q.a[6]).slerp(this.q.set(q.b[3], q.b[4], q.b[5], q.b[6]), al); q.n.scale.setScalar(1); q.n.position.sub(this.v.copy(q.c).applyQuaternion(q.n.quaternion));
     }
-    if (!this.on) return;
+    if (!this.on && !this.still) return;
     const held = g.stopped, back = g.reversed;
     let t = held ? 0 : dt;
     if (g.hold > 0) t *= 0.04; else if (g.slowT > 0) t *= lerp(g.slowTo, 1, clamp01(1 - g.slowT / 0.35));
     this.cold = Math.max(0, this.cold - t * 0.055);
     this.rate = damp(this.rate, (1 - this.cold * 0.36) * (1 + this.stage * 0.06), 5, dt);
     t *= this.rate; this.time += t;
-    if (back) this.replay(dt); else this.live(t);
+    if (this.still) t = 0; else if (back) this.replay(dt); else this.live(t);
     this.mix(back ? 0 : t);
 
     // Body on the ground: the lower of the two feet decides.
     const H = g.world.H, y = Math.min(heightAt(H, this.x + Math.cos(this.yaw) * 1.7, this.z - Math.sin(this.yaw) * 1.7), heightAt(H, this.x - Math.cos(this.yaw) * 1.7, this.z + Math.sin(this.yaw) * 1.7));
-    this.y = damp(this.y, y, 5, dt || 0.016);
+    if (!this.gone) this.y = damp(this.y, y, 5, dt || 0.016); // what drifts up around him later does not lift him
     this.root.position.set(this.x, this.y, this.z); this.root.rotation.set(0, this.yaw, 0);
     this.show = damp(this.show, this.hp, 3, dt); this.flash = damp(this.flash, 0, 8, dt);
-    const L = this.a.u.uLook.value; L.x = damp(L.x, this.cold > 0.12 ? 0.25 + this.cold * 0.7 : this.gone ? 0.5 : 0, 4, dt); L.z = this.flash * 0.55;
+    const L = this.a.u.uLook.value; if (this.gone) L.x = Math.min(1, L.x + dt * 0.34); else L.x = damp(L.x, this.cold > 0.12 ? 0.25 + this.cold * 0.7 : 0, 4, dt); L.z = this.flash * 0.55;
     const open = this.act === 'Kneel' || this.act === 'KneelLoop' || this.act === 'Roar' || this.act === 'Spit';
-    this.heat = damp(this.heat || 0, this.hp <= 0 ? -1 : open ? 0.9 : 0.15 + this.stage * 0.2, 4, dt); L.y = this.heat;
+    this.heat = damp(this.heat || 0, this.hp <= 0 ? -1 : open ? 0.9 : 0.15 + this.stage * 0.2, this.hp <= 0 ? 0.8 : 4, dt); L.y = this.heat;
     this.a.settle();
     // Icicles hang from him while he is cold. As he warms up again they come off one by one.
-    if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) g.icicles.show(this.beard, L.x, dt); }
+    if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) { g.icicles.show(this.beard, L.x, dt); this.settle(held || back ? 0 : dt); } }
 
     // Light out of the door, sparks and smoke out of the pipe.
     const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.94);
@@ -253,6 +256,7 @@ export class Boss {
       if (Math.random() < 0.7) q.dot(S.spark, c[0], c[1], c[2], (Math.random() - 0.5) * 3, 5 + Math.random() * 3, (Math.random() - 0.5) * 3, 1.6, 0.07, 0.02, [10, 3.6, 0.8], { drag: 0.8, pull: -0.4, swirl: 2 });
       if (this.act === 'Climb') { const a = Math.random() * TAU, r = 3 + Math.random() * 3; q.puff(P.steam, this.x + Math.cos(a) * r, this.y + 0.2, this.z + Math.sin(a) * r, Math.cos(a), 3, Math.sin(a), 2, 1, 3.4, { a: 0.7, drag: 1 }); }
     }
+    if (this.still) return;
     this.waves(held ? 0 : dt);
     // Tell the simulation where the iron is.
     this.sendT += dt;
@@ -279,6 +283,27 @@ export class Boss {
       if (this.act === 'KneelLoop') { this.do('Rise', { then: 'roar' }); return; }
       this.think();
     }
+  }
+
+  // Winter takes him: ice has closed over him, now snow settles on his iron, hides what the fight has left around him and
+  // drifts up against him.
+  settle(dt) {
+    if (!dt || this.lie > 13) return; const g = this.g, was = this.lie; this.lie += dt; const t = this.lie; this.a.cap(smooth(0.4, 9.5, t));
+    if (!this.pile) this.pile = this.drift(); const p = this.pile, k = smooth(1, 11.5, t), H = g.world.H;
+    if (k > p.k) { p.k = k; for (let i = 0; i < p.add.length; i++) p.d[i] = p.base[i] + p.add[i] * k; putGround(H, p); g.terrain.touched(); }
+    if (Math.floor(k * 9) !== p.n || (t > 11.5 && p.n < 99)) { p.n = t > 11.5 ? 99 : Math.floor(k * 9); g.physics.send({ t: 'ground', x: this.x, z: this.z, r: 12, g: { i0: p.i0, i1: p.i1, j0: p.j0, j1: p.j1, d: p.d.slice() } }); g.stumps.ground(); }
+    if (Math.floor(t * 12) !== Math.floor(was * 12) && t > 1 && t < 10.2) g.snow.fill(this.x, this.z, 15, 1 - smooth(1, 10, t));
+  }
+  // What the wind heaps up around whatever of him touches the ground: steep on one side, with a long tail on the other.
+  drift() {
+    const H = this.g.world.H, w = U.uWind.value, l = Math.hypot(w.x, w.z) || 1, ux = w.x / l, uz = w.z / l, g = groundAt(H, this.x, this.z, 19), n = g.i1 - g.i0 + 1, add = new Float32Array(g.d.length), low = [];
+    for (const [b, x, y, z, r] of BODY) { const p = this.at(b, x, y, z); if (p[1] - r < heightAt(H, p[0], p[2]) + 1.1) low.push([p[0], p[2], r]); }
+    for (let i = 0; i < add.length; i++) {
+      const x = ((i % n) + g.i0) * CELL - HALF, z = (Math.floor(i / n) + g.j0) * CELL - HALF, edge = clamp01((18 - Math.hypot(x - this.x, z - this.z)) / 3); let h = 0; if (g.d[i] < LAKE.level + 0.25 || !edge) continue;
+      for (const [cx, cz, r] of low) { const dx = x - cx, dz = z - cz, a = dx * ux + dz * uz, b = dz * ux - dx * uz, d = Math.max(0, Math.hypot(a > 0 ? a / 2 : a, b) - r * 0.75) / (0.9 + r * 0.42); h = Math.max(h, (0.28 + r * 0.24) * Math.exp(-d * d)); }
+      add[i] = h * edge * (0.82 + 0.4 * noise2(x * 0.4, z * 0.4, 17));
+    }
+    return { ...g, base: g.d.slice(), add, k: 0, n: -1 };
   }
 
   roar() {

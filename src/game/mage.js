@@ -26,7 +26,7 @@ const ARMS = { gravity: [1.2, 0.5, 2.6], time: [2.0, 1.5, 0.5], fire: TINT[K.fir
 export class Mage {
   constructor(game, gltf) {
     this.g = game;
-    const a = (this.a = new Actor(game.engine, gltf, { bump: 1 }));
+    const a = (this.a = new Actor(game.engine, gltf, { bump: 1, coat: true }));
     this.root = a.root; this.root.rotation.order = 'YXZ';
     const B = (this.b = (n) => a.bones.get(n));
     this.tip = B('StaffTip') || B('Staff') || B('HandR');

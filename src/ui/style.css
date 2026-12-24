@@ -17,6 +17,7 @@ kbd { font: 700 .86em/1 'Grenze', serif; display: inline-flex; align-items: cent
 
 /* ------------------------------------------------------------------ while playing */
 .hud { position: absolute; inset: 0; transition: opacity .35s; } .hud.off { opacity: 0; }
+.top, .low, .marks, .aim { transition: opacity .5s; } .hud.scene > :not(.say):not(.deed) { opacity: 0 !important; }
 .aim { position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); margin: calc(var(--u) * -1.8) 0 0 calc(var(--u) * -1.8); overflow: visible; }
 .aim .t { stroke: var(--snow); stroke-width: 2.6; stroke-linecap: round; } .aim .o { stroke: var(--ink); stroke-width: 5.6; stroke-linecap: round; opacity: .55; }
 .aim .c { fill: none; stroke: var(--snow); stroke-width: 4.4; stroke-linecap: round; } .aim .cb { fill: none; stroke: var(--ink); stroke-width: 7.6; opacity: .5; }

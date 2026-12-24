@@ -1,6 +1,6 @@
 // What the game is about: five fires to put out, a snowflake to grow, a stove to beat. Also the title
 // view, Free Snow and going straight to the boss.
-import { angleDelta, clamp01, damp, smooth, TAU } from '../core/util.js';
+import { clamp01, damp, smooth, TAU } from '../core/util.js';
 import { setMood } from '../render/sky.js';
 import { heightAt, LAKE, overLake, SITES } from '../world/height.js';
 import { SKILLS } from './memories.js';
@@ -9,6 +9,7 @@ import { MOST } from './foes.js';
 import { HARD } from './hard.js';
 import * as winter from './save.js';
 import { Practice } from './practice.js';
+import { Finale } from './finale.js';
 import { carveCrater } from '../world/height.js';
 
 const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'];
@@ -20,7 +21,7 @@ export class Story {
   constructor(game) {
     this.g = game; this.mode = 'title'; this.wait = []; this.t = 0;
     this.flakes = 0; this.points = 0; this.earned = 0; this.out = 0; this.mood = 0; this.night = 0; this.moodNow = -1;
-    this.practice = new Practice(this); this.goal = ''; this.time = 0; this.falls = 0; this.over = false; this.best = load();
+    this.practice = new Practice(this); this.finale = new Finale(this); this.goal = ''; this.time = 0; this.falls = 0; this.over = false; this.best = load();
     game.fx.flakes.onGet = (n) => this.gain(n);
     this.spots = null;
     addEventListener('pagehide', () => this.keep()); document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep(); });
@@ -140,7 +141,7 @@ export class Story {
   pour(h, n) {
     const g = this.g, room = MOST - (g.foes?.count || 0);
     for (let i = 0; i < Math.round(Math.min(n * this.hard.pack, room, (6 + this.out * 3) * this.hard.pack - (g.foes?.count || 0))); i++) this.later(i * 0.22, () => {
-      const p = g.pl, dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) + 0.1, a = Math.atan2(dx, dz) + (Math.random() - 0.5) * (d > 45 ? 0.9 : 1.3), far = d > 45 ? d - 24 - Math.random() * 6 : Math.min(7.5, d * 0.5);
+      if (this.over) return; const p = g.pl, dx = p.x - h.x, dz = p.z - h.z, d = Math.hypot(dx, dz) + 0.1, a = Math.atan2(dx, dz) + (Math.random() - 0.5) * (d > 45 ? 0.9 : 1.3), far = d > 45 ? d - 24 - Math.random() * 6 : Math.min(7.5, d * 0.5);
       // Never right on top of the mage.
       const x = h.x + Math.sin(a) * far, z = h.z + Math.cos(a) * far; if (Math.hypot(p.x - x, p.z - z) < 5) return;
       g.physics.send({ t: 'foe', x, z, y: heightAt(g.world.H, x, z) + 0.7, vx: Math.sin(a) * 4, vy: 7.5, vz: Math.cos(a) * 4 });
@@ -183,39 +184,22 @@ export class Story {
       g.ui.say('Old Cinderbelly', 5.5, 'The stove that lit all the others'); g.ui.boss(true); this.goal = '';
       // A look at him, if the player is not busy.
       const b = [best[0], h + 6.5, best[1]], d = Math.atan2(p.x - best[0], p.z - best[1]) + 0.5; const e = [best[0] + Math.sin(d) * 21, 0, best[1] + Math.cos(d) * 21]; e[1] = Math.max(heightAt(g.world.H, e[0], e[2]) + 2.2, h + 1.6);
-      g.camera.free = { p: e, look: b, fov: 58, speed: 2.4 }; g.physics.send({ t: 'god', on: true }); this.later(5.6, () => { g.camera.free = null; if (this.mode !== 'free') g.physics.send({ t: 'god', on: false }); });
+      g.camera.free = { p: e, look: b, fov: 58, speed: 2.4 }; g.ui.scene(true); g.physics.send({ t: 'god', on: true }); this.later(5.6, () => { g.camera.free = null; g.ui.scene(false); if (this.mode !== 'free') g.physics.send({ t: 'god', on: false }); });
     });
   }
 
   won() {
-    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); this.later(5, () => g.mem.deed('boss')); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
+    const g = this.g; this.over = true; if (this.mode === 'long') winter.clear(); g.ui.boss(false); g.sound.score({}); g.physics.send({ t: 'god', on: true });
     const p = [g.boss.x, g.boss.y + 3, g.boss.z]; g.react.nova({ x: p[0], y: p[1] - 3, z: p[2] }); g.flash(0.85); g.camera.add(0.9); g.sound.play('collapse', { v: 1, clear: true, rate: 0.7 });
     for (let i = 0; i < 40; i++) this.later(Math.random() * 1.4, () => { const a = Math.random() * 6.283, r = 2 + Math.random() * 7; g.parts.burst(p[0] + Math.cos(a) * r, p[1] + Math.random() * 5, p[2] + Math.sin(a) * r, 1 + Math.random(), { n: 5, lumps: 4, glints: 12 }); });
     this.later(1.5, () => g.ui.say('Winter stays', 6, ''));
-    this.later(2.2, () => { g.sound.play('victory', { v: 0.95, clear: true }); g.cheer = true; });
+    this.later(2.2, () => g.sound.play('victory', { v: 0.95, clear: true })); g.fx.fall.want = 1;
     if (this.mode !== 'free') { const s = Math.round(this.time), k = (this.mode === 'boss' ? 'boss' : 'long') + ['0', '', '2'][this.easiest]; if (!this.best[k] || s < this.best[k]) { this.best[k] = s; save(this.best); this.record = true; } else this.record = false; }
-    this.later(3.4, () => { const q = g.pl, s = this.stage(q, g.mage.yaw + 0.5); g.near = 20; g.mage.face = s.a - 0.5; g.camera.free = { p: s.p, look: [q.x, q.y + 2.15, q.z], fov: 54, speed: 1.6 }; });
-    this.later(7.5, () => g.ui.open('end'));
-    this.later(12, () => g.sound.score({ title: 1 }));
+    this.finale.play();
   }
 
   // Goes on in the finished valley with everything unlocked.
-  // Where to stand for the last picture: low, with the mage in plain sight and the sky open behind, whatever the fight
-  // has left of the ground. from: the side the mage would rather be seen from.
-  stage(q, from) {
-    const g = this.g, w = g.world, H = w.H, near = w.trees.filter((t, j) => g.blocks.state[w.firstTree + j] === 0 && Math.hypot(t.x - q.x, t.z - q.z) < 10); let best = null, top = -1e9;
-    for (let k = 0; k < 24; k++) for (const up of [0.75, 1.9, 3.4]) {
-      const a = from + (k / 24) * TAU, x = q.x + Math.sin(a) * 5.4, z = q.z + Math.cos(a) * 5.4, y = Math.max(heightAt(H, x, z) + 0.55, q.y + up), dx = q.x - x, dy = q.y + 1.2 - y, dz = q.z - z, l = Math.hypot(dx, dy, dz);
-      let s = -0.3 * Math.abs(angleDelta(from, a)) - 0.5 * up - 2 * Math.max(0, y - q.y - 3.6);
-      if (g.sight.cast(x, y, z, dx / l, dy / l, dz / l, l - 0.5, 0.25).t < l - 0.6) s -= 6;
-      for (const t of near) { const k = clamp01(((t.x - x) * dx + (t.z - z) * dz) / (dx * dx + dz * dz)), d = Math.hypot(t.x - x - dx * k, t.z - z - dz * k) / t.s; if (d < 3) s -= (3 + 6 * (1 - d / 3)) * (0.6 - (0.4 * ((t.x - q.x) * dx + (t.z - q.z) * dz)) / (Math.hypot(t.x - q.x, t.z - q.z) * Math.hypot(dx, dz) + 0.01)); } // no branches in front
-      for (let b = -0.5; b < 0.6; b += 0.25) { let hi = -1; for (let r = 8; r < 95; r *= 1.35) hi = Math.max(hi, (heightAt(H, x + Math.sin(a + Math.PI + b) * r, z + Math.cos(a + Math.PI + b) * r) - y) / r); s -= 5 * Math.max(0, hi - 0.1); }
-      if (s > top) { top = s; best = { a, p: [x, y, z] }; }
-    }
-    return best;
-  }
-
-  stay() { const g = this.g; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.mem.all(); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 5, 'Every spell is yours now. Press Backspace to put the valley back'); g.boss.stop(); }
+  stay() { const g = this.g; g.fx.fall.want = 0.5; this.mode = 'free'; this.over = false; g.cheer = false; g.mage.face = null; g.near = 0; g.camera.free = null; g.spells.half = 0.5; for (const k of FREE) g.spells.learn(k); g.mem.all(); g.ui.begin('free'); this.goal = ''; g.ui.say('Stay as long as you like', 5, 'Every spell is yours now. Press Backspace to put the valley back'); g.boss.remain(); }
 
   // ----------------------------------------------------------------------------------------- the mage falls
 

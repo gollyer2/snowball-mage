@@ -14,6 +14,9 @@ const VS = /* glsl */ `${HEAD}
   #ifdef FROST
   varying vec3 vO;
   #endif
+  #ifdef CAP
+  attribute vec4 aCap; uniform vec4 uCap; varying float vH; varying vec4 vS;
+  #endif
   void main(){
     #include <skinbase_vertex>
     vec3 objectNormal=normal; vec3 transformed=position; vR=position; vU=uv;
@@ -24,6 +27,15 @@ const VS = /* glsl */ `${HEAD}
     #include <skinning_vertex>
     vec4 w=modelMatrix*vec4(transformed,1.); vN=normalize(mat3(modelMatrix)*objectNormal);
     if(uGone.x>0.){ float k=uGone.x*uGone.x, n=nz(position.xy*5.+position.z*3.)*.5+.5; w.xyz+=uGone.yzw*k*(.12+1.25*n*n)+vN*k*.10*n; w.y+=k*.10*(n-.3); }
+    #ifdef CAP
+    // Snow lies on top. uCap: how far it has come (0…1), how thick it gets, in metres.
+    vec3 sm=aCap.xyz; vH=0.;
+    #ifdef USE_SKINNING
+    sm=(skinMatrix*vec4(sm,0.)).xyz;
+    #endif
+    sm=normalize(mat3(modelMatrix)*sm+vec3(0.,1e-5,0.)); vS=vec4(sm,aCap.w);
+    if(uCap.x>0.){ float q=nz(w.xz*.62+w.y*.2)*.5+nz(w.xz*1.9-w.y*.6)*.25, up=smoothstep(.20,.78,sm.y+q*.14); vH=up*aCap.w*smoothstep(0.,1.,uCap.x*1.7-.7*(.5+q))*uCap.y*(.84+.42*q); w.xyz+=vec3(0.,vH,0.)+sm*vH*.20; }
+    #endif
     vP=w.xyz;
     gl_Position=projectionMatrix*viewMatrix*w; }`;
 
@@ -54,6 +66,9 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
   ${FROST}
   #endif
   // A piece of a broken one: inside (1) or right in the break (.6) · how hot still · how cold · how close to a break
+  #ifdef CAP
+  uniform vec4 uCap; varying float vH; varying vec4 vS;
+  #endif
   #ifdef WRECK
   varying vec4 vW;
   #define LOOK vec4(vW.z,0.,0.,1.)
@@ -100,7 +115,7 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     // Where it broke the iron still glows, white at first, and goes out from the thin edges inwards.
     if(vW.y>.004){ float q=nz(vR.xy*21.+vR.z*17.)*.5+.5, sc=nz(vR.xz*47.-vR.y*39.)*.5+.5, h=sat(vW.y*(1.02+.42*vW.w)-.16-.30*q*(1.3-vW.w)-.34*smoothstep(.42,.70,sc)*(1.-.7*vW.w)); em*=(1.-min(1.,vW.x*2.))*vW.y; c+=vec3(1.,.09+.50*h*h,.010+.22*h*h*h)*h*h*(.9+3.6*h*h); } else em=vec3(0.);
     #endif
-    c+=em*uKind.y*fl*(1.+LOOK.y*2.5);
+    c+=em*uKind.y*fl*max(0.,1.+LOOK.y*2.5);
     #endif
     #ifdef FROST
     // The ice on top of it: what lies below is dyed by it, the sky stands in it, a low sun shines through, thin white cracks.
@@ -108,16 +123,28 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
       float lum=dot(day,vec3(.3,.45,.25)); vec3 ic=c*mix(vec3(.74,.88,1.),vec3(.50,.76,1.),big)+vec3(.030,.135,.27)*lum*mix(1.,.65,ao)*(1.+1.3*big)+vec3(.62,.80,.95)*lum*(crack*.5+pow(1.-ni,3.)*(.18+.5*thru)); ic=mix(ic,around(R),F*ao)+uSunCol*sh*(pow(sat(dot(R,uSun)),420.)*9.+pow(sat(dot(R,uSun)),34.)*.13);
       c=mix(c,ic,film*(1.-rime)); if(rime>0.) c+=uSunCol*glint(vP,V,length(vP-uCam))*rime*sh*1.6; }
     #endif
+    // Snow on it: what has settled on the upper sides, a coat, and the edge along which it turns to powder. All of it is lit in one go.
+    float st=0., sa=ao, ss=sh, sg=.4; vec3 Ns=N0, sc=vec3(.88,.92,.98);
+    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12), kz=uKind.z+LOOK.x*.30; if(kz<.999) t*=smoothstep(1.02-kz,1.30-kz,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; st=t; Ns=normalize(mix(N,N0,.6)); }
+    #ifdef CAP
+    // What falls on him once he lies still is as thick as it looks, round at its edge, and darkens the iron along it a little.
+    if(uCap.x>0.&&vS.y>0.){ vec3 o=vP-vec3(0.,vH,0.), S=normalize(vS.xyz); vec4 b=nz4(vP.xz*1.9+vP.y*.7), b2=nz4(vP.xz*7.3-vP.y*2.1); float q=nz(o.xz*.62+o.y*.2)*.5+nz(o.xz*1.9-o.y*.6)*.25;
+      float e=smoothstep(.20,.78,S.y+q*.14)*vS.w*smoothstep(0.,1.,uCap.x*1.7-.7*(.5+q)), t=smoothstep(.09,.17,e+b2.x*.035); c*=1.-.42*smoothstep(0.,.09,e)*(1.-t);
+      Ns=normalize(mix(Ns,normalize(S+vec3(0.,.30+.5*e,0.)+b.yxz*.13+b2.yxz*.06),t)); sa=mix(sa,mix(.70,1.,smoothstep(.12,.55,e)),t); st=max(st,t); }
+    #endif
+    #ifdef COAT
     // Warmth out of the chest, wave after wave, along the seams first.
     if(uWarm.x>0.){ vec3 q=vR-vec3(0.,1.10,.12); float d=length(q*vec3(1.,.82,1.)), w=exp(-pow((d-uWarm.y)/.12,2.)), e=exp(-d*d*16.), s=1.-smoothstep(.35,.9,ao); c+=vec3(1.,.34,.06)*uWarm.x*(w*(.55+2.4*s)+e*1.1*exp(-uWarm.y*2.2)); }
-    // Snow that has settled on the upper sides.
-    if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12), kz=uKind.z+LOOK.x*.30; if(kz<.999) t*=smoothstep(1.02-kz,1.30-kz,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; if(t>.01) c=mix(c,snowLit(vec3(.88,.92,.98),normalize(mix(N,N0,.6)),V,vP,ao,sh,.4),t); }
     // A coat of snow: thick on hat, shoulders and hem, in patches with a rounded edge everywhere else, and none in the face.
     if(uCoat>0.){ float m=N0.y*.40+nz(vR.xy*4.3+vR.z*3.1)*.30+nz(vR.zy*11.-vR.x*9.)*.14+nz(vR.xz*31.+vR.y*23.)*.05+.20*smoothstep(1.02,1.30,vR.y)+.17*smoothstep(.55,.12,vR.y), th=mix(1.05,.235,uCoat);
       m-=2.*smoothstep(.04,.12,vR.z)*smoothstep(1.27,1.33,vR.y)*smoothstep(1.66,1.60,vR.y)+.22*smoothstep(1.28,1.34,vR.y)*smoothstep(1.64,1.58,vR.y); float t=smoothstep(th,th+.045,m), h=smoothstep(th,th+.30,m)*.030+nz(vR.xy*37.+vR.z*29.)*.0022+nz(vR.zy*83.-vR.x*61.)*.0009;
-      if(t>.004){ vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dFdx(h)*r1+dFdy(h)*r2), Nc=normalize(abs(de)*N0-g*.8); if(dot(Nc,V)<0.02) Nc=normalize(Nc+V*.3); c=mix(c*mix(1.,.72,smoothstep(th-.10,th,m)),snowLit(vec3(.80,.86,.95),Nc,V,vP,mix(.66,1.,smoothstep(th,th+.22,m)),sh,.7),t); } }
+      if(t>.004){ vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dFdx(h)*r1+dFdy(h)*r2), Nc=normalize(abs(de)*N0-g*.8); if(dot(Nc,V)<0.02) Nc=normalize(Nc+V*.3);
+        c*=mix(1.,.72,smoothstep(th-.10,th,m)*(1.-t)); Ns=normalize(mix(Ns,Nc,t)); sa=mix(sa,mix(.66,1.,smoothstep(th,th+.22,m)),t); sc=mix(sc,vec3(.80,.86,.95),t); sg=mix(sg,.7,t); st=max(st,t); } }
+    #endif
+    if(ed>0.){ float t=sat(ed*1.5); Ns=normalize(mix(Ns,N0,t)); sa=mix(sa,1.,t); ss=max(sh,.4*t); sg=mix(sg,.8,t); st=max(st,t); }
+    if(st>.004) c=mix(c,snowLit(sc,Ns,V,vP,sa,ss,sg),st);
+    if(ed>0.) c+=vec3(.35,.62,.95)*pow(ed,3.)*1.3*sat(ed*1.5);
     c+=vec3(1.4,1.15,.9)*LOOK.z*(.4+1.4*pow(1.-nv,2.));
-    if(ed>0.) c=mix(c,snowLit(vec3(.88,.93,1.),N0,V,vP,1.,max(sh,.4),.8)+vec3(.35,.62,.95)*pow(ed,3.)*1.3,sat(ed*1.5));
     gl_FragColor=vec4(fogged(c,vP),1.); }`;
 
 export const FIGURE = { VS, FS }; // for whoever wears something of the figure's
@@ -138,11 +165,25 @@ const CRYSTAL = /* glsl */ `${HEAD}${LIGHT}${GONE}
     c+=skyLight(R)*(.25+.7*pow(1.-nv,3.))+uSunCol*pow(sat(dot(R,uSun)),60.)*sh*5.; float cr=nz(vR.xy*40.+vR.z*30.); c+=uTint*smoothstep(.35,.7,cr)*.8;
     gl_FragColor=vec4(fogged(c,vP),1.); }`;
 
+// The way out that all corners in one place share, whatever their own normals say, and how open it is above them: a layer
+// that is pushed out along it does not tear open at the edges.
+function seamless(g, open) {
+  const P = g.attributes.position.array, I = g.index.array, n = P.length / 3, at = new Map(), head = new Int32Array(n), N = new Float32Array(n * 3), out = new Int8Array(n * 4);
+  for (let i = 0; i < n; i++) { const k = (Math.round(P[i * 3] * 400) + 8192) + (Math.round(P[i * 3 + 1] * 400) + 8192) * 16384 + (Math.round(P[i * 3 + 2] * 400) + 8192) * 268435456, h = at.get(k); if (h === undefined) at.set(k, i); head[i] = h ?? i; }
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, x1 = P[b] - P[a], y1 = P[b + 1] - P[a + 1], z1 = P[b + 2] - P[a + 2], x2 = P[c] - P[a], y2 = P[c + 1] - P[a + 1], z2 = P[c + 2] - P[a + 2], x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2;
+    for (let q = 0; q < 3; q++) { const h = head[I[t + q]] * 3; N[h] += x; N[h + 1] += y; N[h + 2] += z; }
+  }
+  for (let i = 0; i < n; i++) { const h = head[i] * 3, l = Math.hypot(N[h], N[h + 1], N[h + 2]) || 1; for (let q = 0; q < 3; q++) out[i * 4 + q] = Math.round((N[h + q] / l) * 127); out[i * 4 + 3] = open ? Math.round((parseInt(open[i], 16) / 15) * 127) : 127; }
+  g.setAttribute('aCap', new THREE.BufferAttribute(out, 4, true));
+}
+
 const flat = (r, g, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
 let WHITE, FLAT, ORM;
 
 // o: { snow: how much settles on top, bump: strength of the relief, emit: strength of the glow, crystal: colour,
-//      frost: it can freeze over, and one picture of ferns is this many metres wide }
+//      frost: it can freeze over, and one picture of ferns is this many metres wide, coat: snow on cloth and warmth from
+//      within, cap: snow lies this many metres thick on it at most, open: how much sky each corner has above it (0…f) }
 export class Actor {
   constructor(engine, gltf, o = {}) {
     WHITE = WHITE || flat(255, 255, 255, true); FLAT = FLAT || flat(128, 128, 255); ORM = ORM || flat(255, 255, 255);
@@ -174,6 +215,8 @@ export class Actor {
       if (s.normalMap) defines.BUMP = 1;
       if (own.uEmC.value.lengthSq() > 0) defines.EMIT = 1;
       if (this.o.frost) { defines.FROST = 1; own.uSize = { value: this.o.frost }; }
+      if (this.o.coat) defines.COAT = 1;
+      if (this.o.cap) { defines.CAP = 1; seamless(m.geometry, skin ? this.o.open : ''); own.uCap = { value: new THREE.Vector4(0, skin ? this.o.cap : this.o.cap * 0.5, 0, 0) }; }
     }
     m.material = mat({ vs: VS, fs, uniforms: own, defines, side: s?.side === THREE.DoubleSide ? THREE.DoubleSide : THREE.FrontSide });
     this.meshes.push(m); this.parts.set(m.name, m);
@@ -186,6 +229,9 @@ export class Actor {
     if (this.o.far === false) c.layers.set(1);
     this.engine.shadows.add(c); this.shadows.push(c);
   }
+
+  // How far the snow on top has come, 0…1.
+  cap(k) { for (const m of this.meshes) { const u = m.material.uniforms.uCap; if (u) u.value.x = k; } }
 
   show(v) { if (this.on === v) return; this.on = v; this.root.visible = v; for (const c of this.shadows) c.visible = v; }
 

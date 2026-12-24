@@ -13,7 +13,7 @@ export class Camera {
     this.fov = 60; this.wide = 0; this.wideV = 0; this.high = 0; this.highTo = 0; this.highT = 0; this.kick = 0; this.trauma = 0; this.t = 0; this.shake = 1; this.give = [0, 0, 0, 0, 0, 0]; this.reeling = [0, 0]; // pushed: place and speed; tilted: angle and speed
     this.after = null; this.near = 0;        // a throw that goes far: { p, k } told anew every frame; the view narrows towards it
     this.heaven = null; this.tilt = 0;       // something great in the sky, told anew every frame: [x, y, z]
-    this.free = null;                        // a scripted view: { p, look, fov }
+    this.free = null;                        // a scripted view: { p, look, fov, to: { p, look }, T: seconds until it is there }
     this.mix = 0; this.baseFov = 60; this.clear = 4.6; this.lift = 0;
     this.v = new THREE.Vector3(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion(); this.m = new THREE.Matrix4();
     this.dir = [0, 0, -1];
@@ -98,12 +98,13 @@ export class Camera {
       this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || this.quick || 3, dt); if (this.mix < 0.002 && !this.free) this.quick = 0;
       const v = this.free || this.last;
       if (v) {
-        this.last = v;
+        this.last = v; let { p, look } = v;
+        if (v.to) { v.t = Math.min(v.T, (v.t || 0) + dt); const q = smooth(0, 1, v.t / v.T), go = (w, i) => lerp(v.p[i], w, q), see = (w, i) => lerp(v.look[i], w, q); p = v.to.p.map(go); look = v.to.look.map(see); } // it travels to another place while it looks
         const k = this.mix * this.mix * (3 - 2 * this.mix);
-        this.m.lookAt(this.v.set(...v.p), new THREE.Vector3(...v.look), UP);
+        this.m.lookAt(this.v.set(...p), new THREE.Vector3(...look), UP);
         this.q2.setFromRotationMatrix(this.m);
         const u = v.hold ? 1 : k;
-        c.position.set(lerp(x, v.p[0], u) + n(31, 1) * a * 0.3, lerp(y, v.p[1], u) + n(27, 2) * a * 0.3, lerp(z, v.p[2], u) + n(29, 3) * a * 0.3);
+        c.position.set(lerp(x, p[0], u) + n(31, 1) * a * 0.3, lerp(y, p[1], u) + n(27, 2) * a * 0.3, lerp(z, p[2], u) + n(29, 3) * a * 0.3);
         c.quaternion.slerp(this.q2, u);
         c.fov = lerp(this.fov, v.fov || 55, u);
       }
