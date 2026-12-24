@@ -57,6 +57,12 @@ const I = {
   dash: `<path d="M22 12l28 20-28 20 7-20z"/>`,
   boss: `<path d="M16 28c-10 6-13 20-6 30h44c7-10 4-24-6-30z"/><path d="M20 20h24v6H20zM26 2h12l2 16H24z"/><path class="k" d="M20 42a12 12 0 0 1 24 0v8H20z"/><path class="w" d="M23 42a9 9 0 0 1 18 0v5H23z"/><path class="k" d="M15 31l12 5-1.5 2.500L14 34zM49 31l-12 5 1.5 2.500L50 34z"/>`,
 };
+// A paper snowflake with its creases: six sheets, one half of each in the shade. sheet(R): one of them, pointing upwards from 0, 0.
+export const sheet = (R) => {
+  const P = [[0, 0], [0.10, 0.17], [0.045, 0.30], [0.19, 0.33], [0.27, 0.47], [0.13, 0.50], [0.07, 0.60], [0.22, 0.66], [0.30, 0.80], [0.145, 0.78], [0.10, 0.86], [0, 1]], p = (s) => P.map(([x, y]) => `${(x * s * R).toFixed(1)} ${(-y * R).toFixed(1)}`).join('L');
+  return `<path class="sh1" d="M${p(-1)}z"/><path class="sh2" d="M${p(1)}z"/>`;
+};
+I.worldfold = [0, 1, 2, 3, 4, 5].map((i) => `<g transform="translate(32 32) rotate(${i * 60})">${sheet(31)}</g>`).join('');
 export const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 64 64" aria-hidden="true">${I[n] || I.snow}</svg>`;
 // The same sign with an inked edge and its shade, for signs that stand free over the picture. No blur: browsers stop to
 // prepare for one in the middle of play.

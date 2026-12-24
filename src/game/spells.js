@@ -29,6 +29,7 @@ export const NODES = {
   breath: { name: 'Time Stop Snowball', arm: 'time', tier: 1, late: true, form: 'time', cd: 15, text: 'While it hangs over you, time stands still for all but you. What you throw waits in the air, then lands together.' },
   rewind: { name: 'Rewind Snowball', arm: 'time', tier: 2, need: ['breath'], late: true, form: 'rewind', cd: 13, text: 'It spins backwards and takes the last eight seconds with it. Walls stand up again, and you can knock them down twice.' },
   echo: { name: 'Echo Snowballs', arm: 'time', tier: 3, need: ['rewind'], late: true, text: 'A golden you from one second ago stands beside you and throws every snowball again.' },
+  worldfold: { name: 'Worldfold Snowball', arm: 'fold', tier: 4, need: ['hole', 'heavy', 'moon', 'breath', 'rewind', 'echo'], late: true, legend: true, kind: K.fold, form: 'fold', cd: 90, text: 'Fold the valley like a sheet of paper, with him in it. Five winters later you open it again.' },
 };
 for (const k in NODES) { NODES[k].id = k; NODES[k].need = NODES[k].need || []; NODES[k].spell = !!NODES[k].cd; }
 export const LATE_AT = 6; // points spent before gravity and time open
@@ -51,13 +52,15 @@ export class Spells {
 
   // ---------------------------------------------------------------------------------------- learning
 
-  spent() { return this.know.size; }
-  can(id) { const n = NODES[id]; return !this.know.has(id) && n.need.every((k) => this.know.has(k)) && (!n.late || this.spent() >= LATE_AT); }
+  spent() { return this.know.size - (this.know.has('worldfold') ? 1 : 0); } // what is won costs nothing
+  can(id) { const n = NODES[id]; return !n.legend && !this.know.has(id) && n.need.every((k) => this.know.has(k)) && (!n.late || this.spent() >= LATE_AT); }
   learn(id) {
     if (this.know.has(id)) return;
     this.know.add(id);
     if (NODES[id].spell) { this.slots.push(id); this.pick = this.slots.length - 1; this.cd[id] = 0; }
   }
+  // Gravity and Time, all six: only then the air cracks over the lake.
+  ripe() { return NODES.worldfold.need.every((k) => this.know.has(k)); }
   forget() { this.know.clear(); this.slots.length = 0; this.pick = 0; }
   get spell() { return this.slots[this.pick]; }
   choose(i) { if (i >= 0 && i < this.slots.length && i !== this.pick) { this.pick = i; this.g.sound.play('ui_move', { v: 0.35, clear: true }); this.g.ui?.pickChanged(); } }
@@ -87,7 +90,7 @@ export class Spells {
   }
 
   // Where on the ground something out of the sky is meant to come down: under the stove or a small one, else where the eye rests.
-  below() { const g = this.g, a = this.aim(true), q = a.on; if (!q) return a.p; const b = q.foe ? q.c : [g.boss.x, 0, g.boss.z]; return [b[0], floorAt(g.world.H, b[0], b[2]), b[2]]; }
+  below() { const g = this.g, a = this.aim(true), q = a.on; if (!q) return a.p; const h = g.lock.stove || g.boss, b = q.foe ? q.c : [h.x, 0, h.z]; return [b[0], floorAt(g.world.H, b[0], b[2]), b[2]]; }
 
   // The throw that gets from a to b at speed v under gravity g; the flat one of the two.
   arc(a, b, v, g, loft = 0) {
@@ -101,7 +104,7 @@ export class Spells {
   // -------------------------------------------------------------------------------------- mouse and keys
 
   left() { // pressed: the first one leaves at once
-    if (this.g.pl.down || this.carry.toss()) return;
+    if (this.g.pl.down || this.carry.toss() || this.auto?.keep) return;
     if (this.carry.on || this.flying) return;
     if (this.g.powers?.click()) { this.lastThrow = this.g.time; return; } // caught it, or thrown it back
     this.held = 1e-4; this.holding = 'left';
@@ -110,7 +113,8 @@ export class Spells {
   leftUp() { if (this.holding === 'left') this.let(); }
   right() {
     const id = this.spell, g = this.g;
-    if (g.pl.down || this.carry.toss()) return;
+    if (g.pl.down || this.carry.toss() || this.auto?.keep) return;
+    if (g.worldfold?.on && NODES[id]?.arm === 'time') { g.sound.play('ui_back', { v: 0.3, clear: true }); g.ui?.notReady(id); return; } // all of time is inside the fold already
     if (this.carry.on || this.flying) return;
     if (!id) { g.ui?.nudge('Your snowflake is empty. Press Tab to grow it.'); return; }
     if (this.cd[id] > 0 && !(id === 'breath' && g.stopped)) { g.sound.play('ui_back', { v: 0.3, clear: true }); g.ui?.notReady(id); return; }
@@ -123,8 +127,11 @@ export class Spells {
   let(now = false) {
     const who = this.holding, id = this.casting, r = this.charge, big = r > 0 && (now || this.held > 0.42);
     this.holding = null; this.held = 0; this.casting = null; this.charge = 0;
+    // Once the snow has begun to fly back it cannot be stopped half way: the sheet folds itself to the end, held or not.
+    if (who === 'right' && id === 'worldfold') { this.charge = r; const F = this.forge, done = () => this.carry.take(K.fold, id, F.max); if (!F.on) this.foldUp(); if (F.full) done(); else this.auto = { f: done, t: 0, T: 4, keep: true }; return; }
     if (who === 'right' && SKY[id]) { this.charge = r; this.hurl(id, this.below()); this.mark = null; } else if (big) this.carry.take(who === 'right' ? NODES[id].kind : K.snow, who === 'right' ? id : null, r); else { if (this.forge.on) this.forge.clear(); if (who === 'right') this.quick(NODES[id].kind, id); }
   }
+  foldUp() { this.kind = K.fold; this.forge.begin('fold', 1.45, 2.05); }
   // Whatever is in the hands falls apart.
   drop() { this.holding = null; this.held = 0; this.mark = null; this.casting = null; this.auto = null; this.carry.on = null; if (this.forge.busy && !this.flying) this.forge.crumble(); this.charge = 0; }
 
@@ -159,7 +166,7 @@ export class Spells {
   }
 
   // again: how it is thrown once more, a second later; null when this is that
-  fire(c, again) { const g = this.g; if (c) g.physics.send(c); if (again === null) return; g.stats.thrown++; if (again && this.know.has('echo')) g.echo.add(again); }
+  fire(c, again) { const g = this.g; if (c) { g.physics.send(c); g.shadow?.thrown(c); } if (again === null) return; g.stats.thrown++; g.worldfold?.saw(c || again); if (again && this.know.has('echo')) g.echo.add(again); }
 
   // Puts the snowball down in front and climbs on.
   mount() {
@@ -232,16 +239,16 @@ export class Spells {
 
   update(dt) {
     const g = this.g;
-    for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt);
+    for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt); if (!g.engine.ripe) this.cd.worldfold = Math.max(this.cd.worldfold || 0, g.engine.left); // not before it can be shown without a hitch
     for (let i = this.wait.length - 1; i >= 0; i--) { const w = this.wait[i]; w.t -= dt; if (w.t <= 0) { this.wait.splice(i, 1); w.f(); } }
     this.release = Math.max(0, this.release - dt);
     this.forge.follow(dt);
-    if (this.auto) { const o = this.auto; o.t += dt; this.forge.update(dt); if (this.forge.full || o.t > o.T) { this.auto = null; o.f(); } } else if (this.holding) {
+    if (this.auto) { const o = this.auto; o.t += dt; const r = this.forge.update(dt); if (o.keep) this.charge = r; if (this.forge.full || o.t > o.T) { this.auto = null; if (o.keep) this.charge = 0; o.f(); } } else if (this.holding) {
       this.held += dt;
       const ride = g.pl.ride > 0, right = this.holding === 'right', id = this.casting, sky = right && SKY[id], F = this.forge;
       if (sky) { this.mark = this.below(); this.markR = sky.mark; }
       if ((sky || (this.held > 0.24 && !ride)) && !this.flying && (F.on || !F.busy)) {
-        if (!F.on) { this.kind = right ? NODES[id].kind ?? K[id] : 0; const quick = this.know.has('hands'); if (sky) F.begin(id, sky.r, sky.T); else F.begin(right ? NODES[id].form : 'snow', this.maxR() * (right ? 0.72 : 1), right ? (quick ? 0.8 : 1.1) : quick ? 0.86 : 1.25); }
+        if (!F.on) { this.kind = right ? NODES[id].kind ?? K[id] : 0; const quick = this.know.has('hands'); if (sky) F.begin(id, sky.r, sky.T); else if (id === 'worldfold' && right) this.foldUp(); else F.begin(right ? NODES[id].form : 'snow', this.maxR() * (right ? 0.72 : 1), right ? (quick ? 0.8 : 1.1) : quick ? 0.86 : 1.25); }
         this.charge = F.update(dt);
       } else if (ride && !right && this.held > 0.2 && g.time - this.lastThrow > 0.2) this.quick(0);
     }

@@ -16,4 +16,6 @@ export const LEVEL = {
   tile_d: 1.17, time_go: 0.68, time_stop: 0.81, trick1: 0.72, trick2: 0.73, trick3: 0.71, trick4: 0.71, twirl_a: 0.92, twirl_b: 0.94, ui_back: 1.24,
   ui_ok: 1.22, unlock: 0.79, victory: 0.65, well_loop: 0.44, wind1: 1.22, wind2: 1.18, wind3: 1.18, wind4: 1.2, wind5: 1.2, wind_loop: 0.64, wood_a: 1.3,
   wood_b: 1.32, wood_break_a: 1.22, wood_break_b: 0.8, wood_break_c: 1.05, wood_c: 1.22, wood_d: 1.29, wood_e: 1.29, wood_f: 1.14,
+  // The Worldfold Snowball, balanced against each other by tools/audio/fold.py: played with v = 1.
+  fold_away: 0.84, fold_crease: 0.62, fold_days: 0.95, fold_flake: 0.14, fold_form: 1.06, fold_leave_a: 0.4, fold_leave_b: 0.33, fold_leave_c: 0.39, fold_leave_d: 0.34, fold_moments: 1.11, fold_note: 0.39, fold_open: 1.13, fold_rise: 1.0,
 };

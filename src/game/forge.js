@@ -4,6 +4,7 @@ import { clamp, clamp01, damp, lerp, smooth, TAU } from '../core/util.js';
 import { C, S } from '../render/particles.js';
 import { M } from '../render/shell.js';
 import { heightAt } from '../world/height.js';
+import * as Folded from './foldform.js';
 import { K } from './kinds.js';
 
 // steps, one letter a beat: l a layer flies in and closes · c crushed to a point, and the hole opens · e it swallows more snow · p
@@ -19,6 +20,7 @@ export const PLAN = {
   zero: { kind: K.zero, steps: 'lll', way: 0, fern: 1, win: 0.5, heart: K.zero, light: [1, 3, 5], heat: 0.6, hard: 1 }, // a snowflake grows, and folds itself round the ball
   moon: { kind: K.moon, steps: 'llp', way: M.ring, win: 0.5, light: [1.6, 2, 3.4] },
   comet: { kind: K.comet, steps: 'lll', way: M.ring, win: 0.5, heart: K.ember, light: [13, 5, 1.2], heat: 1 },
+  fold: { kind: K.fold, steps: 'l', way: 0, paper: 1, win: 0.6, light: [1.3, 1.25, 1.3] }, // it un-happens, and folds itself out of one sheet (foldform.js)
   time: { kind: K.time, steps: 'll', way: M.ring, win: 0.6, light: [6, 4.2, 1.6], heat: 1, ticks: 3 },
   rewind: { kind: K.time, steps: 'l', way: M.back, win: 1.2, light: [6, 4.2, 1.6], heat: 1 },
 };
@@ -51,6 +53,7 @@ export class Forge {
     let t = p.heart !== undefined ? 0.13 : 0.02, r = 0;
     this.beats = [...p.steps].map((s, i) => { const d = (T * PACE[i]) / sum; if (s !== 'p') r = grow < 2 ? max : lerp(first, max, i / (grow - 1)); const b = { s, i, t0: t - (i && (s === 'l' || s === 'e') ? d * 0.42 : 0), t1: t + d, r }; t += d; return b; });
     this.heartR = p.heart === undefined ? 0 : first * (p.heart === K.snow ? 0.56 : 0.62); this.a = Math.random() * TAU;
+    if (p.paper) { this.lift = max; Folded.begin(this, T); return; }
     if (p.heart === K.ember) g.sound.play('fire_whoosh', { v: 0.45, rate: 1.4 }); else if (p.heart === K.frostfire) g.sound.play('fire_whoosh', { v: 0.45, rate: 1.7 }); else if (p.heart === K.zero) g.sound.play('freeze', { v: 0.35, rate: 1.5 }); g.sound.play('pack', { v: 0.4, rate: 1.2 });
   }
 
@@ -62,6 +65,7 @@ export class Forge {
     while (this.k < B.length && this.t >= B[this.k].t1) this.finish(B[this.k++]);
     const b = B[this.k], was = B[this.k - 1], from = was ? was.r : Math.max(this.heartR, 0.28), a = was ? was.t1 : 0, k = (this.f = b ? clamp01((this.t - a) / (b.t1 - a)) : 1);
     this.r = b ? lerp(from, b.r, smooth(0.15, 1, k)) : from; this.lift = damp(this.lift || from, b ? lerp(from, b.r, smooth(0, 0.5, k)) : from, 14, dt);
+    if (this.plan.paper) { this.r = this.max * lerp(0.8, 1, k); this.lift = this.max; }
     const o = g.spells.over(this.lift), w = Math.sin(g.time * 9) * 0.012 * this.r; this.x = o[0] + w; this.y = o[1] + Math.sin(g.time * 7) * 0.02 * this.r; this.z = o[2] - w;
     this.draw(dt, b, k); this.gather(dt);
     return this.r;
@@ -71,7 +75,7 @@ export class Forge {
 
   start(b) {
     const g = this.g, p = this.plan, { i } = b, under = i ? this.beats[i - 1].r : this.heartR;
-    if (p.fern) { this.layers.push({ b, o: { fern: 1, r: b.r, f: 0 } }); g.sound.play('ice_grow', { v: 0.32 + i * 0.1, rate: 1.7 - i * 0.22 }); } else if (b.s === 'l' || b.s === 'e') {
+    if (p.paper) return; if (p.fern) { this.layers.push({ b, o: { fern: 1, r: b.r, f: 0 } }); g.sound.play('ice_grow', { v: 0.32 + i * 0.1, rate: 1.7 - i * 0.22 }); } else if (b.s === 'l' || b.s === 'e') {
       const eat = b.s === 'e', o = g.shells.add({ way: p.way, x: 0, y: -99, z: 0, r: eat ? b.r * 0.5 : b.r, q: [0, 0, 0, 1], kind: this.plan.steps.includes('c') ? K.snow : this.kind, seed: this.core.seed, inner: clamp((under / b.r) * 0.96, 0.05, 0.93), f: 0, floor: 0, win: p.win, k: p.way === M.back ? 4.6 : (i % 2 ? -1 : 1) * (p.halves ? 0.6 : 1), dy: 1, heat: p.heat || 0, raw: 1 });
       this.layers.push({ b, o }); if (p.way !== M.dart && p.way !== M.grow) this.dig(b.r);
       g.sound.play('pack', { v: 0.2 + i * 0.04, rate: 1.3 - i * 0.1 });
@@ -91,6 +95,7 @@ export class Forge {
     const { g, plan: p, core } = this, L = this.layers.findIndex((q) => q.b === b), last = b.i === this.beats.length - 1;
     if (L >= 0) { g.shells.drop(this.layers[L].o); this.layers.splice(L, 1); }
     this.R0 = b.r; core.kind = p.steps.includes('c') && !this.black ? K.snow : this.kind;
+    if (p.paper) { this.full = true; return; }
     if (b.s === 'p') { for (const q of this.pelts) { const i = g.balls.extra.indexOf(q.o); if (i >= 0) g.balls.extra.splice(i, 1); } this.pelts = []; }
     this.slam(b.r, b.i, last); if (last) this.full = true;
   }
@@ -120,6 +125,7 @@ export class Forge {
   // --------------------------------------------------------------------------------------- the picture
 
   draw(dt, b, k) {
+    if (this.plan.paper) { Folded.draw(this, dt, this.full || this.shutAt >= 1 ? 1 : k); return; }
     const { g, plan: p, core } = this, X = g.balls.extra, { x, y, z } = this, fl = g.pl.y;
     this.springV += (-this.spring * 260 - this.springV * 15) * dt; this.spring += this.springV * dt; this.raw = damp(this.raw, 0, 3.4, dt);
     this.a += dt * (p.halves ? 0.55 : 2.2 - clamp(this.r, 0, 2) * 0.6);
@@ -174,7 +180,7 @@ export class Forge {
 
   // Air and loose snow drawn in from the ground around the mage.
   gather(dt) {
-    const { g } = this; if (g.stopped || g.reversed) return;
+    const { g } = this; if (g.stopped || g.reversed || this.plan.paper) return;
     const p = g.parts, pl = g.pl, c = this.r, k = clamp01(c / 2.2), cold = this.plan.light, n = dt * (110 + 150 * k) * p.quality * (this.full ? 0.35 : 1); this.dust += n;
     while (this.dust > 1) {
       this.dust--; const a = Math.random() * TAU, R = 1.5 + c * 0.9 + Math.random() * 1.8, x = pl.x + Math.cos(a) * R, z = pl.z + Math.sin(a) * R, y = (pl.ride ? pl.y : heightAt(g.world.H, x, z)) + 0.1, T = 0.5 + Math.random() * 0.3, tx = (this.x - x) / T, ty = (this.y - y) / T, tz = (this.z - z) / T, sw = 0.95, q = Math.random(), O = { drag: 0.1, pull: -ty * 0.7, swirl: 0, floor: -99 };
@@ -187,6 +193,7 @@ export class Forge {
   // Light of its own, for the lamps of this frame.
   lamps(L) {
     if (!this.busy || !this.plan || this.after) return; const p = this.plan, c = p.light, r = Math.max(this.r, 0.3), k = (0.7 + this.raw * 1.5) * (this.layers.length ? 1 : 0.7) * (p.heat || this.black ? 1 : 0.3);
+    if (p.paper) { const l = this.core.lit || 0; if (l > 0) L.push([this.x, this.y, this.z, 5 + r * 2, 0.9 * l, 0.85 * l, 0.9 * l]); return; }
     if (p.halves) { const q = this.core.q, a = 2 * Math.atan2(q[1], q[3]), w = r * 1.3, X = Math.cos(a) * w, Z = -Math.sin(a) * w; L.push([this.x + X, this.y, this.z + Z, 7 + r * 4, 1.4 * k, 4.2 * k, 7 * k]); L.push([this.x - X, this.y, this.z - Z, 7 + r * 4, 10 * k, 4 * k, k]); } else L.push([this.x, this.y, this.z, 8 + r * 4.5, c[0] * k, c[1] * k, c[2] * k]);
   }
 
@@ -215,6 +222,6 @@ export class Forge {
   // Falls apart in the hands.
   crumble() {
     if (!this.busy || this.after) { this.clear(); return; }
-    const { g } = this, r = Math.max(this.R0, this.r * 0.7), c = this.core; if (r > 0.3) g.shells.burst([this.x, this.y, this.z], { r, q: c.q, seed: c.seed, kind: this.plan.kind === K.hole ? K.snow : this.plan.kind, k: 1.6, life: 2.4, d: [0, -1, 0] }); g.sound.play('poof', { v: 0.5 }); this.clear();
+    if (this.plan.paper) { this.g.sound.cut?.('fold_form'); this.g.windows.unfall.clear(); } const { g } = this, r = Math.max(this.plan.paper ? this.core.fold * this.max * 0.8 : this.R0, this.r * 0.7), c = this.core; if (r > 0.3) g.shells.burst([this.x, this.y, this.z], { r, q: c.q, seed: c.seed, kind: this.plan.kind === K.hole || this.plan.paper ? K.snow : this.plan.kind, k: 1.6, life: 2.4, d: [0, -1, 0] }); g.sound.play('poof', { v: 0.5 }); this.clear();
   }
 }

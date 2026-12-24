@@ -26,9 +26,117 @@ export const U = {
   uRes: { value: new THREE.Vector2(1, 1) },
   uFar: { value: 1 },
   uSee: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // Time (winters.js). uYear: on, how many years have gone by, the middle they start from · uNight: lamps in the houses, how long the
+  // stars draw their traces, how far the sky has turned, night all round · uAge: what the winters have done to the boss.
+  uYear: { value: new THREE.Vector4(0, 0, 0, 0) }, uNight: { value: new THREE.Vector4(0, 0, 0, 0) }, uAge: { value: 0 }, uAxis: { value: new THREE.Vector3(0, 0, 1) },
 };
 
 export const TILES = ['stone', 'brick', 'wood', 'plaster', 'clay', 'slate', 'iron', 'hay', 'cloth', 'ice', 'snow', 'rock', 'grass', 'dirt', 'frost'];
+
+// ---------------------------------------------------------------------------------------------- the fold
+// The valley as a sheet of paper: whatever stands in it goes through fold() on its way to the eye. Six sheets, joined along six
+// creases, rise round a floor that stays flat. How a sheet is bent is read from a table that fold.js works out anew for every
+// picture. It shrinks what it bends as much along as across, so that houses, trees and mountains keep their shape while the
+// whole horizon finds room under the roof. The varyings of all materials stay flat: tiles, tracks and shadows know nothing of it.
+export const FOLD_N = 224, FOLD_COL = 24;
+Object.assign(U, {
+  uFold: { value: new THREE.Vector4(0, 0, 0, 0) },      // middle x, z · height of the ground there · 1 while it is on
+  uFoldA: { value: new THREE.Vector4(0, 40, 50, 0) },   // direction of the first crease · half the floor · rows of the table per e-fold · how far it is closed
+  uFoldB: { value: new THREE.Vector4(1e6, 1e6, 1e6, 1e6) }, // where the sheets bend again, metres from the middle
+  uFoldC: { value: new THREE.Vector4(0, 0, 0, 0) },     // how far the creases have run (m) · their light · the dark outside · mean height of the rim
+  uFoldL: { value: new THREE.Vector4(0, 0, 0.01, 1) },  // lean of the whole hall x, z · 1 / its height · light of its own snow
+  uFoldS: { value: new THREE.Vector4(0, 0, 0, 1) },     // a point, and the scale of the valley about it
+  uFoldP: { value: new THREE.Vector4(0, 0, 0, 0) },     // where the patch of sun lies in the hall · how much light it throws back
+  uFoldG: { value: new THREE.Color(0.20, 0.25, 0.36) },  // how much of the open sky's light there is in the closed hall: winters.js may turn it
+  uFoldT: { value: null },
+});
+export const WORLD = [];                               // all materials of the valley: outside of it they are not drawn
+export const FOLD = /* glsl */ `
+uniform highp vec4 uFold, uFoldA, uFoldB, uFoldC, uFoldL, uFoldS, uFoldP; uniform vec3 uFoldG; uniform highp sampler2D uFoldT;
+vec4 foldRow(float x,float c){ int i=int(x), a=int(c)%${FOLD_COL}, b=(a+1)%${FOLD_COL}; float f=x-float(i); return mix(mix(texelFetch(uFoldT,ivec2(i,a),0),texelFetch(uFoldT,ivec2(i+1,a),0),f),mix(texelFetch(uFoldT,ivec2(i,b),0),texelFetch(uFoldT,ivec2(i+1,b),0),f),fract(c)); }
+// Which sheet: its direction m, how far out u, how far across (-1..1) w.
+float foldSheet(vec2 d,out vec2 m,out float u,out float w){ float k=floor(mod((atan(d.x,d.y)-uFoldA.x)*.95492966+12.,6.)), g=uFoldA.x+(k+.5)*1.04719755; m=vec2(sin(g),cos(g)); u=dot(d,m); w=clamp(dot(d,vec2(m.y,-m.x))/max(u*.57735027,1e-4),-1.,1.); return (k+.5+.5*w)*4.; }
+vec2 foldLean(float y){ y=clamp(y*uFoldL.z,0.,1.); return uFoldL.xy*y*y*(3.-2.*y); }
+// M: where "outwards" points now, N: where "up" points, z: how large things are there.
+vec3 foldAll(vec3 p,out vec2 m,out vec3 M,out vec3 N,out float z){
+  vec2 d=p.xz-uFold.xy; float u,w, c=foldSheet(d,m,u,w), r=uFoldA.y; M=vec3(m.x,0.,m.y); N=vec3(0.,1.,0.); z=1.; vec3 f=p;
+  if(u>r){ vec4 t=foldRow(min(log(u/r)*uFoldA.z,${FOLD_N - 1}.99),c); float h=p.y-uFold.z, o=max(h-22.,0.); h-=o*o*uFoldA.w/(46.+o*uFoldA.w); h*=t.x; z=t.x;
+    float n=length(t.zw); t.zw/=n; float U=max(t.x*u-h*t.z,.4), Y=t.y+h*t.w; M=vec3(m.x*t.w,t.z,m.y*t.w); N=vec3(-m.x*t.z,t.w,-m.y*t.z);
+    f.xz=uFold.xy+m*U+(d-m*u)*(U/u)+foldLean(Y); f.y=uFold.z+Y; }
+  #ifdef WORLD
+  f=uFoldS.xyz+(f-uFoldS.xyz)*uFoldS.w;
+  #endif
+  return f;
+}
+// Trees seen from above and from afar are small dark specks: on the sheets they stand a little taller.
+float foldTall(vec2 p){ return uFold.w<=0.?1.:1.+.55*uFoldA.w*smoothstep(uFoldA.y,uFoldA.y+70.,distance(p,uFold.xy)); }
+vec3 fold(vec3 p){
+  #ifndef LIVE
+  return p;
+  #else
+  if(uFold.w<=0.) return p; vec2 m; vec3 M,N; float z; return foldAll(p,m,M,N,z);
+  #endif
+}
+vec4 fold4(vec3 p,float w){ return vec4(fold(p),w); }
+vec4 fold4(vec4 p){ return vec4(fold(p.xyz),p.w); }
+vec4 fold4(float x,float y,float z,float w){ return vec4(fold(vec3(x,y,z)),w); }
+// How much of the light from s comes in to the place F, over the rims of the sheets: a six-pointed patch of sun once they are shut.
+float starAt(vec3 F,vec3 s){
+  #ifndef LIVE
+  return 1.;
+  #else
+  if(uFold.w<=0.||uFoldA.w<=0.) return 1.; F=uFoldS.xyz+(F-uFoldS.xyz)/max(uFoldS.w,1e-3); vec3 q=F-vec3(uFold.x,uFold.z,uFold.y); float Y=uFoldC.w; if(q.y>Y) return 1.; if(s.y<.01) return 0.; s.y+=(1.-uFoldA.w)*(1.-uFoldA.w)*1.1; // while they rise a low sun still looks over them for a while: their shade comes over the floor from one side
+  vec2 m; float u,w,l=0.; vec4 R; for(int i=0;i<2;i++){ l=(Y-q.y)/s.y; float c=foldSheet(q.xz+s.xz*l-foldLean(Y),m,u,w); int a=int(c)%${FOLD_COL}; R=mix(texelFetch(uFoldT,ivec2(${FOLD_N},a),0),texelFetch(uFoldT,ivec2(${FOLD_N},(a+1)%${FOLD_COL}),0),fract(c)); Y=max(R.y,q.y+.1); }
+  float e=.25+l*(.0075+.30*clamp((.92-uFoldA.w)*5.,0.,1.)); return smoothstep(-e,e,R.x-u)*smoothstep(.01,.10,s.y);
+  #endif
+}
+#ifdef FOLDED
+// For every spot of a picture: the sun and the eye as they stand to the sheet it lies on.
+vec3 gSun, gCam, gF, gP, gAmb, gLine, gBack, gFrom; float gStar, gTurn;
+#define ZERO_FOLD gSun=uSun; gCam=uCam; gAmb=vec3(1.); gLine=gBack=vec3(0.); gFrom=vec3(0.,1.,0.); gStar=1.; gTurn=0.;
+float foldLine(float d,float w){ d/=w; return smoothstep(1.35,.35,d)+.055/(1.+d*d*.10); }
+vec3 foldLines(vec3 P){
+  float run=uFoldC.x; vec2 d=P.xz-uFold.xy; float an=atan(d.x,d.y)-uFoldA.x, k=floor(an*.95492966+.5), g=uFoldA.x+k*1.04719755; vec2 e=vec2(sin(g),cos(g)), n=vec2(e.y,-e.x); float x=dot(d,e), y=dot(d,n), sg=y<0.?-1.:1.; y*=sg; n*=sg;
+  vec2 ax=dFdx(P.xz), ay=dFdy(P.xz); vec2 X=vec2(dot(ax,e),dot(ax,n)), Y=vec2(dot(ay,e),dot(ay,n)); // one pixel, seen from the crease
+  #define PX(v) (length(vec2(dot(X,v),dot(Y,v)))+1e-4)
+  float w=PX(vec2(0.,1.)), s=foldLine(y,w)*step(x,run)*smoothstep(0.,.6,x)*(1.+5.*exp(-max(run-x,0.)/(run*.05+.5))), rt=x-y*.57735;
+  if(rt>3.){ // the side branches of a snowflake: each step out as much longer as it is farther
+    float q=log(rt/5.)/.262, i=max(floor(q+.5),0.), xn=5.*exp(i*.262), al=y*1.1547, L=xn*(mod(i,2.)<.5?.30:.52)*sat((run-xn)/(xn*.6+4.)), v=PX(vec2(.866,-.5));
+    s+=foldLine(abs(rt-xn)*.866,v)*smoothstep(L,L*.96-.05,al)*.62*step(xn,run)*step(v*9.,xn*.262);
+    // and twigs on the long ones, along the crease again
+    if(mod(i,2.)>.5||rt>xn){ float j=floor(q), xb=5.*exp((j-mod(j+1.,2.))*.262), h=xb*.5*.866, t2=xb*.30, rr=x-xb; for(int b=1;b<3;b++){ float yb=h*(b==1?.46:.74), x0=xb+yb*.57735; s+=foldLine(abs(y-yb),w)*step(x0,x)*smoothstep(x0+t2*(b==1?.55:.36),x0+t2*(b==1?.5:.32),x)*.42*step(xb*1.7,run)*step(w*7.,h*.3); } }
+  }
+  float u=x*.8660254+y*.5, z=PX(vec2(.866,.5)); vec4 r4=abs(uFoldB-u); float rr=min(min(min(r4.x,r4.y),min(r4.z,r4.w)),abs(u-uFoldA.y)); s+=foldLine(rr,z)*.55*step(u*1.25,run);
+  return vec3(.72,.88,1.12)*s*uFoldC.y;
+}
+void foldIn(vec3 P){
+  ZERO_FOLD gF=gP=P; if(uFold.w<=0.) return; vec2 m; vec3 M,N; float z; vec3 F=foldAll(P,m,M,N,z), Q=vec3(m.y,0.,-m.x), v=uCam-F, a=vec3(m.x,0.,m.y);
+  gF=F; gCam=P+a*dot(v,M)+vec3(0.,1.,0.)*dot(v,N)+Q*dot(v,Q); gSun=a*dot(uSun,M)+vec3(0.,1.,0.)*dot(uSun,N)+Q*dot(uSun,Q); gTurn=1.-N.y; gStar=starAt(F,uSun);
+  float c=uFoldA.w; gAmb=mix(vec3(1.),uFoldG*mix(1.12,.88,sat((F.y-uFold.z)*uFoldL.z)),c*c*(3.-2.*c));
+  // the patch of sun lights the whole hall from where it lies
+  if(uFoldP.w>0.){ vec3 o=uFoldP.xyz-F; float l=length(o)+1.; o/=l; gFrom=a*dot(o,M)+vec3(0.,1.,0.)*dot(o,N)+Q*dot(o,Q); gBack=uSunCol*uFoldP.w*(.30+1.5/(1.+l*l*.0009)); }
+  #ifdef WORLD
+  if(uFoldC.y>0.) gLine=foldLines(P);
+  #endif
+}
+void foldIn(){ ZERO_FOLD gF=gP=vec3(0.); float c=uFold.w>0.?uFoldA.w:0.; gAmb=mix(vec3(1.),uFoldG*1.08,c*c*(3.-2.*c)); }
+vec3 sunR(){ return uSun; } vec3 camR(){ return uCam; } vec3 seenAt(vec3 P){ return P+(gF-gP); }
+#define uSun gSun
+#define uCam gCam
+#else
+#define gAmb 1.
+#define gStar 1.
+#define gTurn 0.
+#define gLine 0.
+#define gBack 0.
+#define gFrom vec3(0.,1.,0.)
+#endif
+`;
+const REAL = /* glsl */ `
+#ifndef FOLDED
+vec3 sunR(){ return uSun; } vec3 camR(){ return uCam; } vec3 seenAt(vec3 P){ return P; }
+#endif
+`;
 
 export const HEAD = /* glsl */ `
 #define PI 3.14159265
@@ -38,6 +146,7 @@ uniform mat4 uShM0, uShM1; uniform highp sampler2DShadow uShT0; uniform highp sa
 uniform vec4 uLP[${MAX_LIGHTS}]; uniform vec4 uLC[${MAX_LIGHTS}]; uniform int uLN;
 uniform sampler2D uNoise; uniform vec3 uWind;
 float sat(float x){ return clamp(x,0.,1.); }
+${FOLD}${REAL}
 float h11(float p){ p=fract(p*.1031); p*=p+33.33; p*=p+p; return fract(p); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 vec3 h33(vec3 p){ p=fract(p*vec3(.1031,.1030,.0973)); p+=dot(p,p.yxz+33.33); return fract((p.xxy+p.yxx)*p.zyx); }
@@ -45,6 +154,22 @@ vec3 h31(float p){ return h33(vec3(p,p*1.7+3.1,p*.31+7.7)); }
 // Smooth noise out of a small picture, about -1..1.
 vec4 nz4(vec2 p){ p=p*(1./256.)*4.; vec2 f=fract(p*64.-.5), i=floor(p*64.-.5); f=f*f*(3.-2.*f); return textureLod(uNoise,(i+f+.5)/64.*.25,0.)*2.-1.; }
 float nz(vec2 p){ return nz4(p).x; }
+uniform vec4 uYear, uNight;
+// The time of year at a place of the flat valley: it begins in the middle and reaches the peaks last, with a ragged front.
+// x snow, y green, z gold, w bare wet earth. lag: what is earlier or later than the ground, in years.
+vec4 season(vec2 p, float lag){
+  #ifndef LIVE
+  return vec4(1.,0.,0.,0.);
+  #else
+  if(uYear.x<=0.) return vec4(1.,0.,0.,0.);
+  float n=nz(p*.013+2.)*1.0+nz(p*.041+5.)*.62+nz(p*.13+7.)*.30+nz(p*.43)*.20, y=uYear.y-(1.-exp(-distance(p,uYear.zw)/55.))*.50+n*.085-.06-lag; if(y<=0.||y>=5.) return vec4(1.,0.,0.,0.);
+  float f=fract(y), thaw=smoothstep(.06,.18,f), fall=smoothstep(.80,.95,f), green=smoothstep(.13,.27,f), old=1.-smoothstep(.86,.99,f); // under the snow nothing is left of it
+  return vec4(1.-thaw+fall,green*old,smoothstep(.50,.68,f)*old,sat(thaw*(1.-green)+fall*(1.-fall)*2.));
+  #endif
+}
+vec4 season(vec2 p){ return season(p,0.); }
+// Grass, needles and rock give back a fifth of what snow does. In the folded hall, where all light is second hand, the eye opens for them.
+float dim(){ return 1.+uFold.w*uFoldA.w*step(1e-5,uYear.x); }
 float fbm(vec2 p){ float s=0.,a=.5; for(int i=0;i<4;i++){ s+=a*nz(p); p=mat2(1.6,1.2,-1.2,1.6)*p; a*=.5; } return s; }
 `;
 
@@ -73,21 +198,25 @@ float sunOn(vec3 P, vec3 N, vec3 F){
     if(m<.995&&p.z<1.) b=mix(pcf(uShT1,p,uShTx.y,leanOf(mat3(uShM1)*F,uShTx.w,uShTx.y)),1.,smoothstep(.86,.995,m));
     a=mix(a,b,k);
   }
-  return a;
+  return mix(a,1.,gTurn*.35)*gStar; // what the sheets leave of it
 }
 float sunAt(vec3 P, vec3 N){ return sunOn(P,N,N); }
 float sunQuick(vec3 P){
   vec3 p=(uShM0*vec4(P,1.)).xyz; vec2 e=abs(p.xy-.5); float a=1.;
   if(max(e.x,e.y)<.485&&p.z<1.) a=texture(uShT0,p);
   else { p=(uShM1*vec4(P,1.)).xyz; e=abs(p.xy-.5); if(max(e.x,e.y)<.495&&p.z<1.) a=texture(uShT1,p); }
-  return a;
+  #ifdef FOLDED
+  return a*gStar;
+  #else
+  return a*starAt(P,uSun);
+  #endif
 }
 // Light from the whole sky and from the snow, for a surface facing n.
 vec3 skyLight(vec3 n){
   float h=n.y*.5+.5;
   vec3 c=mix(uBounce,uZen,smoothstep(.12,.95,h));
   vec2 s=normalize(uSun.xz); float a=max(dot(n.xz,s),0.);
-  return c+uGlow*a*a*(1.-abs(n.y)*.5);
+  return (c+uGlow*a*a*(1.-abs(n.y)*.5))*gAmb+gBack*(max(dot(n,gFrom),0.)*.85+.15);
 }
 vec3 lamps(vec3 P, vec3 N, vec3 alb, float wrap){
   vec3 c=vec3(0.);
@@ -111,12 +240,12 @@ vec3 lit(vec3 alb, vec3 N, vec3 V, vec3 P, float rough, float metal, float ao, f
   c+=alb*uSunCol*pow(1.-nv,4.)*pow(sat(dot(-V,uSun)*.5+.5),3.)*.16*sh*ao;
   return c+lamps(P,N,mix(dif,F0,metal*.7),.25)*mix(ao,1.,.4);
 }
-vec3 haze(vec3 rd){ float s=max(dot(rd,uSun),0.); return mix(uFogCol,uFogSun,pow(s,5.)*.75+pow(max(dot(normalize(rd.xz+1e-4),normalize(uSun.xz)),0.),3.)*.18*(1.-sat(rd.y*2.))); }
+vec3 haze(vec3 rd){ vec3 S=sunR(); float s=max(dot(rd,S),0.); return mix(uFogCol,uFogSun,pow(s,5.)*.75+pow(max(dot(normalize(rd.xz+1e-4),normalize(S.xz)),0.),3.)*.18*(1.-sat(rd.y*2.))); }
 vec3 fogged(vec3 c, vec3 P){
-  vec3 d=P-uCam; float L=length(d); vec3 rd=d/L; float b=uFog.y, q=b*rd.y;
-  float f=uFog.x*exp(-b*max(uCam.y+2.,0.))*(abs(q)>1e-4?(1.-exp(-q*L))/q:L)+uFog.z*L;
+  vec3 C=camR(), d=seenAt(P)-C; float L=length(d); vec3 rd=d/L; float b=uFog.y, q=b*rd.y, in_=uFold.w*uFoldA.w;
+  float f=mix(1.,.42,in_)*uFog.x*exp(-b*max(C.y+2.,0.))*(abs(q)>1e-4?(1.-exp(-q*L))/q:L)+uFog.z*L;
   vec3 t=exp(-f*vec3(.82,1.,1.28));
-  return c*t+haze(rd)*(1.-t);
+  return c*t+haze(rd)*(1.-t)*mix(vec3(1.),uFoldG*.68,in_)+gLine*sqrt(t);
 }
 `;
 
@@ -202,11 +331,34 @@ void see(vec3 P, vec3 h, float whole){ // h: half the size of the piece; slim on
 void see(vec3 P, vec3 h){ see(P,h,1.); }
 `;
 
+// Every place goes through the fold on its way to the eye, whoever wrote the shader: here, and nowhere else.
+
+// Two versions of everything. The fold, the running years and the long night make every program three times as long to build, and
+// they are on for a few seconds now and then. So each material has a plain version, in which all their numbers are constants and
+// whatever asks for them falls away, and a LIVE one, built quietly behind the title (brew in engine.js) and put in only while it
+// is needed. Shaders are written as if there were only the second; they ask `if(uYear.x>0.)` and the like before anything dear.
+const STILL = { uFold: 'vec4(0.)', uFoldA: 'vec4(0.,40.,50.,0.)', uFoldB: 'vec4(1e6)', uFoldC: 'vec4(0.,0.,0.,1e5)', uFoldL: 'vec4(0.,0.,.01,1.)', uFoldS: 'vec4(0.,0.,0.,1.)', uFoldP: 'vec4(0.)', uFoldG: 'vec3(1.)', uYear: 'vec4(0.)', uNight: 'vec4(0.)', uAge: '0.', uStar: 'vec4(0.)', uStarK: 'vec4(0.)' };
+const NAMES = Object.keys(STILL), USES = new RegExp(`(\\buniform\\s+(?:(?:low|medium|high)p\\s+)?\\w+\\s+[^;]*;)|\\b(${NAMES.join('|')})\\b`, 'g');
+const TWO = `#ifdef LIVE\n${NAMES.map((n) => `#define q_${n} ${n}\n`).join('')}#else\n${NAMES.map((n) => `#define q_${n} ${STILL[n]}\n`).join('')}#endif\n`;
+const two = (s) => { let n = 0; const t = s.replace(USES, (m, d, u) => d || (n++, `q_${u}`)); return n ? TWO + t : s; };
+export const MATS = [];                                // every material there is
+let late = 0;
+// Whatever is made in here is seen in the great fold or in the trial and nowhere else: it need not be there when play begins.
+export const later = (f) => { late++; try { return f(); } finally { late--; } };
+
+function folded(vs) { const s = vs.replace(/viewMatrix\*vec4\(/g, 'viewMatrix*fold4(').replace(/viewMatrix\*w\b/g, 'viewMatrix*fold4(w)'); return s === vs || s.includes(FOLD) ? s : FOLD + s; }
+function seen(fs) { if (!fs.includes(FOLD)) return fs; const i = fs.lastIndexOf('void main(){') + 12; return `#ifdef LIVE\n#define FOLDED\n#endif\n${fs.slice(0, i)}\n#ifdef FOLDED\nfoldIn(${/varying vec3 [^;]*\bvP\b/.test(fs) ? 'vP' : ''});\n#endif\n${fs.slice(i)}`; }
+
+// world: a part of the valley. The creases run over it, and it shrinks and grows with the rest.
 export function mat(o) {
-  return new THREE.ShaderMaterial({
-    uniforms: uniforms(o.uniforms), vertexShader: o.vs, fragmentShader: o.fs, defines: o.defines || {},
+  const vs = two(folded(o.vs)), fs = two(seen(o.fs)), has = (n) => vs.includes(TWO) && new RegExp(`q_${n}\\b`).test(vs.slice(TWO.length)) || fs.includes(TWO) && new RegExp(`q_${n}\\b`).test(fs.slice(TWO.length));
+  const m = new THREE.ShaderMaterial({
+    uniforms: uniforms(o.uniforms), vertexShader: vs, fragmentShader: fs, defines: { ...(o.defines || {}), ...(o.world ? { WORLD: 1 } : {}), ...(late || o.late ? { LIVE: 1 } : {}) },
     transparent: !!o.transparent, depthWrite: o.depthWrite ?? !o.transparent, depthTest: o.depthTest ?? true,
     side: o.side ?? THREE.FrontSide, blending: o.blending ?? (o.transparent ? THREE.NormalBlending : THREE.NoBlending),
     ...(o.extra || {}),
   });
+  if (o.world) WORLD.push(m);
+  m.userData = { late: !!(late || o.late), two: vs.includes(TWO) || fs.includes(TWO), age: has('uAge'), star: has('uStar') }; MATS.push(m);
+  return m;
 }

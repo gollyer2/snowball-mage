@@ -8,7 +8,10 @@ export const REACH = [20, 40, 65, 95, 130];
 export const SPEED = [15.7, 23.1, 30.1, 36.8, 43.5];
 // The black hole hardly falls, and it is quicker: it goes where it is pointed, and opens after so many seconds at the latest.
 export const HOLE = 5, HOVER = 2.4;
-export const fallOf = (kind) => (kind === HOLE ? 1.5 : G), fastOf = (kind, n) => SPEED[n - 1] * (kind === HOLE ? 1.4 : 1);
+// The folded world is slow and calm, and it flies almost straight, however far back it was drawn: six seconds at most.
+export const FOLD = 12, DRIFT = 6, AIRY = 0.9;
+export const lastsAt = (g) => (g === AIRY ? DRIFT : g < 5 ? HOVER : 9);
+export const fallOf = (kind) => (kind === HOLE ? 1.5 : kind === FOLD ? AIRY : G), fastOf = (kind, n) => (kind === FOLD ? 23 + n : SPEED[n - 1] * (kind === HOLE ? 1.4 : 1));
 export const speedOf = (k) => { const x = Math.max(0, Math.min(4, k - 1)), i = Math.min(3, Math.floor(x)); return SPEED[i] + (SPEED[i + 1] - SPEED[i]) * (x - i); };
 
 // Where it is after t seconds. v: the speed it leaves with.

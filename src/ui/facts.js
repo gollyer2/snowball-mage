@@ -24,6 +24,7 @@ export const FACTS = {
   moon: { walls: 5, foes: 5, good: him(21, 'the hardest blow there is'), pair: ['rewind', ''], how: SKY },
   breath: { good: 'Good when you are surrounded.', pair: ['flurry', 'All twenty wait in the air, then land at once.'], how: `${R} stops time. Throw something, then press ${R} again` },
   rewind: { good: 'Good when nothing is left to break.', pair: ['moon', 'Puts it all back, so you can do it again.'], how: `Break something, then press ${R}` },
+  worldfold: { big: [['1', 'whole life of his'], ['90 s', 'until the next'], ['all', 'small ones']], how: BIG },
   echo: { good: 'Good with everything that explodes.', pair: ['keg', 'Twelve small ones instead of six.'], how: 'Throw anything at all' },
 
   wind: { good: 'Good for getting out of a crowd.', pair: ['hush', 'Two steps, two chances to dodge.'], how: '<kbd>Shift</kbd> twice, for two steps in a row' },

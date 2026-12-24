@@ -9,9 +9,10 @@ import { Blast } from '../render/blast.js';
 import { Shells } from '../render/shell.js';
 import { Blocks } from '../render/blocks.js';
 import { Engine } from '../render/engine.js';
+import { Fold } from '../render/fold.js';
 import { Fx } from '../render/fx.js';
 import { Icicles } from '../render/icicles.js';
-import { U } from '../render/glsl.js';
+import { later, U } from '../render/glsl.js';
 import { AimLine } from '../render/aimline.js';
 import { Particles } from '../render/particles.js';
 import { bakeClouds, bakeMountains, bakeVolume, makeFarForest, makeMountains } from '../render/far.js';
@@ -20,6 +21,7 @@ import { Splats } from '../render/splats.js';
 import { Stumps } from '../render/stumps.js';
 import { makeFall, makeIce, setHearths, SnowMap, Terrain } from '../render/terrain.js';
 import { tileArrays } from '../render/textures.js';
+import { Winters } from '../render/winters.js';
 import { Wrecks } from '../render/wreck.js';
 import { MAT } from '../world/build.js';
 import { buildWorld } from '../world/layout.js';
@@ -41,7 +43,10 @@ import { Powers } from './powers.js';
 import { React } from './react.js';
 import { Sight } from './sight.js';
 import { Spells } from './spells.js';
+import { Shadow } from './shadow.js';
 import { Traces } from './traces.js';
+import { Windows } from './windows.js';
+import { Worldfold } from './worldfold.js';
 import { Story } from './story.js';
 import { Storm } from './storm.js';
 
@@ -55,7 +60,7 @@ export class Game {
     this.clock = 0; this.running = false; this.speed = 0;
     this.beat = 17; // milliseconds between two pictures the screen asks for
     this.hold = 0; this.slowT = 0; this.slowTo = 1; this.white = 0; this.hurtK = 0; this.warmth = 0;
-    this.stopped = false; this.reversed = false;
+    this.stopped = false; this.reversed = false; this.late = 0;
     this.stats = { thrown: 0, broken: 0, rides: 0 };
     this.lamps = []; this.shakes = []; this.pits = [];
     this.playing = false;
@@ -102,6 +107,7 @@ export class Game {
     const [mage, cinder, boss] = await figures; this.icicles = new Icicles(e, w.H, this.parts, this.sound);
     this.mage = new Mage(this, mage); this.moves = new Moves(this); this.echo = new Echo(this); this.leaps = new Leaps(this); this.mem = new Memories(this); this.powers = new Powers(this); this.deeds = new Deeds(this); this.portrait = new Portrait(this); this.foes = new Foes(this, cinder); this.wrecks = new Wrecks(this, cinder, this.foes.pool[0].a.parts.get('Cinderling_Body').material.uniforms); this.boss = new Boss(this, boss);
     this.story = new Story(this); this.storm = new Storm(this, vol);
+    later(() => { this.fold = new Fold(this); this.winters = new Winters(this); this.windows = new Windows(this); this.worldfold = new Worldfold(this); this.shadow = new Shadow(this, mage); });
     this.sound.load();
     step(0.8); performance.mark('built');
     this.snow.warm(); await e.prepare();
@@ -112,6 +118,7 @@ export class Game {
     this.bind(); this.guard();
     this.ui?.apply();
     this.last = performance.now(); this.frame(this.last); e.warm();
+    if (import.meta.env.DEV && !/Firefox/.test(navigator.userAgent)) while (!e.ripe) { e.brew(); await new Promise((ok) => setTimeout(ok, 0)); } // a test does not wait for it
     step(1); performance.mark('warm');
     this.last = performance.now();
     this.running = true; this.run();
@@ -148,7 +155,7 @@ export class Game {
       else if (k === 'KeyC') w.dive();
       else if (k === 'KeyX') w.leave();
       else if (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyF') this.move.dash = 1; // F too: five quick taps on Shift bring up a Windows dialog
-      else if (k === 'KeyE') { if (!s.mount()) this.move.ride = 1; }
+      else if (k === 'KeyE') { if (!this.shadow?.ask() && !s.mount()) this.move.ride = 1; }
       else if (k === 'KeyQ') s.right();
       else if (k === 'KeyM') { this.sound.muted = !this.sound.muted; }
       else { const n = SLOTS.indexOf(k); if (n >= 0) s.choose(n); }
@@ -206,6 +213,7 @@ export class Game {
   }
 
   state(m) {
+    if (this.worldfold.flows) this.late += 1 / 60; m.clock += this.late; // the simulation's clock stands still in there, but what falls in the picture falls
     this.prev = this.cur || m; this.cur = m;
     this.blocks.apply(m); this.balls.state(m, this.reversed);
     this.parts.now = this.blast.now = m.clock; this.clock = m.clock;
@@ -218,9 +226,10 @@ export class Game {
   // Everything back to how it was.
   async restart() {
     await this.physics.reset();
+    for (const k of ['worldfold', 'windows', 'winters', 'fold', 'shadow']) this[k].clear();
     this.blocks.reset(); this.stumps.clear(); this.react.falling.clear(); this.balls.clear(); this.shells.clear(); this.blast.clear(); this.impacts.reset(); this.icicles.clear(); this.wrecks.clear(); this.parts.clear(); this.fx.clear(); this.snow.clear(); this.splats.clear(); this.traces.reset(); this.react.reset(); this.react.shed = new Map(); this.spells.reset(); this.mage.fresh(); this.moves.fresh(); this.leaps.fresh(); this.powers.fresh(); this.deeds.fresh(); this.mem.tell();
     this.world.H.set(this.H0 || this.world.H); this.terrain.touched();
-    this.prev = this.cur = null; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
+    this.prev = this.cur = null; this.late = 0; this.stopped = this.reversed = false; this.shakes.length = 0; this.pits = [];
     this.fx.fall.still = false; this.fx.fall.want = 0.5; this.fx.flakes.clear();
     for (const h of this.hearths) { h.out = h.counted = false; h.t0 = undefined; h.v.z = h.r; }
   }
@@ -237,11 +246,11 @@ export class Game {
     this.script?.();
     const ax = this.playing ? input.axis() : { x: 0, y: 0 }, [mx, my] = input.look();
     if (this.playing) camera.turn(mx, input.invert ? -my : my, input.sens);
-    const y = camera.yaw, s = Math.sin(y), c = Math.cos(y), M = this.move, eye = e.cam.matrixWorld.elements;
+    const y = camera.yaw + camera.turned, s = Math.sin(y), c = Math.cos(y), M = this.move, eye = e.cam.matrixWorld.elements;
     M.ex = eye[12]; M.ez = eye[14]; M.fx = -eye[8]; M.fz = -eye[10]; // where the picture is taken from, and which way
     M.mx = -s * ax.y + c * ax.x; M.mz = -c * ax.y - s * ax.x; M.yaw = y;
     M.sprint = this.playing && (input.keys.has('ShiftLeft') || input.keys.has('ShiftRight')) && spells.charge <= 0 ? 1 : 0;
-    M.glide = this.playing && input.keys.has('Space') ? 1 : 0; M.slow = spells.charge > 0 ? 1 : 0; M.carry = spells.carry.on ? 0.35 + 0.65 * spells.carry.on.heavy : 0;
+    M.glide = this.playing && input.keys.has('Space') ? 1 : 0; M.slow = spells.charge > 0 || this.shadow?.deep ? 1 : 0; this.shadow?.hold(M); if (this.worldfold.holds) M.mx = M.mz = M.glide = M.sprint = 0; M.carry = spells.carry.on ? 0.35 + 0.65 * spells.carry.on.heavy : 0;
 
     // Blows hold the world still for an instant; big moments stretch it.
     let rate = 1;
@@ -264,11 +273,11 @@ export class Game {
     if (this.shakes.length) this.shakes = this.shakes.filter((q) => { if (q.t > now) return true; this.react.dropSnow(q.i); return false; });
     U.uAlpha.value = a; U.uTime.value = this.time;
     this.portrait?.update(dt);
-    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0, this.echo?.room || 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, keep: pl.dive ? 42 : pl.hook && pl.hook !== 3 ? 22 : 0, pull: pl.hook === 2 || pl.hook === 4, lean: (this.mage?.roll || 0) + (this.powers?.tilt || 0) });
+    if (!this.fly) camera.update(dt, { x: pl.x, y: pl.y, z: pl.z, ride: pl.ride, charge: spells.flying ? spells.flying.r : Math.max(spells.charge, spells.carry.r, spells.forge.on ? spells.forge.lift : 0, this.echo?.room || 0), speed: this.speed, sprint: M.sprint && this.speed > 7, down: pl.down, dash: pl.dash, skate: pl.skate, keep: pl.dive ? 42 : pl.hook && pl.hook !== 3 ? 22 : 0, pull: pl.hook === 2 || pl.hook === 4, aside: this.shadow?.solid ? 0.42 : 0, lean: (this.mage?.roll || 0) + (this.powers?.tilt || 0) });
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || (!this.portrait?.on && (camera.free || camera.mix > 0.02)) ? 0 : 1);
 
-    e.begin();
+    e.brew(); e.begin();
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
     this.powers?.before(dt * rate, L); this.echo?.update(dt * rate, L);
@@ -277,6 +286,7 @@ export class Game {
     this.foes?.update(dt, L);
     this.boss?.update(dt, L);
     this.story?.update(dt, L); this.icicles.update(now); this.wrecks.update(this.paused || this.stopped ? 0 : dt * rate);
+    if (!this.paused) { const w = dt * rate; this.windows.update(w, L); this.shadow.update(w, L); this.worldfold.update(w, L); this.winters.update(w, L); this.fold.update(w); }
     this.impacts.update(L); this.react.update(dt, L); this.traces.update(this.paused ? 0 : dt * rate); this.splats.update(now);
     this.fx.flakes.update(this.paused ? 0 : dt, pl, this.stopped ? 0.15 : 1);
     const G = this.aims || (this.aims = []); G.length = 0;
@@ -284,6 +294,7 @@ export class Game {
     if (spells.carry.mark) G.push(spells.carry.mark);
     for (const q of this.react.sky) G.push({ k: q, x: q.p[0], z: q.p[2], r: q.r * (q.k === 6 ? 2.6 : 3.4), f: clamp01((now - q.t) / q.life), c: q.k === 6 ? VIOLET : EMBER });
     if (this.boss?.on) for (const m of this.boss.marks) G.push({ k: m, x: m.x, z: m.z, r: m.r, f: clamp01(m.on ? m.on() : m.t / m.T), c: m.hot ? HOT : EMBER });
+    this.shadow?.signs(G);
     this.fx.marks.show(G, dt);
     this.stumps.update(); this.shells.update(now); this.blast.update(now);
     this.fx.update(dt, now, e.cam, L);
@@ -292,10 +303,10 @@ export class Game {
 
     this.white = damp(this.white, 0, 5, dt); this.glare = damp(this.glare || 0, 0, 0.7, dt); this.hurtK = damp(this.hurtK, 0, 3.2, dt); this.warmth = Math.max(0, this.warmth - dt * 0.07);
     const u = e.post.u, shade = this.react.shade || 0;
-    u.uGrade.value.x = U.uMood.value.x * (1 - shade * 0.45); u.uWhite.value = this.white > 0.003 ? this.white : 0;
+    u.uGrade.value.x = U.uMood.value.x * (1 - shade * 0.45) * (1 - (this.worldfold.dim || 0)); u.uWhite.value = this.white > 0.003 ? this.white : 0;
     u.uHurt.value = clamp01(this.hurtK + (pl.hp < 30 && !pl.down ? (0.35 + 0.12 * Math.sin(this.time * 5)) * (1 - pl.hp / 30) : 0));
     this.ui?.update(dt);
-    this.sound.update(dt, e.cam);
+    this.sound.hold(!!this.paused); this.sound.update(dt, e.cam);
 
     this.terrain.follow(cp.x, cp.z);
     e.aimShadows(cp.x, pl.y, cp.z, this.near || 52);
@@ -349,7 +360,7 @@ export class Game {
 
 const EMBER = [1.5, 0.3, 0.03], HOT = [2.1, 0.95, 0.2], VIOLET = [0.62, 0.42, 1.5];
 const TAPS = { KeyW: 1, ArrowUp: 1, KeyS: 2, ArrowDown: 2, KeyA: 3, ArrowLeft: 3, KeyD: 4, ArrowRight: 4, ShiftLeft: 5, ShiftRight: 5 }; // tricks
-const SLOTS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft'];
+const SLOTS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal', 'BracketLeft', 'BracketRight'];
 
 // The top of the brick chimney, if the house has one.
 function chimney(w, s) {

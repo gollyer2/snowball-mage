@@ -40,13 +40,14 @@ export class Carry {
   notch(o) {
     const { g } = this, F = this.s.forge, n = o.step, p = this.p;
     F.springV -= 1.1 + n * 0.35; F.raw = Math.max(F.raw, 0.35 + n * 0.14); this.pull(o, 10 + n * 8, 1);
-    g.sound.play('wind' + n, { v: 0.5 + n * 0.07, rate: 1.06 - o.heavy * 0.14, clear: true }); g.fx.wave(p, o.r * 1.5 + 0.6 + n * 0.25, 0.22 + n * 0.09, 0.26);
+    g.sound.play('wind' + n, { v: 0.5 + n * 0.07, rate: 1.06 - o.heavy * 0.14, clear: true }); if (o.kind !== K.fold) g.fx.wave(p, o.r * 1.5 + 0.6 + n * 0.25, 0.22 + n * 0.09, 0.26);
     g.camera.punch(-0.7 - n * 0.35); g.camera.add(0.02 + n * 0.018); g.ui?.gauge(n, 1);
     if (n >= 4) for (let i = 0; i < 9; i++) { const a = R() * TAU, d = 0.8 + R() * 1.8, x = g.pl.x + Math.cos(a) * d, z = g.pl.z + Math.sin(a) * d; g.parts.bit(g.parts.lump, C.snow, x, floorAt(g.world.H, x, z) + 0.05, z, -Math.cos(a) * 1.2, 2.4 + R() * 3, -Math.sin(a) * 1.2, 0.012 + R() * 0.03, 1.2); }
   }
 
   // Air and loose snow rush into it from all sides, never from where the eye is.
   pull(o, n, hard) {
+    if (o.kind === K.fold) return; // the folded world is drawn back without a breath of air
     const { g } = this, q = g.parts, [x, y, z] = this.p, e = g.engine.cam.position, ex = e.x - x, ey = e.y - y, ez = e.z - z, l = Math.hypot(ex, ey, ez) + 1e-3;
     for (let i = 0; i < n * q.quality; i++) {
       const a = R() * TAU, u = R() * 2 - 1, w = Math.sqrt(1 - u * u), dx = Math.cos(a) * w, dy = u, dz = Math.sin(a) * w; if ((dx * ex + dy * ey + dz * ez) / l > 0.35) continue;
@@ -86,6 +87,7 @@ export class Carry {
 
   // What the throw does to the place it came from. All of it stays behind: the snowball flies out through the middle.
   blow(p, w, r, n, kind) {
+    if (kind === K.fold) { this.g.camera.punch(1.8); this.g.camera.kick = Math.min(1.2, this.g.camera.kick + 0.35); return; } // it only leaves
     const { g } = this, q = g.parts, k = n / 5, l = Math.hypot(...w), d = [w[0] / l, w[1] / l, w[2] / l], h = Math.hypot(w[0], w[2]) + 1e-3, fx = w[0] / h, fz = w[2] / h, sx = -fz, sz = fx, ux = d[1] * sz, uy = d[2] * sx - d[0] * sz, uz = -d[1] * sx, pl = g.pl, H = g.world.H;
     g.camera.punch(1.6 + n * 1.15); g.camera.add(0.08 + k * 0.22 + r * 0.03); g.camera.kick = Math.min(1.4, g.camera.kick + 0.3 + k * 0.7);
     g.fx.wave(p, 2.4 + r + n * 1.1, 0.4 + k * 0.75, 0.3 + k * 0.2); const c = TINT[kind] || TINT[0]; g.fx.flash(p, [c[0] * 2.2 * k + 0.6, c[1] * 2.2 * k + 0.7, c[2] * 2.2 * k + 0.8], 5 + r * 2 + n, 0.22);

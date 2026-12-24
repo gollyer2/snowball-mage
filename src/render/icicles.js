@@ -45,7 +45,7 @@ export class Icicles {
   constructor(engine, H, parts, sound) {
     this.H = H; this.p = parts; this.s = sound; this.n = 0; this.now = 0;
     const g = (this.g = stick(8, 9)), N = HANG + FALL; this.at = ['a0', 'a1', 'a2'].map((k, i) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * (i < 2 ? 4 : 2)), i < 2 ? 4 : 2).setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; });
-    g.instanceCount = 0; this.m = new THREE.Mesh(g, mat({ vs: VS, fs: FS, uniforms: {}, transparent: true, depthWrite: true })); this.m.frustumCulled = false; engine.main.add(this.m);
+    g.instanceCount = 0; this.m = new THREE.Mesh(g, mat({ world: 1, vs: VS, fs: FS, uniforms: {}, transparent: true, depthWrite: true })); this.m.frustumCulled = false; engine.main.add(this.m);
     this.loose = Array.from({ length: FALL }, () => ({ t0: 1e9 })); this.k = 0; this.kits = new Map(); this.v = new THREE.Vector3(); this.q = new THREE.Vector3(); this.mt = new THREE.Matrix4();
   }
 

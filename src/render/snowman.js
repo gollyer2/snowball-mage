@@ -108,7 +108,7 @@ export class Snowman {
     const own = (m) => { const u = m.material.uniforms; return { uMap: u.uMap, uNor: u.uNor, uOrm: u.uOrm, uEmi: u.uEmi, uBase: u.uBase, uRM: u.uRM, uEmC: u.uEmC, uLook: { value: new THREE.Vector4(0, 0, 0, 1) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSeed: { value: 0.3 }, uGone: { value: new THREE.Vector4() }, uKind: { value: new THREE.Vector3(1, 1, 0) }, uCoat: { value: 0 }, uFly: { value: new THREE.Vector2() } }; };
     const mk = (geo, vs, fs, u, defines) => {
       const add = (scene, m) => { const o = new THREE.Mesh(geo, m); o.frustumCulled = false; o.visible = false; o.matrixAutoUpdate = false; o.matrixWorldAutoUpdate = false; scene.add(o); return o; };
-      const m = add(engine.main, mat({ vs, fs, uniforms: u, defines, side: THREE.DoubleSide })), d = add(engine.shadows, mat({ vs, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } })); m.renderOrder = 1; return { m, d, u };
+      const m = add(engine.main, mat({ world: 1, vs, fs, uniforms: u, defines, side: THREE.DoubleSide })), d = add(engine.shadows, mat({ vs, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } })); m.renderOrder = 1; return { m, d, u };
     };
     this.hat = mk(hat, VS, FIGURE.FS, own(body), { BUMP: 1 }); this.wrap = mk(g, VS, FIGURE.FS, own(wool), { BUMP: 1 }); this.bits = mk(bits(), BITS_VS, BITS_FS, { uT: { value: 9 } });
     this.o = [...BODY, [1.80, 0.075]].map(() => ({ x: 0, y: 0, z: 0, r: 0, q: [0, 0, 0, 1], kind: 0, seed: Math.random(), hot: 0, raw: 0 }));

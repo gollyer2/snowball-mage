@@ -156,7 +156,7 @@ class Marks {
         // uK: how far closed (below 0: still aiming), radius in metres
         fs: /* glsl */ `${HEAD}${HEIGHT}
 #define TAU 6.2831853
-          uniform vec4 uC,uK,uSee; uniform vec3 uO; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; float px; float ln(float d,float w){ return smoothstep(w+px,w-px*.5,abs(d)); }
+          uniform vec4 uC,uK,uSee; uniform vec3 uO; uniform vec2 uZ; uniform highp sampler2D uDepth; varying vec3 vP; varying float vZ; float px; float ln(float d,float w){ w*=uK.z; return smoothstep(w+px,w-px*.5,abs(d)); }
           void main(){ float d=texelFetch(uDepth,ivec2(gl_FragCoord.xy),0).r, z=uZ.x*uZ.y/(uZ.y-d*(uZ.y-uZ.x)); vec3 S=uCam+(vP-uCam)*(z/vZ); vec2 o=S.xz-uO.xz; float r=length(o); if(r>uK.y*1.03) discard;
             float h=ground(S.xz).x; if(h<${LAKE.level.toFixed(2)}) h=${LAKE.level.toFixed(2)}; h=S.y-h; if(h<-.8||h>1.) discard;
             vec3 up=normalize(cross(dFdx(S),dFdy(S))); px=clamp(z*.0011/max(abs(dot(up,normalize(vP-uCam))),.12),.004,.35);
@@ -180,7 +180,7 @@ class Marks {
         const e = 1.5 + w.r * 0.25; q.m.position.set(w.x, (lo + hi) / 2, w.z); q.m.scale.set(w.r * 1.04, (hi - lo) / 2 + e, w.r * 1.04); q.u.uO.value.copy(q.m.position);
         if (q.k !== w.k) q.a = 0; q.k = w.k; q.x = w.x; q.z = w.z; q.r = w.r;
       }
-      q.a = Math.min(1, q.a + dt * 7); q.m.visible = true; q.u.uC.value.set(w.c[0], w.c[1], w.c[2], q.a); q.u.uK.value.set(w.f, w.r, 0, 0);
+      q.a = Math.min(1, q.a + dt * 7); q.m.visible = true; q.u.uC.value.set(w.c[0], w.c[1], w.c[2], q.a); q.u.uK.value.set(w.f, w.r, w.thin ?? 1, 0);
     }
   }
 }

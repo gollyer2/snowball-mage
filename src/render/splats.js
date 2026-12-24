@@ -54,7 +54,7 @@ export class Splats {
     this.d = new Float32Array(MOST * ONE); this.buf = new THREE.InstancedInterleavedBuffer(this.d, ONE, 1).setUsage(THREE.DynamicDrawUsage);
     for (const [k, w, o] of [['aId', 1, 0], ['aP', 3, 1], ['aQ', 4, 4], ['aS', 4, 8], ['aT', 4, 12]]) g.setAttribute(k, new THREE.InterleavedBufferAttribute(this.buf, w, o));
     g.instanceCount = 0; this.g = g;
-    this.mesh = new THREE.Mesh(g, mat({
+    this.mesh = new THREE.Mesh(g, mat({ world: 1,
       uniforms: { ...blocks.uni, uForm: { value: forms() } }, side: THREE.DoubleSide, extra: { alphaToCoverage: true },
       vs: /* glsl */ `${HEAD}${FETCH} attribute vec3 aP; attribute vec4 aQ, aS, aT; uniform highp sampler2DArray uForm;
         varying vec3 vP; varying vec2 vU; flat varying vec3 vA, vB, vN; flat varying vec4 vS; flat varying vec3 vK; flat varying float vC;

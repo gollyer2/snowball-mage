@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { clamp01, lerp, quatRot } from '../core/util.js';
 import { MAT, SHAPE } from '../world/build.js';
 import { breakOf } from '../world/layout.js';
+import { SPACE } from './fold.js';
 import { HEAD, ICE, LIGHT, mat, SEE, SNOW, TILES, U } from './glsl.js';
 
 const W = 512, PER = W / 4;            // four texels per piece in each of the two textures
@@ -316,8 +317,9 @@ export class Blocks {
         const st = state[i];
         if (st === 4 || st === 6 || (isCap && st !== 0)) continue;
         const x = cur[i * 3], y = cur[i * 3 + 1], z = cur[i * 3 + 2], r = rad[i];
-        if (seen(x, y, z, r + 0.4)) {
-          const d = Math.hypot(x - cx, y - cy, z - cz) - r * 0.5;
+        let X = x, Y = y, Z = z; if (SPACE.on) { const f = SPACE.at(x, y, z); X = f[0]; Y = f[1]; Z = f[2]; } // while the valley is folded, a piece is where it is seen
+        if (seen(X, Y, Z, r + (SPACE.on ? 1.5 : 0.4))) {
+          const d = Math.hypot(X - cx, Y - cy, Z - cz) - r * 0.5;
           let l = 0; while (l < cuts.length && d > cuts[l] * lod) l++;
           const q = b.main[l]; if (q.n < q.a.array.length) q.a.array[q.n++] = b.tree && !isCap ? i + 0.45 * this.aside(i, cam, d, dt) : i;
         }
@@ -377,7 +379,7 @@ function blockMaterial(uni, depth) {
     }`;
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, defines: { DEPTH: 1 }, extra: { vertexColors: true, colorWrite: false } });
   return mat({
-    vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true },
+    world: 1, vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true },
     fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${ICE}${SEE}${TABLES}
     uniform highp sampler2DArray uTileN, uTileC;
     varying vec3 vP, vL, vN; varying vec3 vC; flat varying vec4 vQ; flat varying vec4 vA; flat varying vec4 vF; flat varying vec4 vS; flat varying vec3 vH;
@@ -402,7 +404,7 @@ function blockMaterial(uni, depth) {
       // the parts that are made of something else
       if(m==7&&part>.75){ // panes
         vec3 tint=vec3(1.,.56,.20); if(tag>=10) tint=tag==10?vec3(1.,.16,.06):tag==11?vec3(.10,.34,1.):tag==12?vec3(1.,.62,.09):vec3(.10,.72,.32);
-        float q=.55+.45*nz(vP.xy*3.+vP.z*3.); alb=tint*.12; rough=.18; metal=0.; emi=tint*vS.x*(1.7+q*1.6)*fl; emi+=skyLight(reflect(-V,N))*.18; }
+        float q=.55+.45*nz(vP.xy*3.+vP.z*3.); alb=tint*.12; rough=.18; metal=0.; float li=vS.x; if(li<-.5){ float w=fract(s1*7.7+s2*3.1)*.62, on=smoothstep(w+.10,w+.22,uNight.x); li=max((-1.-li)*(1.-uYear.x),on*1.35*(1.+2.6*smoothstep(30.,90.,D))); } emi=tint*max(li,0.)*(1.7+q*1.6)*fl; emi+=skyLight(reflect(-V,N))*.18; }
       else if(m==7&&part>.25){ alb=vec3(.09); rough=.5; metal=.8; }
       if(m==0&&tag==7){ // a piece of the moon: pale dust, small craters, and light that dies away in its cracks
         float pit=0., rm=0.; for(int k=0;k<2;k++){ vec3 q=vL*(k==0?1.25:2.9)+float(k)*5.1, o=floor(q); for(int z=-1;z<=0;z++) for(int y=-1;y<=0;y++) for(int x=-1;x<=0;x++){ vec3 e=o+vec3(x,y,z)+step(.5,q-o), h=h33(e+3.7); float r=.16+.26*h.x, d=length(q-e-.5-(h-.5)*.5)/r; pit=max(pit,smoothstep(1.,.55,d)*(k==0?1.:.7)); rm=max(rm,smoothstep(.28,.0,abs(d-1.05))*(k==0?1.:.6)); } }
@@ -429,6 +431,8 @@ function blockMaterial(uni, depth) {
         // frost creeping over the piece
         float fr=vF.x; if(fr>.01){ vec3 q=vL*2.2; float k=nz(q.xy+q.z*1.7)*.35+tC.r*.6; float e=smoothstep(1.-fr,1.25-fr*.95,k+.35); alb=mix(alb,mix(vec3(.42,.68,.86),vec3(.80,.92,.99),k),e*.86); rough=mix(rough,.2+.3*k,e); metal*=1.-e; emi+=vec3(.10,.26,.42)*e*pow(1.-sat(dot(N,V)),2.5)*1.6; ao=mix(ao,1.,e*.5); }
         if(vF.z>.01||vF.y>.5){ float cr=smoothstep(.0,.8,vF.z+tC.r*.35-.1); alb*=mix(1.,.09,cr); rough=mix(rough,.95,cr); }
+        if(uYear.x>0.&&m!=13&&m!=7){ // wet and dark when the snow goes, then moss on whatever looks up
+          vec4 yr=season(vP.xz,(s1-.5)*.05-.03); cling*=yr.x; if(m!=8&&m!=14){ alb*=1.-.38*yr.w; rough=mix(rough,rough*.6,yr.w); float mo=smoothstep(.62,.95,Ng.y*.45+tC.r*.55+nz(vP.xz*.9+vP.y*.7)*.38+(m==1||m==4?-.12:0.))*yr.y*(1.-.35*yr.z); alb=mix(alb,mix(vec3(.10,.17,.028),vec3(.21,.29,.055),tC.r)*mix(vec3(1.),vec3(1.5,.95,.7),yr.z*.7),mo*.88); rough=mix(rough,.95,mo); } }
         c=lit(alb,N,V,vP,rough,metal,ao,sh,m==13?.4:.06,m==13?vec3(.2,.5,.7):vec3(0.));
         if(m==13){ // cut ice: deep blue where it is thick, white along the edges, with cracks that lie inside it
           float y=sat((vL.y-vA.y*3.1)/(2.*vS.z)+.5), cr=0., w=1.; vec3 vl=normalize(qrot(vec4(-vQ.xyz,vQ.w),-V)-nl*.5);
@@ -455,7 +459,7 @@ function capMaterial(uni, depth) {
     }
     void main(){
       Piece o=piece(); if(o.vis<.5){ gl_Position=vec4(2.,2.,2.,1.); return; }
-      vec2 u=position.xz; int op=int(o.open+.5); vec3 h=o.h; float cap=o.cap*o.snow;
+      vec2 u=position.xz; int op=int(o.open+.5); vec3 h=o.h; float cap=o.cap*o.snow; if(uYear.x>0.){ cap*=season(o.p.xz,(o.seed-.5)*.05-.03).x; if(cap<.012){ gl_Position=vec4(2.,2.,2.,1.); return; } }
       vec2 u2=u; // crowd the vertices towards the edges, where it curves
       u=sign(u)*(1.-pow(1.-abs(u),vec2(1.7)));
       float over=.055; vec3 g=h+vec3(((op&1)!=0&&u.x>0.)||((op&2)!=0&&u.x<0.)?over:.012,0.,((op&4)!=0&&u.y>0.)||((op&8)!=0&&u.y<0.)?over:.012);
@@ -469,7 +473,7 @@ function capMaterial(uni, depth) {
     }`;
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, side: THREE.DoubleSide, extra: { colorWrite: false } });
   return mat({
-    vs, uniforms: uni, side: THREE.DoubleSide, extra: { alphaToCoverage: true },
+    world: 1, vs, uniforms: uni, side: THREE.DoubleSide, extra: { alphaToCoverage: true },
     fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${SEE} uniform highp sampler2DArray uTileN; varying vec3 vP, vN; varying float vE; flat varying vec3 vH;
     void main(){ see(vP,vH); vec3 N=normalize(vN), V=normalize(uCam-vP); if(dot(N,V)<-.25) N=-N; vec2 t=texture(uTileN,vec3(vP.xz*.55+vP.y*.3,${L('snow')}.)).rg*2.-1.; vec3 Nd=normalize(N+vec3(t.x,0.,t.y)*.22); float sh=sunAt(vP,N);
       vec3 c=snowLit(mix(vec3(.88,.915,.975),vec3(.80,.86,.97),vE*.6),Nd,V,vP,1.-vE*.3,sh,.8); gl_FragColor=vec4(fogged(c,vP),thin); }`,
@@ -480,10 +484,10 @@ function treeMaterial(uni, depth) {
   // Holes cut into a crown look bad: the whole tree steps aside when the eye gets into it, or when it hides the mage
   // (see aside). How far it is gone travels along with its number, behind the point.
   const vs = /* glsl */ `${HEAD}${FETCH}${depth ? '' : 'flat varying float vSee;'}
-    uniform float uKind; varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO;
+    uniform float uKind; varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO; varying vec4 vY;
     void main(){
-      Piece o=piece(); if(o.vis<.5||(uKind>.5&&color.b>.75&&o.snow<.3)){ gl_Position=vec4(2.,2.,2.,1.); return; } // under the snow of a birch there is nothing but the twig
-      float s=o.h.x/.24; ${depth ? '' : 'vSee=1.-min(fract(aId)/.45,1.); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s; l.y-=o.h.y; vec4 col=color;
+      Piece o=piece(); vY=vec4(1.,0.,0.,0.); if(uYear.x>0.){ vY=season(o.p.xz,(o.seed-.5)*.10-.02+position.y*.004); o.snow=uKind>.5?1.:o.snow*vY.x; } if(o.vis<.5||(uKind>.5&&color.b>.75&&o.snow<.3)){ gl_Position=vec4(2.,2.,2.,1.); return; } // under the snow of a birch there is nothing but the twig
+      float s=o.h.x/.24; ${depth ? '' : 'vSee=1.-min(fract(aId)/.45,1.); if(vSee<.03){ gl_Position=vec4(2.,2.,2.,1.); return; }'} vec3 l=position*s*foldTall(o.p.xz); l.y-=o.h.y; vec4 col=color;
       float part=col.b; if(part>.75) l-=normal*s*(uKind>.5?.03:.16)*(1.-o.snow);
       // the wind in the boughs, and the shudder after a blow
       float sw=col.a; vec3 w=vec3(sin(uTime*1.1+o.p.x*.23+l.y*.35),0.,cos(uTime*.93+o.p.z*.21+l.y*.3)); vec3 off=w*sw*.055*s+uWind*sw*.03;
@@ -494,16 +498,19 @@ function treeMaterial(uni, depth) {
     }`;
   if (depth) return mat({ vs, fs: DEPTH_FS, uniforms: uni, extra: { vertexColors: true, colorWrite: false }, side: THREE.DoubleSide });
   return mat({
-    vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true }, side: THREE.DoubleSide,
+    world: 1, vs, uniforms: uni, extra: { vertexColors: true, alphaToCoverage: true }, side: THREE.DoubleSide,
     fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${SEE}${JAG} uniform highp sampler2DArray uTileN, uTileC; uniform float uKind;
-    varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO; flat varying float vSee;
+    varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; varying vec3 vO; varying vec4 vY; flat varying float vSee;
     void main(){
       if(vK.w>0.&&vK.y<vK.w+(vC.b<.25?jag(atan(vK.z,vK.x),vO.x):-.3)) discard; // broken off here
       if(vF.z>.15&&vC.b>.25&&nz(vK.xy*vec2(5.,4.)+vK.zz*vec2(4.3,1.7))*.5+.5<vF.z*(vC.b>.75?1.4:.62)) discard; // what the fire has eaten
       see(vP,vec3(1.),vSee);
       vec3 N=normalize(vN), V=normalize(uCam-vP); if(!gl_FrontFacing) N=-N; float part=vC.b, D=distance(uCam,vP); float sh=sunAt(vP,N); vec3 c; float ao=vC.g;
-      if(part>.75&&vF.w>.3){ vec2 t=texture(uTileN,vec3(vP.xz*.5+vP.y*.23,${L('snow')}.)).rg*2.-1.; N=normalize(N+vec3(t.x,0.,t.y)*.2); vec3 a=mix(vec3(.88,.915,.975),vec3(.62,.80,.94),vF.x*.6)*mix(vec3(1.),vec3(.1),vF.z); c=snowLit(a,N,V,vP,mix(.55,1.,ao),sh,.7); }
-      else if(part>.25){ vec3 g=mix(vec3(.022,.060,.052),vec3(.065,.128,.078),vC.r); g*=.8+.45*fract(vO.x*13.); g=mix(g,vec3(.35,.60,.72),vF.x*.7); g*=mix(1.,.12,vF.z);
+      if(uYear.x>0.&&uKind>.5&&part>.75&&nz(vK.xy*4.1+vK.z*3.3)*.6+.5>vY.x*1.35-.1){ // a birch carries leaves where the snow lay
+        if(nz(vK.xy*vec2(9.,8.)+vK.zz*vec2(7.,3.))*.62+.5>vY.y*1.15-.95*smoothstep(.72,1.,vY.z)*0.-.12*D*.0) discard; float q=nz(vK.xz*3.+vK.y*2.)*.5+.5; vec3 g=mix(mix(vec3(.10,.22,.035),vec3(.24,.42,.08),q),mix(vec3(.66,.34,.04),vec3(.90,.62,.10),q),smoothstep(.15,.85,vY.z+(q-.5)*.5)); c=lit(g,N,V,vP,.7,0.,mix(.6,1.,ao),sh,.5,vec3(.5,.55,.12)); c+=g*uSunCol*pow(sat(dot(-V,uSun)),3.)*1.4*sh; }
+      else if(part>.75&&vF.w>.3){ vec2 t=texture(uTileN,vec3(vP.xz*.5+vP.y*.23,${L('snow')}.)).rg*2.-1.; N=normalize(N+vec3(t.x,0.,t.y)*.2); vec3 a=mix(vec3(.88,.915,.975),vec3(.62,.80,.94),vF.x*.6)*mix(vec3(1.),vec3(.1),vF.z); c=snowLit(a,N,V,vP,mix(.55,1.,ao),sh,.7); }
+      else if(part>.25){ vec3 g=mix(vec3(.022,.060,.052),vec3(.065,.128,.078),vC.r)*(1.+1.5*sat(gTurn*2.)); g*=.8+.45*fract(vO.x*13.); if(uYear.x>0.){ float la=step(.50,fract(vO.x*7.3)), q=nz(vK.xz*2.3+vK.y*1.7)*.5+.5; vec3 y0=mix(vec3(.030,.085,.036),vec3(.100,.200,.070),vC.r), y1=mix(vec3(.075,.170,.030),vec3(.200,.360,.075),vC.r), y2=mix(mix(vec3(.50,.150,.025),vec3(.74,.40,.055),fract(vO.x*31.)),vec3(.86,.56,.11),vC.r*.45+q*.2); g=mix(g,mix(y0,mix(y1,y2,smoothstep(.15,.85,vY.z+(q-.5)*.45)),la),sat(vY.y+.35*(1.-vY.x))); }
+        g=mix(g,vec3(.35,.60,.72),vF.x*.7); g*=mix(1.,.12,vF.z);
         c=lit(g,N,V,vP,.72,0.,ao,sh,.45,vec3(.35,.5,.12)); c+=g*uSunCol*pow(sat(dot(-V,uSun)),4.)*1.5*sh*ao; }
       else { vec4 t=texture(uTileC,vec3(vec2(vP.y*.5,atan(N.x,N.z)*.5),${L('wood')}.)); vec3 b=mix(vec3(.085,.058,.045),vec3(.165,.115,.085),t.r); if(uKind>.5) b=mix(b,vec3(.57,.51,.455)*(.8+.4*t.r),smoothstep(.35,.8,vC.r)); b*=mix(1.,.12,vF.z); c=lit(b,N,V,vP,.9,0.,ao,sh,.1,vec3(0.)); }
       if(vF.y>.5) c+=vec3(1.,.25,.04)*pow(sat(nz(vP.xy*2.3+vec2(0.,-uTime*1.3))*.6+.55),3.)*4.;

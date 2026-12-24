@@ -10,7 +10,7 @@ export class Lock {
   constructor(game) { this.g = game; this.list = []; this.res = { on: null, him: null }; }
 
   // The stove, once he is there to be hit.
-  get stove() { const b = this.g.boss; return b?.on && b.hp > 0 && b.act !== 'Climb' && b.spheres ? b : null; }
+  get stove() { const q = this.g.shadow?.body; if (q?.spheres) return q; const b = this.g.boss; return b?.on && b.hp > 0 && b.act !== 'Climb' && b.spheres ? b : null; }
 
   // From o along d. wall: how far away something stands in the line itself. Gives back { on whom it means, him the stove if he is
   // meant as well }, each null or { foe (0: the stove), part, c its middle, off from there to the place that is meant, r how big, v how it moves,
@@ -41,7 +41,7 @@ export class Lock {
 
   // How somebody moves just now.
   pace(q) {
-    const g = this.g; if (g.stopped) return [0, 0, 0]; if (!q.foe) return g.boss.vel.slice();
+    const g = this.g; if (g.stopped) return [0, 0, 0]; if (!q.foe) return (this.stove || g.boss).vel.slice();
     const A = g.foes.cur, B = g.foes.prev, dt = g.cur && g.prev ? g.cur.time - g.prev.time : 0; if (!A || !B || dt < 1e-3 || dt > 0.3) return [0, 0, 0];
     let i = 0, j = 0; while (i < A.length && A[i] !== q.foe) i += 10; while (j < B.length && B[j] !== q.foe) j += 10; if (i >= A.length || j >= B.length) return [0, 0, 0];
     return [(A[i + 1] - B[j + 1]) / dt, (A[i + 2] - B[j + 2]) / dt, (A[i + 3] - B[j + 3]) / dt];

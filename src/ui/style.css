@@ -168,3 +168,11 @@ kbd { font: 700 .86em/1 'Grenze', serif; display: inline-flex; align-items: cent
 .veil { position: absolute; inset: 0; background: var(--deep); opacity: 0; pointer-events: none; }
 .stats { display: grid; grid-template-columns: auto auto; gap: calc(var(--u) * .4) calc(var(--u) * 1.8); justify-content: start; font-size: calc(var(--u) * 1.4); margin: 0 0 calc(var(--u) * 2); } .stats b { font: 620 calc(var(--u) * 1.9)/1 'Gotisch', serif; color: var(--gold); }
 @media (prefers-reduced-motion: reduce) { .call.on, .fires i.lit .w { animation: none; } }
+/* The Worldfold Snowball: a snowflake cut out of paper, still folded up until it is won. */
+.ic .sh1 { fill: #ffffff; } .ic .sh2 { fill: #b7c3ee; } .slot .ic .sh2 { fill: #a9b7e8; }
+.nd.legend .h0 { fill: #0b1030; stroke: #7c7fb8; stroke-width: 2.6; stroke-dasharray: 5 6; } .nd.legend .paper { transform: translateY(26px) scale(.92); transition: transform 1.5s cubic-bezier(.3, 0, .15, 1); }
+.nd.legend .leaf { transform: rotate(calc(var(--i) * 3.2deg - 8deg)); transition: transform 1.5s cubic-bezier(.35, 0, .12, 1); transition-delay: calc(var(--i) * .07s); } .nd.legend .sh1 { fill: #7d88bd; } .nd.legend .sh2 { fill: #5a659c; }
+.nd.legend.near .h0 { stroke: #fff; stroke-width: 4; stroke-dasharray: none; animation: near 2.4s ease-in-out infinite; } .nd.legend.near .sh1 { fill: #eef1ff; } .nd.legend.near .sh2 { fill: #a9b4e4; } @keyframes near { 50% { stroke-opacity: .3; } }
+.nd.legend.has .h0 { fill: #141c4c; stroke: #fff; stroke-width: 4; stroke-dasharray: none; } .nd.legend.has .paper { transform: none; } .nd.legend.has .leaf { transform: rotate(calc(var(--i) * 60deg)); } .nd.legend.has .sh1 { fill: #fff; } .nd.legend.has .sh2 { fill: #b4c1f0; }
+.nd.legend.at .h0 { stroke: #fff; stroke-width: 6; } .nd.legend.born .sc { animation: none; } .nd.legend.folded .paper { transform: translateY(26px) scale(.92); } .nd.legend.folded .leaf { transform: rotate(calc(var(--i) * 3.2deg - 8deg)); }
+.bigs { display: flex; gap: calc(var(--u) * 1.7); margin: calc(var(--u) * .15) 0 calc(var(--u) * .95); } .side .bigs p { margin: 0; font: 500 calc(var(--u) * 1.12)/1.15 'Grenze', serif; color: var(--mist); } .bigs b { display: block; font: 620 calc(var(--u) * 2.9)/1 'Gotisch', serif; color: #fff; margin-bottom: .08em; }

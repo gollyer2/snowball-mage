@@ -78,7 +78,7 @@ export class Wrecks {
     this.d = new Float32Array(N * 2 * ROWS * 4); this.t = new THREE.DataTexture(this.d, N * 2, ROWS, THREE.RGBAFormat, THREE.FloatType); this.t.needsUpdate = true;
     this.a = new THREE.InstancedBufferAttribute(new Float32Array(ROWS * 4), 4).setUsage(THREE.DynamicDrawUsage); g.setAttribute('a0', this.a); g.instanceCount = 0;
     const u = { uWay: { value: this.t }, uLook: { value: new THREE.Vector4(0, 0, 0, 1) }, uTint: { value: new THREE.Vector3(1, 1, 1) }, uSeed: { value: 0.4 }, uGone: { value: new THREE.Vector4() }, uKind: { value: new THREE.Vector3(1, 1, 0) }, uCoat: { value: 0 }, uWarm: { value: new THREE.Vector2() } }; for (const k of ['uMap', 'uNor', 'uOrm', 'uEmi', 'uBase', 'uRM', 'uEmC', 'uSize']) u[k] = look[k];
-    this.m = new THREE.Mesh(g, mat({ vs: VS, fs: FIGURE.FS, uniforms: u, side: THREE.DoubleSide, defines: { BUMP: 1, EMIT: 1, FROST: 1, WRECK: 1 } })); this.s = new THREE.Mesh(g, mat({ vs: VS, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } })); this.s.layers.set(1);
+    this.m = new THREE.Mesh(g, mat({ world: 1, vs: VS, fs: FIGURE.FS, uniforms: u, side: THREE.DoubleSide, defines: { BUMP: 1, EMIT: 1, FROST: 1, WRECK: 1 } })); this.s = new THREE.Mesh(g, mat({ vs: VS, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } })); this.s.layers.set(1);
     for (const m of [this.m, this.s]) m.frustumCulled = false; this.m.renderOrder = 1; game.engine.main.add(this.m); game.engine.shadows.add(this.s);
     this.all = []; this.left = 0;
   }

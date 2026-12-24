@@ -14,6 +14,7 @@ import { carveCrater } from '../world/height.js';
 
 const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'];
 const COLD = { cottage: 'The cottage has gone cold', mill: 'The mill has gone cold', tower: 'The tower has gone cold', abbey: 'The abbey has gone cold', keep: 'The keep has gone cold' };
+const COST = Object.values(NODES).filter((n) => !n.legend).length; // what can be grown with points
 const COUNT = ['No fires', 'One fire', 'Two fires', 'Three fires', 'Four fires', 'Five fires'];
 export const priceOf = (n) => 30 + 16 * n;
 
@@ -92,7 +93,7 @@ export class Story {
     s.forget(); s.reset(); s.half = 1; g.mem.forget(); if (mode === 'free') g.mem.all(); else { if (mode === 'boss') g.mem.points = 6; g.mem.tell(); }
     this.tell(); this.easiest = left ? Math.min(left.hard ?? 1, HARD.indexOf(this.hard)) : HARD.indexOf(this.hard);
     g.physics.send({ t: 'god', on: mode === 'free' });
-    if (mode === 'free') { s.half = 0.5; for (const k of FREE) s.learn(k); s.pick = 0; }
+    if (mode === 'free') { s.half = 0.5; for (const k of FREE) s.learn(k); s.pick = 0; } else if (winter.folded()) s.learn('worldfold');
     this.place(-6, 82, 0.05);
     // From the title view down into the mage's back.
     const c = g.engine.cam, d = [0, 0, -1]; c.updateMatrixWorld(); const e = c.matrixWorld.elements; d[0] = -e[8]; d[1] = -e[9]; d[2] = -e[10];
@@ -115,7 +116,7 @@ export class Story {
   gain(n) {
     if (this.mode !== 'long' && this.mode !== 'boss') return;
     const g = this.g; this.flakes += n; g.ui.flake(); g.sound.play('flake', { v: 0.16, gap: 0.045, spread: 0.1, rate: 1 + clamp01(this.flakes / priceOf(this.earned)) * 0.5, clear: true });
-    while (this.flakes >= priceOf(this.earned) && g.spells.spent() + this.points < Object.keys(NODES).length) { this.flakes -= priceOf(this.earned); this.earned++; this.points++; g.sound.play('point', { v: 0.75, clear: true }); g.ui.point(); }
+    while (this.flakes >= priceOf(this.earned) && g.spells.spent() + this.points < COST) { this.flakes -= priceOf(this.earned); this.earned++; this.points++; g.sound.play('point', { v: 0.75, clear: true }); g.ui.point(); }
   }
   learn(id) { const g = this.g; if (this.points <= 0 || !g.spells.can(id)) return false; const was = g.spells.spent(); this.points--; g.spells.learn(id); this.soon(); g.sound.play('unlock', { v: 0.85, clear: true }); if (was < LATE_AT && was + 1 >= LATE_AT) g.ui.lateOpen(); return true; }
 
@@ -174,7 +175,7 @@ export class Story {
 
   wake() {
     const g = this.g, p = g.pl, y = g.camera.yaw;
-    if (p.down) { this.later(2, () => this.wake()); return; }
+    if (p.down || g.shadow?.on) { this.later(2, () => this.wake()); return; }
     this.spots = this.spots || this.look();
     let best = null, bs = 1e9;
     for (const [x, z] of this.spots) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), f = (-Math.sin(y) * dx - Math.cos(y) * dz) / (d + 0.1), s = Math.abs(d - 33) + (1 - f) * 11 + (d < 22 ? 60 : 0); if (s < bs) { bs = s; best = [x, z]; } }
@@ -223,7 +224,7 @@ export class Story {
   }
 
   down() {
-    const g = this.g; if (this.mode === 'title') return;
+    const g = this.g; if (this.mode === 'title') return; if (g.shadow?.lost()) return; // up there nothing can be lost
     this.falls++; g.spells.drop();
     // A fall costs something: half of what was gathered towards the next snowflake, and he gets his breath back.
     if (this.mode === 'long' || this.mode === 'boss') { this.flakes = Math.floor(this.flakes * this.hard.fall); g.ui.flake(); g.boss?.mend(this.hard.back); }
@@ -256,14 +257,14 @@ export class Story {
     if (g.playing && !this.over) this.time += dt;
     if (this.job) { if (this.over || g.stopped || g.reversed || g.pl.down || (g.boss?.on && !(g.boss.hp > 0))) { this.job = null; this.soon(); } else if (this.job.next().done) this.job = null; } else if (winter.KEY[this.mode] && this.t - (this.keptAt || 0) > 15 && !g.pl.down) this.keep(true);
     // Now and then a few cinderlings come out of what still burns.
-    if (this.mode === 'long' && this.out < 5 && !g.pl.down) {
+    if (this.mode === 'long' && this.out < 5 && !g.pl.down && !g.shadow?.on) {
       this.brood -= dt * (g.stopped ? 0 : 1);
       if (this.brood <= 0 && (g.foes?.count || 0) < (2 + this.out) * this.hard.pack) { const l = g.hearths.filter((h) => !h.out && !h.counted).sort((a, b) => Math.hypot(a.x - g.pl.x, a.z - g.pl.z) - Math.hypot(b.x - g.pl.x, b.z - g.pl.z)); if (l.length) this.pour(l[0], 3 + this.out * 1.6); this.brood = (25 - this.out * 2.5 + Math.random() * 6) * this.hard.gap; }
     }
     if (this.waitTree && g.ui.view === 'play') { this.waitTree = false; this.soon(); this.later(1.2, () => this.wake()); }
     if (this.mode === 'try') this.practice.update(dt);
     this.light(dt);
-    const near = (g.foes?.count || 0) > 0 || g.stats.broken > (this.heard || 0) + 14; if (near) this.busy = 9; this.heard = damp(this.heard || 0, g.stats.broken, 1.2, dt); this.busy = Math.max(0, (this.busy || 0) - dt);
+    if (g.shadow?.on) return; const near = (g.foes?.count || 0) > 0 || g.stats.broken > (this.heard || 0) + 14; if (near) this.busy = 9; this.heard = damp(this.heard || 0, g.stats.broken, 1.2, dt); this.busy = Math.max(0, (this.busy || 0) - dt);
     if (!this.over && !(g.boss?.on) && !(this.mode === 'long' && this.out >= 5) && !(this.mode === 'boss')) g.sound.score({ valley: 1, action: clamp01(this.busy / 4) });
     if (this.mode === 'boss' && !g.boss?.on && !this.over) g.sound.score({ valley: 0.6 });
   }
@@ -285,7 +286,7 @@ export class Story {
   }
 }
 // The order in which everything is laid out when nothing has to be earned.
-const FREE = ['hands', 'cinder', 'hail', 'flurry', 'shock', 'hole', 'breath', 'glacier', 'keg', 'avalanche', 'frostfire', 'comet', 'heavy', 'moon', 'zero', 'rewind'];
+const FREE = ['hands', 'cinder', 'hail', 'flurry', 'shock', 'hole', 'breath', 'glacier', 'keg', 'avalanche', 'frostfire', 'comet', 'heavy', 'moon', 'zero', 'rewind', 'worldfold'];
 
 const load = () => { try { return JSON.parse(localStorage.getItem('snowball-mage.best')) || {}; } catch { return {}; } };
 const save = (b) => { try { localStorage.setItem('snowball-mage.best', JSON.stringify(b)); } catch { /* private window */ } };

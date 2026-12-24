@@ -464,7 +464,7 @@ export class Skills {
   // The same for a big one, which has more of a mind of its own.
   lean(b, v) {
     const { s } = this, c1 = s.pl.up.curve; if (!b.hurled || b.wave || b.air < 0.05 || (!c1 && b.to === undefined)) return;
-    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9; const G2 = b.kind === 5 ? 0.75 : 6.5, him = b.to < 0, most = him ? 60 : c1 ? 32 : 17; // the stove is hard to miss
+    const f = Math.hypot(v.x, v.z); if (f < 6) return; const x = v.x / f, z = v.z / f; let a = 0, up = 0, w = 1e9; const G2 = b.kind === 5 ? 0.75 : b.kind === 12 ? 0.45 : 6.5, him = b.to < 0, most = him ? 60 : c1 ? 32 : 17; // the stove is hard to miss
     // How far beside its way somebody stands, how far above or below, and how soon it gets there. One even curve takes it to them.
     const see = (X, Y, Z, r) => {
       const dx = X - b.x, dz = Z - b.z, t = dx * x + dz * z, m = dz * x - dx * z, T = t / f, q = t + Math.abs(m) * 3; if (t < 1.2 || t > (him ? 80 : 36) || q > w || Math.abs(m) - r > (him ? 3 + b.r + t * 0.6 : Math.min(4 + b.r, 1 + t * 0.42))) return;

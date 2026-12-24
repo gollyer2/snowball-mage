@@ -197,7 +197,8 @@ export class Balls {
 
   clear() { this.heir = null; this.map.clear(); this.gone.length = this.fold.length = 0; this.extra.length = 0; }
 
-  put(L, x, y, z, r, q, kind, seed, hot, raw = 0) {
+  put(L, x, y, z, r, q, kind, seed, hot, raw = 0, e = null) {
+    if (kind === 12) { this.paper?.add(x, y, z, r, q, e || { seed }); return; } // the folded world is a thing of its own (paper.js)
     const o = L.n * 12, d = L.d;
     if (L.n >= MAXN) return;
     d[o] = x; d[o + 1] = y; d[o + 2] = z; d[o + 3] = r; d[o + 4] = q[0]; d[o + 5] = q[1]; d[o + 6] = q[2]; d[o + 7] = q[3]; d[o + 8] = kind; d[o + 9] = seed; d[o + 10] = hot; d[o + 11] = raw;
@@ -206,7 +207,7 @@ export class Balls {
 
   update(al, cam, dt = 0) {
     const [A, B] = this.lods;
-    A.n = B.n = 0;
+    A.n = B.n = 0; this.paper?.begin();
     for (const o of this.map.values()) {
       const { a, b } = o, x = (o.x = lerp(a[1], b[1], al)), y = (o.y = lerp(a[2], b[2], al)), z = (o.z = lerp(a[3], b[3], al)), r = (o.r = lerp(a[8], b[8], al));
       const s = a[4] * b[4] + a[5] * b[5] + a[6] * b[6] + a[7] * b[7] < 0 ? -1 : 1;
@@ -220,7 +221,8 @@ export class Balls {
       this.put(B, lerp(a[1], b[1], s), lerp(a[2], b[2], s), lerp(a[3], b[3], s), b[8] * e * (2 - e), turned([b[4] * l, b[5] * l, b[6] * l, b[7] * l], f.o.turn), b[12], f.o.seed, 0, 1 - e);
     }
     if (this.fold.length && this.fold[0].t > 0.2) this.fold.shift();
-    for (const e of this.extra) if (e.r > 0.01) this.put(e.r / Math.hypot(e.x - cam.x, e.y - cam.y, e.z - cam.z) > 0.03 ? A : B, e.x, e.y, e.z, e.r, e.q, e.kind, e.seed || 0.37, e.hot || 0, e.raw || 0);
+    for (const e of this.extra) if (e.r > 0.01) this.put(e.r / Math.hypot(e.x - cam.x, e.y - cam.y, e.z - cam.z) > 0.03 ? A : B, e.x, e.y, e.z, e.r, e.q, e.kind, e.seed || 0.37, e.hot || 0, e.raw || 0, e);
+    this.stills?.(this.paper); this.paper?.end();
     for (const L of this.lods) { L.g.instanceCount = L.n; L.m.visible = L.s.visible = L.n > 0; if (L.n) { L.b.clearUpdateRanges(); L.b.addUpdateRange(0, L.n * 12); L.b.needsUpdate = true; } }
   }
 }

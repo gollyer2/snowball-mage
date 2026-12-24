@@ -1,7 +1,7 @@
 // The renderer: which scenes there are, in what order they are drawn, how large, and how good.
 import * as THREE from 'three';
 import { clamp, damp } from '../core/util.js';
-import { U } from './glsl.js';
+import { MATS, U } from './glsl.js';
 import { Post } from './post.js';
 import { noiseTexture } from './textures.js';
 
@@ -122,22 +122,67 @@ export class Engine {
     const sun = U.uSun.value, d = new THREE.Vector3(0, 0, -1).transformDirection(this.cam.matrixWorld);
     if (span !== this.c0.span) { this.c0.zoom(span); U.uShTx.value.z = span / this.c0.size; }
     this.c0.aim(fx + d.x * span * 0.25, fy, fz + d.z * span * 0.25, sun, U.uShM0.value);
-    this.c1.aim(0, 6, 0, sun, U.uShM1.value);
+    if (this.frame < 5 || this.frame % 2) this.c1.aim(0, 6, 0, sun, U.uShM1.value); // only when it is about to be drawn: the sun may be on its way
   }
 
   // Behind the loading page: the driver builds all programs side by side ...
   async prepare() {
-    this.size();
-    const { r, post } = this, l = [[this.main, post.scene], [this.over, post.scene], [this.soft, post.soft], [this.shadows, this.c0.t]];
-    await Promise.all(l.map(([s, t]) => { r.setRenderTarget(t); return r.compileAsync(s, this.cam); }));
-    r.setRenderTarget(null);
+    this.size(); this.pot = null; this.ripe = false;
+    const { r, post } = this, l = [[this.main, post.scene], [this.over, post.scene], [this.soft, post.soft], [this.shadows, this.c0.t]], held = [], t0 = performance.now();
+    this.shadows.traverse((o) => { if (o.material?.userData.two) o.material.userData.flat = true; }); // shadows are cast in the flat valley, always
+    for (const [s] of l) s.traverse((o) => { if (o.material?.userData?.late) { held.push([o, o.material]); o.material = null; } });
+    const all = l.map(([s, t]) => { r.setRenderTarget(t); return r.compileAsync(s, this.cam); });
+    r.setRenderTarget(null); for (const [o, m] of held) o.material = m;
+    await Promise.all(all); this.took = performance.now() - t0;
+  }
+
+  // The LIVE versions (glsl.js) and whatever else only the great fold and the trial need, while the title is up or somebody plays:
+  // first all of it is handed to the driver, a little in every picture; then it is left alone, for asking before it is done would
+  // hold everything up; then each is drawn once, as small as a point, folded and in the middle of the years, so that nothing is
+  // left to be done in the great moment. ripe: it is ready.
+  brew() {
+    if (this.ripe) return; const { r, post } = this, t0 = performance.now();
+    if (!this.pot) {
+      const list = [], seen = new Set();
+      for (const [s, t] of [[this.main, post.scene], [this.over, post.scene], [this.soft, post.soft]]) s.traverse((o) => { const m = o.material, u = m?.userData; if (u && (u.late || u.two) && !seen.has(m)) { seen.add(m); list.push({ o, m, s, t }); } });
+      this.pot = { list, i: 0, step: 0, t: 0 };
+    }
+    const b = this.pot, { list } = b, set = (m, on) => { if (m.userData.late) return; if (on) m.defines.LIVE = 1; else delete m.defines.LIVE; m.needsUpdate = true; };
+    if (b.step === 0) {
+      while (b.i < list.length && performance.now() - t0 < 2.5) { const { o, m, s, t } = list[b.i++], on = !!m.defines.LIVE; if (!on) set(m, true); r.setRenderTarget(t); r.compile(o, this.cam, s); b.list[b.i - 1].p = r.properties.get(m).currentProgram; if (!on) set(m, false); }
+      r.setRenderTarget(null); if (b.i >= list.length) { b.step = 1; b.t = t0; b.i = 0; }
+    } else if (b.step === 1) {
+      const asks = r.extensions.has('KHR_parallel_shader_compile');
+      if (asks ? list.every((q) => q.p?.isReady() ?? true) : t0 - b.t > Math.max(6000, this.took * 1.5)) b.step = 2;
+    } else {
+      const F = U.uFold.value, A = U.uFoldA.value, C = U.uFoldC.value, Y = U.uYear.value, N = U.uNight.value, was = [F, A, C, Y, N].map((v) => v.clone()), star = U.uStar.value.w, clear = r.autoClear;
+      r.autoClear = false; F.w = 1; A.w = 0.7; C.x = 90; C.y = 1; Y.x = 1; Y.y = 2.4; N.x = 0.5; if (!star) U.uStar.value.w = 80;
+      while (b.i < list.length && performance.now() - t0 < 3) {
+        const { o, m, t } = list[b.i++], on = !!m.defines.LIVE, g = o.geometry, n = g.instanceCount, v = o.visible, c = o.frustumCulled, V = t.viewport.clone(); if (!o.parent) continue;
+        if (!on) set(m, true); o.visible = true; o.frustumCulled = false; if (g.isInstancedBufferGeometry && !(n > 0)) g.instanceCount = 1; t.viewport.set(0, 0, 1, 1);
+        r.setRenderTarget(t); r.render(o, this.cam);
+        t.viewport.copy(V); g.isInstancedBufferGeometry && (g.instanceCount = n); o.visible = v; o.frustumCulled = c; if (!on) set(m, false);
+      }
+      [F, A, C, Y, N].forEach((v, i) => v.copy(was[i])); U.uStar.value.w = star; r.autoClear = clear; r.setRenderTarget(null);
+      if (b.i >= list.length) { this.ripe = true; this.pot = null; }
+    }
+  }
+  // About how many seconds that will still take.
+  get left() { if (this.ripe) return 0; const b = this.pot, all = Math.max(6, (this.took || 0) * 0.0015); return !b || b.step === 0 ? all + 3 : b.step === 1 ? Math.max(1.5, all + 1.5 - (performance.now() - b.t) / 1000) : 1; }
+
+  // Which version is drawn. All of them while the valley is folded or the years run; what shows the old boss as long as he is old,
+  // and the ground as long as the great snowflake lies in it.
+  live() {
+    const n = U.uNight.value, on = U.uFold.value.w > 0 || U.uYear.value.x > 0 || Math.max(n.x, n.y, n.z, n.w) > 0, age = U.uAge.value > 0, star = U.uStar.value.w > 0, now = on * 4 + age * 2 + star * 1;
+    if (now === this.was) return; this.was = now;
+    for (const m of MATS) { const u = m.userData; if (!u.two || u.late || u.flat) continue; const w = on || (age && u.age) || (star && u.star); if (w === !!m.defines.LIVE) continue; if (w) m.defines.LIVE = 1; else delete m.defines.LIVE; m.needsUpdate = true; }
   }
 
   // ... and then everything is drawn once, hidden things too, so that nothing stutters when it first shows up.
   warm() {
     const was = [], counts = new Map();
     for (const s of [this.main, this.soft, this.over, this.shadows]) s.traverse((o) => {
-      const g = o.geometry;
+      const g = o.geometry; if (o.material?.userData?.late) { was.push([o, o.visible, o.frustumCulled]); o.visible = false; return; }
       was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false;
       if (g?.isInstancedBufferGeometry && !counts.has(g)) { counts.set(g, g.instanceCount); if (!(g.instanceCount > 0)) g.instanceCount = 1; }
     });
@@ -148,11 +193,14 @@ export class Engine {
 
   render(softCount) {
     const { r, post, cam } = this;
-    this.frame++;
+    this.frame++; this.live();
     r.info.reset();
     r.autoClear = true;
+    // Shadows are cast in the flat valley, folded or not: every sheet keeps its own.
+    const folded = U.uFold.value.w; U.uFold.value.w = 0;
     r.setRenderTarget(this.c0.t); r.render(this.shadows, this.c0.cam);
     if (this.frame < 5 || this.frame % 2 === 0) { r.setRenderTarget(this.c1.t); r.render(this.shadows, this.c1.cam); }
+    U.uFold.value.w = folded;
     r.setRenderTarget(post.scene); r.render(this.main, cam);
     post.between(this.q);
     // powder and fire at half size, on nothing

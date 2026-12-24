@@ -11,6 +11,7 @@ const SETS = {
   boss_plate: 'ab', boss_death: '', hurt: 'ab', down: '', victory: '',
   step_out: 'ab', step_in: 'ab', ghost_break: 'abc', skate_push: 'abcd', skid: 'ab', perfect: '', wind1: '', wind2: '', wind3: '', wind4: '', wind5: '', hurl: 'abc', poof: 'ab',
   stomp: 'ab', twirl: 'ab', catch: 'ab', decoy: '', trick1: '', trick2: '', trick3: '', trick4: '', memory: '',
+  fold_form: '', fold_leave: 'abcd', fold_flake: '', fold_crease: '', fold_rise: '', fold_days: '', fold_moments: '', fold_away: '', fold_note: '', fold_open: '',
 };
 const LOOPS = ['roll_loop', 'charge_loop', 'wind_loop', 'fire_loop', 'well_loop', 'slide_loop', 'skate_loop'];
 const MUSIC = ['music_title', 'music_valley', 'music_action', 'music_boss'];
@@ -21,6 +22,7 @@ export class Sound {
     this.live = 0; this.ear = [0, 0, 0]; this.right = [1, 0, 0];
     this.vol = { all: 0.9, fx: 1, music: 0.55 }; this.muted = false;
     this.loops = new Map(); this.tracks = new Map(); this.want = {}; this.info = {}; this.duck = 1; this.cold = 0;
+    this.still = 0; this.folds = new Set(); this.held = false;
   }
 
   // A context may exist before the first click; it only starts to sound after one.
@@ -34,11 +36,14 @@ export class Sound {
     stop.threshold.value = -2.5; stop.knee.value = 2; stop.ratio.value = 20; stop.attack.value = 0.002; stop.release.value = 0.12; stop.connect(c.destination);
     this.master = g(this.vol.all, stop);
     const press = c.createDynamicsCompressor();
-    press.threshold.value = -15; press.knee.value = 14; press.ratio.value = 5; press.attack.value = 0.004; press.release.value = 0.2; press.connect(this.master);
+    press.threshold.value = -15; press.knee.value = 14; press.ratio.value = 5; press.attack.value = 0.004; press.release.value = 0.2;
+    // Everything but the fold itself goes through one door, and the Worldfold can shut it: hush().
+    this.door = g(1, this.master); this.doorDull = c.createBiquadFilter(); this.doorDull.type = 'lowpass'; this.doorDull.frequency.value = 20000; this.doorDull.Q.value = 0.4; this.doorDull.connect(this.door);
+    press.connect(this.doorDull);
     this.fxDull = c.createBiquadFilter(); this.fxDull.type = 'lowpass'; this.fxDull.frequency.value = 20000; this.fxDull.connect(press);
     this.fx = g(this.vol.fx, this.fxDull);
     this.dry = g(1, press);                       // sounds that stopped time does not muffle
-    this.muDull = c.createBiquadFilter(); this.muDull.type = 'lowpass'; this.muDull.frequency.value = 20000; this.muDull.connect(this.master);
+    this.muDull = c.createBiquadFilter(); this.muDull.type = 'lowpass'; this.muDull.frequency.value = 20000; this.muDull.connect(this.doorDull);
     this.music = g(this.vol.music, this.muDull);
     // The valley answers: a soft tail and two echoes off the mountains.
     const n = Math.floor(c.sampleRate * 2.6), ir = c.createBuffer(2, n, c.sampleRate);
@@ -53,6 +58,12 @@ export class Sound {
     }
     this.hall = c.createConvolver(); this.hall.buffer = ir;
     this.wet = g(0.55); this.wet.connect(this.hall); this.hall.connect(this.fx);
+    // The folded world: six white walls, kilometres of them. Its sounds have a way of their own past the door, and his own steps
+    // are the one thing from outside that is let in, very small, with the whole of that room behind them.
+    this.fold = g(1, this.master); this.vast = c.createConvolver(); this.vast.buffer = vast(c); this.vastOut = g(0.6, this.fold); this.vast.connect(this.vastOut);
+    this.near = g(1); this.near.connect(this.fx); this.nearIn = g(0, this.fold);
+    const wool = c.createBiquadFilter(); wool.type = 'lowpass'; wool.frequency.value = 2600; this.near.connect(wool); wool.connect(this.nearIn);
+    this.nearVast = g(0, this.vast); wool.connect(this.nearVast);
   }
 
   async load(step) {
@@ -66,7 +77,7 @@ export class Sound {
     const all = [...names, ...LOOPS], run = async () => {
       while (all.length) {
         const n = all.shift();
-        try { const b = await get(n); this.buf.set(n, { b, at: LOOPS.includes(n) ? 0 : onset(b) }); } catch { this.missing = (this.missing || []).concat(n); }
+        try { const b = await get(n); this.buf.set(n, { b, at: LOOPS.includes(n) || n.startsWith('fold_') ? 0 : onset(b) }); } catch { this.missing = (this.missing || []).concat(n); }
         step?.(++done / (names.length + LOOPS.length));
       }
     };
@@ -83,6 +94,7 @@ export class Sound {
     if (!this.ready || !this.c || this.c.state !== 'running') return null;
     const now = this.c.currentTime, set = SETS[name];
     if (set === undefined) return null;
+    if (name.startsWith('fold_')) return this.playFold(name, set, o, now);
     if (now - (this.last.get(name) ?? -9) < (o.gap ?? 0.028)) return null;
     let v = o.v ?? 1, pan = 0, dull = 20000, late = o.delay || 0;
     if (o.p) {
@@ -104,13 +116,69 @@ export class Sound {
     let out = g;
     if (dull < 15000) { const f = this.c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.max(300, dull); g.connect(f); out = f; }
     if (this.c.createStereoPanner && Math.abs(pan) > 0.02) { const p = this.c.createStereoPanner(); p.pan.value = pan; out.connect(p); out = p; }
-    out.connect(o.clear ? this.dry : this.fx);
+    out.connect(this.held && name.startsWith('ui_') ? this.master : o.clear ? this.dry : name.startsWith('step_') ? this.near : this.fx);
     if (o.wet) { const w = this.c.createGain(); w.gain.value = o.wet; out.connect(w); w.connect(this.wet); }
     s.connect(g);
     s.start(now + late, e.at);
     this.live++;
     s.onended = () => { this.live--; g.disconnect(); };
     return s;
+  }
+
+  // The Worldfold's own sounds. They keep time with the picture, so nothing about them is left to chance: no spread, no late start.
+  // o: v, rate, p (only for which side it comes from and how far), wet: how much of it rings in the folded world
+  playFold(name, set, o, now) {
+    let id = name, v = (o.v ?? 1) * (LEVEL[name] ?? 1), pan = 0;
+    if (set) {                                    // the still snowballs: one chord, note after note
+      if (now - (this.last.get(name) ?? -9) < 0.03) return null;
+      const n = now - (this.last.get(name) ?? -9) > 3 ? 0 : (this.prev.get(name) ?? -1) + 1, k = [0, 1, 2, 3, 2, 1][n % 6];
+      this.prev.set(name, n); id = `${name}_${set[k]}`; v = (o.v ?? 1) * (LEVEL[id] ?? 1); this.dip(0.7);
+    }
+    this.last.set(name, now);
+    const e = this.buf.get(id);
+    if (!e) return null;
+    if (o.p) {
+      const dx = o.p[0] - this.ear[0], dy = o.p[1] - this.ear[1], dz = o.p[2] - this.ear[2], d = Math.hypot(dx, dy, dz) + 0.01;
+      v *= 1 / (1 + (d / (o.ref ?? 40)) ** 1.4); pan = clamp(((dx * this.right[0] + dz * this.right[2]) / d) * clamp(d / 5, 0, 1), -1, 1) * 0.7;
+    }
+    const s = this.c.createBufferSource(), g = this.c.createGain(), one = { s, g, v, rate: set ? 1 : o.rate ?? 1, name }; // a chord stays a chord
+    s.buffer = e.b; s.playbackRate.value = one.rate; g.gain.value = v; s.connect(g);
+    let out = g;
+    if (this.c.createStereoPanner && Math.abs(pan) > 0.02) { const p = this.c.createStereoPanner(); p.pan.value = pan; out.connect(p); out = p; }
+    out.connect(this.fold);
+    if (o.wet) { const w = this.c.createGain(); w.gain.value = o.wet; out.connect(w); w.connect(this.vast); }
+    const at = now + (o.delay || 0);
+    if (name === 'fold_away') {                   // the world leaves, and takes every sound with it that is still in the air
+      for (const q of this.folds) { q.g.gain.cancelScheduledValues(at); q.g.gain.setValueAtTime(q.v, at); q.g.gain.linearRampToValueAtTime(0, at + 0.7); }
+      this.gone = true;
+    } else if (name !== 'fold_note') this.gone = false;
+    if (name === 'fold_form') this.dip(0.35);
+    s.start(at, e.at);
+    this.folds.add(one);
+    s.onended = () => { this.folds.delete(one); g.disconnect(); };
+    return s;
+  }
+
+  // 0..1: how far the door to everything else is shut. Quick, and never with a click.
+  hush(k) { this.still = clamp(k || 0, 0, 1); }
+
+  // The game is held in the middle of it: its sounds wait where they are, and go on from there.
+  hold(on) {
+    if (on === this.held || !this.c) return;
+    this.held = on; const now = this.c.currentTime;
+    for (const q of this.folds) {
+      q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(on ? 0 : q.v, now, 0.012);
+      q.s.playbackRate.setValueAtTime(on ? 0 : q.rate, on ? now + 0.06 : now);
+    }
+  }
+
+  // One of them is over before its time.
+  cut(name) { if (!this.c) return; const now = this.c.currentTime; for (const q of this.folds) if (q.name === name) { q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(0, now, 0.04); q.s.stop(now + 0.3); } }
+
+  // Broken off in the middle: whatever still sounds of it dies away, and the door is open.
+  unfold() {
+    this.still = 0; this.gone = false; if (!this.c) return; const now = this.c.currentTime;
+    for (const q of this.folds) { q.g.gain.cancelScheduledValues(now); q.g.gain.setTargetAtTime(0, now, 0.08); try { q.s.stop(now + 0.6); } catch { /* it had ended */ } }
   }
 
   // Sounds that go on: asked for every frame with how loud and how high.
@@ -179,11 +247,32 @@ export class Sound {
     this.fx.gain.setTargetAtTime(this.vol.fx, now, 0.04);
     this.music.gain.setTargetAtTime(this.vol.music * this.duck * (1 - this.cold * 0.45), now, 0.06);
     const f = 20000 * (0.022 ** this.cold);
+    const q = this.still, open = (1 - q) ** 1.6;
+    if (this.fold) {
+      this.door.gain.setTargetAtTime(open, now, q > 0.5 ? 0.045 : 0.09); this.doorDull.frequency.setTargetAtTime(20000 * 0.012 ** q, now, 0.05);
+      this.fold.gain.setTargetAtTime(this.vol.fx, now, 0.04); this.vastOut.gain.setTargetAtTime(this.gone ? 0 : 0.6, now, this.gone ? 0.16 : 0.05);
+      this.nearIn.gain.setTargetAtTime(this.gone ? 0 : q * 0.3, now, 0.1); this.nearVast.gain.setTargetAtTime(this.gone ? 0 : q * 0.5, now, 0.1);
+    }
     this.fxDull.frequency.setTargetAtTime(f, now, 0.08); this.muDull.frequency.setTargetAtTime(f, now, 0.1);
   }
 
   // Lets the music step back for something big.
   dip(k = 0.4) { this.duck = Math.min(this.duck, k); }
+}
+
+// The answer of a room as large as a valley with snow on all its walls: nothing at first, then it comes from everywhere, soft and
+// dark, and takes five seconds to forget.
+function vast(c) {
+  const n = Math.floor(c.sampleRate * 5.2), ir = c.createBuffer(2, n, c.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch); let a = 0, b = 0, low = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / c.sampleRate, k = 0.5 * Math.exp(-t * 0.9) + 0.035, w = Math.random() * 2 - 1;
+      a += (w - a) * k; b += (a - b) * k; low += (b - low) * 0.006;
+      d[i] = ((b - low) * Math.exp(-t * 1.15) * (1 - Math.exp(-t / 0.09)) / (0.25 + k)) * Math.min(1, (5.2 - t) * 2);
+    }
+  }
+  return ir;
 }
 
 // The first sample that is not silence: packing adds a different pause in every browser.

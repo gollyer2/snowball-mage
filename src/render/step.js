@@ -194,7 +194,7 @@ export class Ribbon {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setIndex(I);
     this.u = { uR: { value: this.tex }, uHd: { value: 0 }, uNow: { value: 0 }, uLife: { value: this.life } };
     const S = TILES.indexOf('snow') + '.', L = TILES.indexOf('ice') + '.';
-    this.m = new THREE.Mesh(g, mat({
+    this.m = new THREE.Mesh(g, mat({ world: 1,
       uniforms: this.u, side: THREE.DoubleSide,
       // texel 0: place, birth · texel 1: direction, metres along, tilt across (rise per metre to the right)
       vs: /* glsl */ `${HEAD} uniform highp sampler2D uR; uniform float uHd, uNow, uLife; varying vec3 vP, vQ; varying vec4 vF;

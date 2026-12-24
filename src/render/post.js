@@ -55,10 +55,10 @@ export class Post {
     this.mBlur = pass(`varying vec2 vUv; uniform highp sampler2D uHalf; uniform sampler2D uCol; uniform vec2 uHalfPx;
       void main(){ float z=textureLod(uHalf,vUv,0.).r,s=0.,w=0.; for(int y=-2;y<2;y++) for(int x=-2;x<2;x++){ vec2 p=vUv+(vec2(x,y)+.5)*uHalfPx; float k=exp(-abs(textureLod(uHalf,p,0.).r-z)*7./(.25+z*.03)); s+=texture2D(uCol,p).r*k; w+=k; } gl_FragColor=vec4(w>.01?s/w:texture2D(uCol,vUv).r); }`, u);
     this.mVol = pass(`${HEAD}${LIGHT} varying vec2 vUv; uniform highp sampler2D uHalf; uniform vec2 uTan; uniform mat4 uCamM;
-      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float L=min(textureLod(uHalf,vUv,0.).r*k,120.);
+      void main(){ vec2 q=vUv*2.-1.; vec3 vd=vec3(q*uTan,-1.); float k=length(vd); vec3 rd=normalize(mat3(uCamM)*vd); float in_=uFold.w*uFoldA.w, L=min(textureLod(uHalf,vUv,0.).r*k,mix(120.,330.,in_));
         float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))); float s=0.,pt=0.; const int N=26;
-        for(int i=0;i<N;i++){ float f=(float(i)+j)/float(N); float t=f*f*L; vec3 P=uCam+rd*t; float d=.35+.65*exp(-max(P.y+2.,0.)*.055); d*=.75+.5*nz(P.xz*.06+vec2(uTime*.12,P.y*.09)); s+=sunQuick(P)*d*(t-pt); pt=t; }
-        float c=max(dot(rd,uSun),0.); float ph=.10+.9*pow(c,6.)+.55*c*c; gl_FragColor=vec4(uFogSun*s*.0034*ph,1.); }`, u);
+        for(int i=0;i<N;i++){ float f=(float(i)+j)/float(N); float t=f*f*L; vec3 P=uCam+rd*t; float d=.35+.65*exp(-max(P.y+2.,0.)*.055); d*=.75+.5*nz(P.xz*.06+vec2(uTime*.12,P.y*.09)); d=mix(d,.55+.30*nz(P.xz*.05+vec2(uTime*.05,P.y*.04)),in_); s+=sunQuick(P)*d*(t-pt); pt=t; }
+        float c=max(dot(rd,uSun),0.); float ph=.10+.9*pow(c,6.)+.55*c*c; ph+=in_*1.5; /* the only sun in the closed hall is this one beam */ gl_FragColor=vec4(uFogSun*s*.0034*ph,1.); }`, u, { defines: { LIVE: 1 } });
     this.mVolBlur = pass(`varying vec2 vUv; uniform sampler2D uCol; uniform vec2 uPx; void main(){ vec3 c=vec3(0.); for(int y=-2;y<=1;y++) for(int x=-2;x<=1;x++) c+=texture2D(uCol,vUv+(vec2(x,y)+.5)*uPx).rgb; gl_FragColor=vec4(c/16.,1.); }`, u);
     // Drawn over the solid scene: shade multiplied in, shafts and powder laid on top.
     this.mShade = pass(`varying vec2 vUv; uniform sampler2D uAO; uniform float uAOk; void main(){ float a=texture2D(uAO,vUv).r; a=mix(1.,a,uAOk); gl_FragColor=vec4(mix(vec3(.10,.11,.20),vec3(1.),a),1.); }`, u, { blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.ZeroFactor, transparent: true });
@@ -98,7 +98,7 @@ export class Post {
         c=film(c);
         // blue lifts into the shadows, a little warmth into the lights
         float l=dot(c,vec3(.2126,.7152,.0722)); c+=vec3(-.004,.000,.012)*(1.-smoothstep(0.,.35,l)); c*=mix(vec3(1.),vec3(1.025,1.,.968),smoothstep(.4,.95,l));
-        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c*=1.-uFade;
+        c=mix(c,vec3(.75,.06,.03),uHurt*smoothstep(.22,.85,dot(e,e)*2.2)*.66); c=mix(c,vec3(1.),uWhite*.22); c=mix(c,vec3(.90,.95,1.),uFoldC.z); c*=1.-uFade;
         vec3 s=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
         s+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)/255.; gl_FragColor=vec4(s,dot(s,vec3(.299,.587,.114))); }`, u, {
       // how much of the picture is too bright

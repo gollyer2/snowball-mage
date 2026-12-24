@@ -8,16 +8,16 @@ import { DEEDS, SKILLS } from '../game/memories.js';
 import { PAGE } from '../game/portrait.js';
 import { priceOf } from '../game/story.js';
 import { FACTS, strength } from './facts.js';
-import { icon, edged, mouse } from './icons.js';
+import { icon, edged, mouse, sheet } from './icons.js';
 import { count, token } from './token.js';
 import { endSvg, fringeSvg, mageHtml, ring, THREAD, Wool } from './wool.js';
 
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; };
-const COLOR = { snow: '#f4f6ff', ice: '#8fdcff', fire: '#ff9a4f', mix: '#e3a8d8', gravity: '#b9a2ff', time: '#ffe190' };
+const COLOR = { snow: '#f4f6ff', ice: '#8fdcff', fire: '#ff9a4f', mix: '#e3a8d8', gravity: '#b9a2ff', time: '#ffe190', fold: '#f3f1ff' };
 const ACCENT = { ice: '#d8f6ff', fire: '#ff7a2a', mix: '#ff8a3c', gravity: '#8a6cff', time: '#ffb83c' };
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '['];
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', '[', ']'];
 const FIRES = ['cottage', 'mill', 'tower', 'abbey', 'keep'], MODES = { long: ['long', 'The Long Winter'], free: ['free', 'Free Snow'], boss: ['bossrun', 'Cinderbelly'] };
-const ARM = { snow: -90, ice: -30, mix: 30, fire: 90, gravity: 150, time: 210 }, OUT = { 1: 150, 2: 262, 3: 374 }, MIX = { 1: 212, 2: 330 };
+const ARM = { snow: -90, ice: -30, mix: 30, fire: 90, gravity: 150, time: 210, fold: 180 }, OUT = { 1: 150, 2: 262, 3: 374, 4: 452 }, MIX = { 1: 212, 2: 330 };
 const LABEL = { snow: 'Snow', ice: 'Ice', mix: 'Fusions', fire: 'Fire', gravity: 'Gravity', time: 'Time' };
 const LEAF = { tree: 'The Mage', mage: 'Snowballs' };
 const LEAFS = (on) => `<div class="leafs">${['tree', 'mage'].map((k) => `<button data-do="${k}" class="${k === on ? 'on' : ''}"><i class="tok"></i><span>${k === 'tree' ? 'Snowballs' : 'The Mage'}</span></button>`).join('')}</div>`;
@@ -122,7 +122,9 @@ export class Ui {
     let under = '', over = '';
     for (const id in NODES) {
       const n = NODES[id], [x, y] = at(id); let d;
-      if (n.arm === 'mix') d = n.need.map((q) => { const [a, b] = at(q); const k = q === 'shock' ? 1 : 1.17; return `M${a} ${b}Q${((a + x) / 2) * k} ${((b + y) / 2) * k} ${x} ${y}`; }).join('');
+      // Two creases, from the last of Gravity and the last of Time: where they meet the snowflake is folded.
+      if (n.legend) d = ['moon', 'echo'].map((q) => { const [a, b] = at(q); return `M${a} ${b}L${x} ${y}`; }).join('');
+      else if (n.arm === 'mix') d = n.need.map((q) => { const [a, b] = at(q); const k = q === 'shock' ? 1 : 1.17; return `M${a} ${b}Q${((a + x) / 2) * k} ${((b + y) / 2) * k} ${x} ${y}`; }).join('');
       else { const a = (ARM[n.arm] * Math.PI) / 180, r0 = n.tier === 1 ? 26 : OUT[n.tier - 1], r1 = OUT[n.tier], c = Math.cos(a), q = Math.sin(a), m = r1 - 56, tw = (g, l) => { const b = a + g; return `M${c * m} ${q * m}l${Math.cos(b) * l} ${Math.sin(b) * l}`; }; d = `M${c * r0} ${q * r0}L${x} ${y}${n.tier < 3 ? '' : ''}${tw(1.05, 44)}${tw(-1.05, 44)}`; if (n.tier === 3) { const t = r1 + 56; d += `M${x} ${y}L${c * t} ${q * t}`; } }
       under += line(id, d, n.arm, 'arm'); over += line(id, d, n.arm, 'armon');
     }
@@ -130,6 +132,7 @@ export class Ui {
     s += `<g style="color:#f4f6ff" transform="translate(-34 -34)"><svg width="68" height="68" viewBox="0 0 64 64" class="ic">${icon('snow').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg></g>`;
     for (const id in NODES) {
       const n = NODES[id], [x, y] = at(id), c = COLOR[n.arm], inner = icon(id).replace(/^<svg[^>]*>|<\/svg>$/g, ''), S = 0.86;
+      if (n.legend) { s += `<g class="nd legend" data-id="${id}" style="--c:${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><g class="sc"><circle class="h0" r="62"/><g class="paper">${[5, 4, 3, 2, 1, 0].map((i) => `<g class="leaf" style="--i:${i}">${sheet(57)}</g>`).join('')}</g></g></g>`; continue; }
       s += `<g class="nd" data-id="${id}" style="--c:${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><g class="sc"><path class="h0" d="M0-46L40-23.500 41 23 0 46.500-40 23-40.500-23z"/><svg x="${-32 * S}" y="${-32 * S}" width="${64 * S}" height="${64 * S}" viewBox="0 0 64 64" class="ic" style="--a:${ACCENT[n.arm] || c}">${inner}</svg></g></g>`;
     }
     for (const k in LABEL) { const a = (ARM[k] * Math.PI) / 180, c = Math.cos(a), q = Math.sin(a), r = Math.abs(c) < 0.1 ? 446 : k === 'mix' ? 440 : 470; const shift = Math.abs(c) < 0.1 ? [62, q * 374 + 11] : [c * r, q * r]; s += `<text class="lab" data-arm="${k}" style="--c:${COLOR[k]}${Math.abs(c) < 0.1 ? ';text-anchor:start' : ''}" x="${shift[0].toFixed(0)}" y="${shift[1].toFixed(0)}" >${LABEL[k]}</text>`; }
@@ -290,7 +293,7 @@ export class Ui {
 
   showTree() {
     const g = this.g, s = g.spells, pts = g.story.points, free = g.story.mode === 'free';
-    for (const id in this.nodes) { const n = this.nodes[id], has = s.know.has(id), can = s.can(id); n.classList.toggle('has', has); n.classList.toggle('can', can && !has); this.calls[id].classList.toggle('on', !!can && !has && pts > 0); }
+    for (const id in this.nodes) { const n = this.nodes[id], has = s.know.has(id), can = s.can(id); n.classList.toggle('has', has); n.classList.toggle('can', can && !has); if (NODES[id].legend) n.classList.toggle('near', !has && s.ripe()); this.calls[id].classList.toggle('on', !!can && !has && pts > 0); }
     for (const l of this.pages.tree.querySelectorAll('.armon')) l.classList.toggle('on', s.know.has(l.dataset.for));
     const late = s.spent() >= LATE_AT; for (const t of this.pages.tree.querySelectorAll('.lab')) t.classList.toggle('shut', !late && (t.dataset.arm === 'gravity' || t.dataset.arm === 'time'));
     this.tabs();
@@ -304,7 +307,7 @@ export class Ui {
     const g = this.g, s = g.spells, n = NODES[id], has = s.know.has(id), can = s.can(id), miss = n.need.filter((k) => !s.know.has(k)), i = s.slots.indexOf(id);
     const list = (l) => l.map((k) => NODES[k].name).join(', ').replace(/, ([^,]*)$/, ' and $1');
     const quiet = g.story.mode === 'free' && !n.spell;
-    let state; if (quiet) state = has ? 'Click to leave it out.' : 'Click to add it.'; else if (has) state = 'You know this.'; else if (n.late && s.spent() < LATE_AT) state = `Opens once you have spent ${token('pt', LATE_AT)} So far ${token('pt', s.spent())}`; else if (miss.length) state = `Needs ${list(miss)} first.`; else state = g.story.points > 0 ? `Click to grow it for ${token('pt', 1)}` : `Costs ${token('pt', 1)} You have ${token('pt', 0)} Break things to earn more.`;
+    let state; if (quiet) state = has ? 'Click to leave it out.' : 'Click to add it.'; else if (has) state = n.legend ? 'Won from your own shadow. It stays yours in every world.' : 'You know this.'; else if (n.legend) state = g.story.mode === 'boss' ? 'Win it first in the Long Winter, over the frozen lake.' : miss.length ? 'It costs no point. Learn all of Gravity and Time first.' : 'Your shadow is waiting over the frozen lake.'; else if (n.late && s.spent() < LATE_AT) state = `Opens once you have spent ${token('pt', LATE_AT)} So far ${token('pt', s.spent())}`; else if (miss.length) state = `Needs ${list(miss)} first.`; else state = g.story.points > 0 ? `Click to grow it for ${token('pt', 1)}` : `Costs ${token('pt', 1)} You have ${token('pt', 0)} Break things to earn more.`;
     const how = n.spell ? (has ? `${KEYS[i] ? `<kbd>${KEYS[i]}</kbd> chooses it, ` : ''}${mouse('right')} casts it.` : `A spell. ${mouse('right')} casts it.`) : 'Always at work once you have it.';
     const p = this.pages.tree.querySelector('.side'); p.style.setProperty('--c', COLOR[n.arm]);
     p.style.setProperty('--a', ACCENT[n.arm] || '#fff'); this.card(p, id, n, `<p class="how">${how}</p><p class="${quiet || (can && !has && g.story.points > 0) ? 'go' : 'how'}">${state}</p>`);
@@ -350,7 +353,7 @@ export class Ui {
   card(p, id, q, tail) {
     const F = FACTS[id] || {}, m = F.pair && (NODES[F.pair[0]] || SKILLS[F.pair[0]]), P = this.g.story.practice, free = this.g.story.mode === 'free';
     if (p.dataset.id !== id) { p.dataset.id = id; p.innerHTML = `<div class="pic">${icon(id)}</div><div class="txt"></div>`; this.film(p.firstChild, id); }
-    p.lastChild.innerHTML = `<h3>${q.name}</h3><p>${q.text}</p>${F.walls ? `<div class="strs">${strength('Walls', F.walls)}${strength('Enemies', F.foes)}</div>` : ''}${F.good ? `<p class="good">${F.good}</p>` : ''}${m ? `<div class="pair" style="--c:${NODES[F.pair[0]] ? COLOR[m.arm] : THREAD[m.arm]};--a:${ACCENT[m.arm] || '#fff'}">${icon(F.pair[0])}<p>Goes well with <b>${m.name}</b>. ${F.pair[1]}</p></div>` : ''}${tail}${free || !P.can() ? '' : '<button class="try" data-do="try"><kbd>T</kbd> Try it out first</button>'}`;
+    p.lastChild.innerHTML = `<h3>${q.name}</h3><p>${q.text}</p>${F.walls ? `<div class="strs">${strength('Walls', F.walls)}${strength('Enemies', F.foes)}</div>` : ''}${F.big ? `<div class="bigs">${F.big.map(([a, b]) => `<p><b>${a}</b>${b}</p>`).join('')}</div>` : ''}${F.good ? `<p class="good">${F.good}</p>` : ''}${m ? `<div class="pair" style="--c:${NODES[F.pair[0]] ? COLOR[m.arm] : THREAD[m.arm]};--a:${ACCENT[m.arm] || '#fff'}">${icon(F.pair[0])}<p>Goes well with <b>${m.name}</b>. ${F.pair[1]}</p></div>` : ''}${tail}${free || !P.can() || q.legend ? '' : '<button class="try" data-do="try"><kbd>T</kbd> Try it out first</button>'}`;
   }
 
   // The moving picture. The sign stays underneath until the first of it is there, and for good where films do not play.
@@ -383,6 +386,10 @@ export class Ui {
     if (g.story.learn(id)) { const n = this.nodes[id]; n.classList.remove('born'); void n.getBoundingClientRect(); n.classList.add('born'); this.showTree(); this.slots(); if (NODES[id].spell && !this.seen.cast) this.wantCast = true; } else if (!g.spells.know.has(id)) g.sound.play('ui_back', { v: 0.35, clear: true });
   }
   lateOpen() { this.sayLate = true; }
+  // Something won, not bought: the page opens by itself, still folded, and unfolds.
+  won(id) {
+    const n = this.nodes[id], g = this.g; this.lookAt = id; n.classList.add('folded'); this.open('tree'); this.look(id, true); void n.getBoundingClientRect(); setTimeout(() => { n.classList.remove('folded'); g.sound.play('point', { v: 0.9, clear: true }); g.sound.play('victory', { v: 0.5, clear: true }); }, 650);
+  }
   // A memory has come back: a piece of the scarf comes in from the side, one knot more in its fringe.
   memory(d) { this.told.push(d); }
   tell(dt) {

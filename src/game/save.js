@@ -22,6 +22,11 @@ export function* world(g) {
   return { N, at: a, gone: pack(Uint16Array.from(gone)), black: pack(Uint16Array.from(black)), pits: g.pits };
 }
 
+// What outlives every world: whether one's own shadow has been beaten.
+const WON = 'snowball-mage.worldfold';
+export const folded = () => { try { return localStorage.getItem(WON) === '1'; } catch { return !!folded.now; } };
+export function fold() { folded.now = true; try { localStorage.setItem(WON, '1'); } catch { /* private window */ } }
+
 export const text = (s) => JSON.stringify({ form: FORM, ...s });
 export function write(mode, t) { try { localStorage.setItem(KEY[mode], t); return true; } catch { return false; /* private window, or full */ } }
 export function clear(mode) { try { localStorage.removeItem(KEY[mode]); } catch { /* private window */ } }

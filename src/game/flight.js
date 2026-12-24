@@ -15,7 +15,7 @@ export class Flight {
 
   // Every frame, for every ball in the air. True: it has brought lights of its own.
   ball(o, kind, r, vx, vy, vz, sp, dt, lamps) {
-    if (r < 0.4 || sp < 3) return false;
+    if (r < 0.4 || sp < 3) return false; if (kind === K.fold) return this.fold(o, r, vx, vy, vz, sp, dt);
     const { g, p } = this, I = g.impacts, { x, y, z } = o, gy = I.floor(x, z), h = y - r - gy, way = sp * dt, hv = Math.hypot(vx, vz) || 1e-3, ux = vx / hv, uz = vz / hv, dry = I.dry(x, z), cam = g.engine.cam.position, dc = Math.hypot(x - cam.x, y - cam.y, z - cam.z), few = clamp(40 / (dc + 10), 0.3, 1) * p.quality;
     if (!(g.clock - (o.seen ?? -9) < 0.1 && g.clock >= o.seen)) o.rose = g.clock; o.seen = g.clock; const age = g.clock - o.rose;
     this.wind = Math.max(this.wind, clamp01(r / 2.2) * clamp01((sp - 5) / 20) / (1 + (dc / 13) ** 1.7));
@@ -49,6 +49,17 @@ export class Flight {
     else if (kind === K.hole) this.pull(o, r, vx, vy, vz, dt, h, few);
     else if (kind === K.shock) { this.helix(o, r, vx, vy, vz, sp, dt, lamps, age); return true; } else if (kind === K.frostfire) this.wisps(o, r, vx, vy, vz, dt, age);
     return false;
+  }
+
+  // The folded world flies without a sound and takes nothing along. Every few metres one moment of its flight stays behind and hangs there; only
+  // the loose snow under it lifts a little and bows towards it as it goes by.
+  fold(o, r, vx, vy, vz, sp, dt) {
+    const { g, p } = this, I = g.impacts, { x, y, z } = o, way = sp * dt, W = g.windows; o.gone = (o.gone ?? -r * 1.6) + way; const step = 3.1 + W.list.length * 0.16;
+    if (o.gone >= step) { o.gone -= step; W.add([x - (vx / sp) * o.gone, y - (vy / sp) * o.gone, z - (vz / sp) * o.gone], r * 0.62, o.q); }
+    const gy = I.floor(x, z), h = y - r - gy; if (h > 7) return true; const near = 1 - smooth(1, 7, h);
+    for (let n = due(o, 'k', way, 0.16 / p.quality); n > 0; n--) { const a = rnd() * TAU, w = r * (0.3 + rnd() * 1.5), X = x + Math.cos(a) * w, Z = z + Math.sin(a) * w; if (!I.dry(X, Z)) continue; p.dot(S.flake, X, I.floor(X, Z) + 0.04, Z, (x - X) * 0.35 + vx * 0.10, 0.5 + rnd() * 1.1 * near, (z - Z) * 0.35 + vz * 0.10, 0.7 + rnd() * 0.6, 0.035, 0.012, [1.5, 1.6, 1.8], { pull: 1.6, drag: 1.4, swirl: 0.3 }); }
+    if (r > 0.75 && h < 9 && Math.abs(g.clock - (o.tw ?? -9)) > 0.1) { o.tw = g.clock; g.trees([x, y, z], r + 1.6); }
+    return true;
   }
 
   // Crumbs that come off its lower half and leave a line of dents.

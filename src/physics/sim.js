@@ -6,7 +6,7 @@ import { MAT, MATS, SHAPE } from '../world/build.js';
 import { carveCrater, craterReach, FALL, floorAt, GRID, groundAt, HALF, heightAt, LAKE, overLake, putGround, SITES, streamDistance, streamX, STORM } from '../world/height.js';
 import { breakOf, buildWorld } from '../world/layout.js';
 import { HARD, packOf } from '../game/hard.js';
-import { fallOf, HOVER } from '../game/throw.js';
+import { DRIFT, fallOf, HOVER } from '../game/throw.js';
 import { buildGraph, groups, overbalanced, solveSupport } from './graph.js';
 import { Skills } from './skills.js';
 import { ALL, B, DT, grp, T_BALL, T_BOSS, T_DECOY, T_FOE, T_GROUND, T_PLAYER } from './tags.js';
@@ -20,10 +20,10 @@ export const BLOCK_STRIDE = 9;   // index, position, rotation, state
 export const LOOK_STRIDE = 6;    // index, frost, heat, char, scale, time it began
 export const BALL_STRIDE = 16;   // id, position, rotation, radius, velocity, kind, state, glow, stuck
 export const FOE_STRIDE = 10;    // id, position, yaw, state, time in state, health, speed, tilt
-export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9, zero: 10 };
+export const KIND = { snow: 0, ice: 1, fire: 2, shock: 3, frostfire: 4, hole: 5, moon: 6, comet: 7, ember: 8, glacier: 9, zero: 10, fold: 12 };
 // Spin like that of a bullet, round the way it flies.
 const bore = (x, y, z, w) => { const l = Math.hypot(x, y, z) || 1; return { x: (x / l) * w, y: (y / l) * w, z: (z / l) * w }; };
-const BURSTS = new Set([KIND.fire, KIND.shock, KIND.frostfire, KIND.hole, KIND.glacier, KIND.zero]); // these do what they do the moment they touch something
+const BURSTS = new Set([KIND.fire, KIND.shock, KIND.frostfire, KIND.hole, KIND.glacier, KIND.zero, KIND.fold]); // these do what they do the moment they touch something
 
 const HIST_EVERY = 3, HIST_LEN = 200;            // ten seconds of memory
 const STEP = 0.24;                               // seconds a snow step lasts
@@ -97,7 +97,7 @@ export class Sim {
     this.loose = []; this.chunks = []; this.balls = []; this.shots = []; this.foes = []; this.wells = []; this.fires = new Map();
     this.spread = []; this.fuses = []; this.chain = []; this.rains = [];
     this.patches = []; this.rime = null;
-    this.boss = null; this.stopT = 0; this.back = null; this.nextId = 1; this.lost = 0;
+    this.boss = null; this.tug = null; this.stopT = 0; this.back = null; this.nextId = 1; this.lost = 0; this.fold = null;
     this.dirty = new Map(); this.ev = [];
     this.hist = new Array(HIST_LEN).fill(null); this.histN = 0; this.goneLog = []; this.dug = [];
     this.structState = w.structs.map((s) => ({ total: s.count, down: 0, out: false, weak: 1 }));
@@ -994,7 +994,7 @@ export class Sim {
     // In contacts it is five times as heavy as snow is, so that rubble does not push it about.
     const col = this.world.createCollider(R.ColliderDesc.ball(r).setDensity(dens * 5 * (o.heavy ? 1.7 : 1)).setFriction(kind === KIND.ice ? 0.35 : 1.1).setRestitution(0).setCollisionGroups(grp(B.ball)), body);
     const b = { id: this.nextId++, r, r0: r, kind, body, col, born: this.time, made: this.time, stuck: [], still: 0, dmg: 1, grow: 1, own: 0, max: 5, life: 26, heft: dens * (o.heavy ? 1.7 : 1) * 4.19, tear: -9, x: o.x, y: o.y, z: o.z, vx: o.vx || 0, vy: o.vy || 0, vz: o.vz || 0, vx0: o.vx || 0, vy0: o.vy || 0, vz0: o.vz || 0, air: 1, ...o, dead: false };
-    this.tags.set(col.handle, T_BALL + b.id); if (kind === KIND.hole) body.setGravityScale(fallOf(kind) / 13, true);
+    this.tags.set(col.handle, T_BALL + b.id); if (kind === KIND.hole || kind === KIND.fold) body.setGravityScale(fallOf(kind) / 13, true); if (kind === KIND.fold) body.setAngvel({ x: 0, y: 0, z: 0 }, true); // it does not roll through the air: it keeps its face to whoever threw it
     if (this.stopT > 0 && !o.ride) { b.halt = { x: b.vx, y: b.vy, z: b.vz, t: 0 }; this.pause(body, { b }); }
     this.balls.push(b);
     const mine = this.balls.filter((q) => !q.dead && !q.wave);
@@ -1012,6 +1012,8 @@ export class Sim {
       // On a slope it is the side of the ball that touches, not its lowest point.
       const age = this.time - b.born, ground = floorAt(this.H, b.x, b.z), gx = (floorAt(this.H, b.x + 0.6, b.z) - floorAt(this.H, b.x - 0.6, b.z)) / 1.2, gz = (floorAt(this.H, b.x, b.z + 0.6) - floorAt(this.H, b.x, b.z - 0.6)) / 1.2, cs = 1 / Math.hypot(gx, 1, gz), touching = (b.y - ground) * cs - b.r < 0.12, hit = (b.vx0 * gx - b.vy0 + b.vz0 * gz) * cs;
       const onIce = heightAt(this.H, b.x, b.z) < LAKE.level;
+      // The folded world opens where it touches the first thing, whatever that is, or where it is after six seconds.
+      if (b.kind === KIND.fold) { b.air += DT; this.skills.lean(b, v); if (!b.touched && sp > 1.2) this.plow(b, v, sp); if (b.touched || (touching && age > 0.08) || age > DRIFT || Math.hypot(b.x, b.z) > 150) this.detonate(b); continue; }
       if (touching && b.air > 0.35 && hit > (b.kind === KIND.ice ? 3.2 : 5)) {
         const k = hit;
         const hard = clamp01((k - 11) / 16); this.ev.push({ e: 'thump', p: [b.x, ground, b.z], r: b.r, v: k, k: b.kind, d: [b.vx0, b.vz0], n: b.hurled || 0, h: b.heavy && !b.wave ? 1 : 0 });
@@ -1093,9 +1095,11 @@ export class Sim {
     let s0;
     for (const t of hits) {
       if (t >= T_BOSS && t < T_PLAYER) {
+        if (b.kind === KIND.fold) { b.touched = b.onBoss = true; continue; }
         if ((b.bossT || 0) < this.time) { b.bossT = this.time + 0.5; this.ev.push({ e: 'bossHit', part: t - T_BOSS, p: [b.x + dx * b.r, b.y, b.z + dz * b.r], d: clamp(b.r * (sp < 22 ? sp : 22 + (sp - 22) * 0.42) * 1.9 * b.dmg, 6, 130), k: b.kind, r: b.r, pay: b.pay, m: b.dmg, s: sizeOf(b.r), v: sp, dir: [dx, dz], in: b.drawn }); b.touched = true; b.onBoss = true; if (b.kind === 0) { this.burst(b, sp); return; } }
         continue;
       }
+      if (t >= T_FOE && t < T_GROUND && b.kind === KIND.fold) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead') b.touched = true; continue; }
       if (t >= T_FOE && t < T_GROUND) { const f = this.foes.find((q) => q.id === t - T_FOE); if (f && f.state !== 'dead' && f.state !== 'climb' && f.state !== 'pulled') { if (this.pl.ride === b && f.state === 'leap') this.climb(f, b); else if (b.r > 0.7) this.stickFoe(f, b); else this.hurtFoe(f, 60 * b.r, dx, dz); } continue; }
       if (t >= T_BALL) continue;
       const i = t, st = this.st[i];
@@ -1160,6 +1164,7 @@ export class Sim {
     else if (b.kind === KIND.hole) this.openWell(p, 9 + r * 6.5, b.dmg * (1 + r * 0.4), size, b.onBoss);
     else if (b.kind === KIND.glacier) this.glacier(p, 0.45 + r * 0.8, b.dmg, size);
     else if (b.kind === KIND.zero) this.deepFreeze(p, 10 + r * 3.5, b.dmg * (1 + r * 0.3), size);
+    else if (b.kind === KIND.fold) this.ev.push({ e: 'fold', p, r });
   }
 
   burst(b, v = 0, quiet = false) {
@@ -1296,12 +1301,29 @@ export class Sim {
     this.ev.push({ e: 'timeStop', p: [this.pl.x, this.pl.y, this.pl.z], sec });
   }
 
+  // The valley is a folded sheet of paper (worldfold.js), and inside it time stands still the way the Time Stop Snowball does it.
+  // Nothing can hurt the mage meanwhile, and nothing leads out over the rim of the floor that has stayed flat.
+  hush(c) { if (this.fold || this.back) return; const n = this.ev.length; this.stopTime(c.sec || 20); this.ev.length = n; this.fold = { x: c.x, z: c.z, r: c.r }; }
+  // The lid is off: whatever is small and was inside has been snowed under five times, and everything else goes on.
+  foldEnd(c) {
+    const o = this.fold; if (!o) return;
+    if (c.far > 0) for (const f of this.foes.slice()) if (f.state !== 'dead' && Math.hypot(f.x - o.x, f.z - o.z) < c.far) { f.state = 'dead'; f.t = 0.95; this.dropFoe(f); this.ev.push({ e: 'foeSnowed', i: f.id, p: [f.x, f.y, f.z], yaw: f.yaw }); }
+    this.goTime(); this.pl.inv = Math.max(this.pl.inv, 1.6);
+  }
+  // Softly back from the rim, on foot and on a ball.
+  within() {
+    const o = this.fold, p = this.pl, b = p.ride && !p.ride.dead ? p.ride : null, dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz), R = Math.max(12, o.r - 3), e = d - R + 4; if (e <= 0) return;
+    const nx = dx / d, nz = dz / d, k = clamp01(e / 4), v = b ? b.body.linvel(this.v3) : { x: p.vx, y: 0, z: p.vz }, out = Math.max(0, v.x * nx + v.z * nz) * k, over = Math.max(0, d - R), m = Math.min(over * 0.16, 0.6);
+    if (b) { if (out > 0 || over > 0) b.body.setLinvel({ x: v.x - nx * (out + over * 3), y: v.y, z: v.z - nz * (out + over * 3) }, true); return; }
+    p.vx -= nx * out; p.vz -= nz * out; p.x -= nx * (m + out * DT * 0.9); p.z -= nz * (m + out * DT * 0.9);
+  }
+
   // Holds a body where it is and keeps the way it was going. Whatever comes loose while time stands still is held too.
   pause(b, o) { this.saved.push([b, { ...b.linvel() }, { ...b.angvel() }, o]); b.setBodyType(this.R.RigidBodyType.Fixed, false); }
 
   // Everything goes on exactly where it stopped, and as fast as it was.
   goTime() {
-    this.stopT = 0;
+    this.stopT = 0; const quiet = !!this.fold; this.fold = null;
     for (const [b, v, a, o] of this.saved || []) {
       const live = o.i !== undefined ? this.body[o.i] === b : o.c ? !o.c.dead : o.b ? !o.b.dead : o.f.body === b;
       if (!live) continue;
@@ -1311,7 +1333,7 @@ export class Sim {
     }
     this.saved = [];
     for (const s of this.shots) if (s.hung) { s.hung = 0; s.dmg *= 1.35; }
-    this.ev.push({ e: 'timeGo', n: this.shots.length });
+    this.ev.push({ e: quiet ? 'unfolded' : 'timeGo', n: this.shots.length });
   }
 
   // A big one thrown while time stands still: it glides on for a moment along its way, ever slower, and hangs there.
@@ -1502,7 +1524,7 @@ export class Sim {
 
     if (snap && p.vy <= 0) this.ctl.enableSnapToGround(0.5); else this.ctl.disableSnapToGround();
     if (p.hop && !this.hopping(p, i, l, own)) p.hop = null;
-    let gx = 0, gz = 0; const W = this.stopT > 0 ? null : this.draw; if (W && !p.down && p.dash <= 0 && (W.x || W.z)) { const dx = W.x - p.x, dz = W.z - p.z, d = Math.hypot(dx, dz) + 0.01; if (d < W.R) { const v = W.k * (1.1 - 0.6 * (d / W.R)) * Math.min(1, W.t * 3); gx = (dx / d) * v; gz = (dz / d) * v; } }
+    let gx = 0, gz = 0; if (this.tug && (this.tug.t -= DT) <= 0) this.tug = null; const W = this.stopT > 0 ? null : this.tug || this.draw; if (W && !p.down && p.dash <= 0 && (W.x || W.z)) { const dx = W.x - p.x, dz = W.z - p.z, d = Math.hypot(dx, dz) + 0.01; if (d < W.R) { const v = W.k * (1.1 - 0.6 * (d / W.R)) * Math.min(1, W.t * 3); gx = (dx / d) * v; gz = (dz / d) * v; } }
     // The ground itself is no obstacle to look for: its height is known everywhere, and whoever walks is simply put on it.
     // Only what stands on it can be run into. So no crease, bank or rim of it can ever hold anybody back.
     const k0 = p.ground && !own ? this.uphill(p.x, p.y, p.z, p.vx + gx, p.vz + gz) : 1, [wx, wz] = this.cliff(p, (p.vx * k0 + gx) * DT, (p.vz * k0 + gz) * DT);
@@ -1699,7 +1721,7 @@ export class Sim {
   hurt(d, dx, dz, force) {
     const p = this.pl;
     if (p.dash > 0 || this.time < p.safe) this.perfect(); // (not a tired one)
-    if (p.inv > 0 || p.down || p.god) return;
+    if (p.inv > 0 || p.down || p.god || this.fold) return;
     if (this.skills.coated(dx, dz)) return;
     d *= this.hard.hurt; p.hp -= d; p.inv = 0.7; p.hit = this.time; // warmth only comes back after a while without a blow
     const l = Math.hypot(dx, dz) + 0.01;
@@ -1942,7 +1964,7 @@ export class Sim {
     for (let k = 0; k < q.b.length; k++) {
       const x = a[k * 4], y = a[k * 4 + 1], z = a[k * 4 + 2], r = a[k * 4 + 3] * 0.96;
       const vx = (x - o[k * 4]) / DT, vy = (y - o[k * 4 + 1]) / DT, vz = (z - o[k * 4 + 2]) / DT, sp = Math.min(Math.hypot(vx, vy, vz), 30), hit = [];
-      this.near(x, y, z, r + 1.2, (i) => { const s = i * 7; if (Math.hypot(this.pos[s] - x, this.pos[s + 1] - y, this.pos[s + 2] - z) < r + this.big[i] * 0.6) hit.push(i); });
+      if (!q.paper) this.near(x, y, z, r + 1.2, (i) => { const s = i * 7; if (Math.hypot(this.pos[s] - x, this.pos[s + 1] - y, this.pos[s + 2] - z) < r + this.big[i] * 0.6) hit.push(i); });
       for (const i of hit) {
         const s = i * 7, dx = this.pos[s] - x, dy = this.pos[s + 1] - y, dz = this.pos[s + 2] - z, l = Math.hypot(dx, dy, dz) + 0.2;
         const f = 3 + sp * 0.5; if (q.rush && (this.st[i] === ST.HELD || this.st[i] === ST.ICE)) q.bump += this.st[i] === ST.ICE ? 3 : this.w.shape[i] >= 32 && this.w.shape[i] < 40 ? 5 : this.big[i] > 0.45 ? 1 : 0.3;
@@ -2002,13 +2024,17 @@ export class Sim {
       case 'zero': this.freeze(c.x, c.y, c.z, c.r); break;
       case 'sky': this.skyfall(c.kind, c.x, c.z, c); break;
       case 'avalanche': this.avalanche(c.x, c.z, c.dx, c.dz, c.dmg); break;
-      case 'stop': this.stopTime(c.sec); break;
-      case 'go': if (this.stopT > 0) this.goTime(); break;
-      case 'rewind': this.rewind(c.sec); break;
+      case 'stop': if (!this.fold) this.stopTime(c.sec); break;
+      case 'hush': this.hush(c); break;
+      case 'foldEnd': this.foldEnd(c); break;
+      case 'foldDark': this.shots = this.shots.filter((s) => s.own !== 2); break; // what he has thrown did not outlast five winters
+      case 'go': if (this.stopT > 0 && !this.fold) this.goTime(); break;
+      case 'rewind': if (!this.fold) this.rewind(c.sec); break;
       case 'blast': this.blast(c.x, c.y, c.z, c.r, c.power, c); break;
       case 'foe': this.foe(c.x, c.z, c); break;
       case 'clearFoes': for (const f of this.foes.slice()) this.killFoe(f); break;
-      case 'boss': this.bossParts(c.a); this.boss.rush = c.rush ? this.boss.rush ?? 1 : undefined; this.boss.calm = c.calm; this.boss.held = c.held; this.boss.soft = c.soft; break; // rush: 1 until he has run into something
+      case 'tug': this.tug = c.sec > 0 ? { t: c.sec, x: c.x, z: c.z, R: c.R || 16, k: c.k || 8 } : null; break; // something draws the mage towards it
+      case 'boss': this.bossParts(c.a); this.boss.paper = c.paper; this.boss.rush = c.rush ? this.boss.rush ?? 1 : undefined; this.boss.calm = c.calm; this.boss.held = c.held; this.boss.soft = c.soft; break; // rush: 1 until he has run into something
       case 'draw': this.draw = c.sec > 0 && this.boss ? { t: c.sec, R: c.R || 24, k: c.k || 7, x: 0, y: 0, z: 0 } : null; break;
       case 'bossGone': this.bossGone(); break;
       case 'up': Object.assign(p.up, c.up); break;
@@ -2048,7 +2074,7 @@ export class Sim {
     }
     const stopped = this.stopT > 0;
     if (stopped) { this.stopT -= DT; if (this.stopT <= 0) this.goTime(); } else this.time += DT;
-    this.stepPlayer(); this.skills.step();
+    this.stepPlayer(); this.skills.step(); if (this.fold) this.within();
     this.stepShots();
     if (stopped) this.glide(); else {
       for (let k = this.fuses.length - 1; k >= 0; k--) if (this.fuses[k].t <= this.time) { const f = this.fuses[k]; this.fuses.splice(k, 1); f.f(); }

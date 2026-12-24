@@ -158,14 +158,14 @@ export function makeMountains(scene, maps) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(idx);
   const m = mat({
-    uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l }, uFV: { value: maps.v } },
+    world: 1, uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l }, uFV: { value: maps.v } },
     vs: /* glsl */ `uniform highp sampler2D uFV; varying vec3 vP; void main(){ vP=vec3(position.x,texelFetch(uFV,ivec2(gl_VertexID%${MA + 1},gl_VertexID/${MA + 1}),0).r,position.z); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
     fs: /* glsl */ `${HEAD}${LIGHT}${SNOW}${FAR_H}
       varying vec3 vP;
       void main(){
         vec2 xz=vP.xz; float r=length(xz); if(r<188.) discard; float D=distance(uCam,vP); vec3 V=normalize(uCam-vP);
         float e=max(2.2,D*.0011); float hx=farH(xz+vec2(e,0.))-farH(xz-vec2(e,0.)),hz=farH(xz+vec2(0.,e))-farH(xz-vec2(0.,e)); vec3 N=normalize(vec3(-hx,2.*e,-hz));
-        vec2 l=texture2D(uFL,xz/${SPAN}.+.5).rg; float sh=l.r, ao=l.g;
+        vec2 l=texture2D(uFL,xz/${SPAN}.+.5).rg; float sh=mix(l.r,1.,gTurn*.35)*gStar, ao=l.g;
         float n1=nz(xz*.045),n2=nz(xz*.16+vP.y*.05),n3=nz(xz*.012+4.);
         float steep=1.-N.y; float rock=smoothstep(.235,.36,steep+n1*.035+n2*.045-n3*.03-smoothstep(330.,90.,vP.y)*.05);
         vec3 snow=mix(vec3(.80,.85,.94),vec3(.90,.92,.97),.5+.5*n3);
@@ -174,6 +174,11 @@ export function makeMountains(scene, maps) {
         vec3 Nr=normalize(N+vec3(n2,band*.5,nz(xz*.16+9.))*.30);
         vec3 cs=snowLit(snow,normalize(N+vec3(nz(xz*.09),0.,nz(xz*.09+7.))*.07),V,vP,ao,sh,0.);
         vec3 cr=lit(rk,Nr,V,vP,.9,0.,ao,sh,.1,vec3(0.));
+        if(uYear.x>0.){ // baked for the afternoon sun: while it runs the slope itself says how much it gets. Green up to the tree line, scree above it.
+          sh=smoothstep(-.02,.22,dot(N,uSun))*gStar; cs=snowLit(snow,normalize(N+vec3(nz(xz*.09),0.,nz(xz*.09+7.))*.07),V,vP,ao,sh,0.); cr=lit(rk*mix(vec3(1.),vec3(1.14,1.16,1.0),dim()-1.),Nr,V,vP,.9,0.,ao,sh,.1,vec3(0.));
+          vec4 yr=season(xz,vP.y*.0011-.02+n2*.02); float up=vP.y+n3*26.+n1*12.+n2*6., peak=smoothstep(150.,215.,up), sn=max(yr.x,peak*(.75+.25*n2)), mead=1.-smoothstep(88.,140.,up);
+          vec3 yo=mix(vec3(.060,.135,.026),vec3(.170,.300,.055),sat(.5+n1*.45+n2*.25)), ol=mix(vec3(.255,.130,.032),vec3(.560,.360,.100),sat(.5+n1*.5+n2*.3)), gd=mix(vec3(.115,.092,.074),mix(yo,ol,smoothstep(.2,.8,yr.z+n1*.2)),yr.y*mead*.95); gd=mix(gd,vec3(.165,.155,.165)*(.9+.25*n2),(1.-mead)*.8);
+          cs=mix(lit(gd*dim(),normalize(N+vec3(n2,0.,nz(xz*.16+9.))*.18),V,vP,.9,0.,ao,sh,.2,vec3(.1,.14,.03)),cs,smoothstep(.30,.70,sn+n2*.18)); }
         gl_FragColor=vec4(fogged(mix(cs,cr,rock),vP),1.);
       }`,
   });
@@ -205,11 +210,15 @@ export function makeFarForest(scene, maps, r, geos) {
     g.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(l.map((t) => t[4])), 1));
     g.instanceCount = l.length;
     const m = mat({
-      side: THREE.DoubleSide, extra: { vertexColors: true }, uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l } },
+      world: 1, side: THREE.DoubleSide, extra: { vertexColors: true }, uniforms: { uFH: { value: maps.h }, uFL: { value: maps.l } },
       vs: /* glsl */ `${FAR_H} attribute vec4 aT; attribute float aS; varying vec3 vP,vN; varying vec4 vC; varying vec3 vK;
-        void main(){ float y=farH(aT.xy); vec2 e=vec2(3.,0.); float st=max(abs(farH(aT.xy+e.xy)-farH(aT.xy-e.xy)),abs(farH(aT.xy+e.yx)-farH(aT.xy-e.yx)))/6.; float keep=step(st,1.05)*step(y,185.+aS*60.); float c=cos(aT.w),s=sin(aT.w); vec3 l=position*aT.z*1.12; l.xz=mat2(c,-s,s,c)*l.xz; vec3 n=normal; n.xz=mat2(c,-s,s,c)*n.xz; vP=vec3(aT.x,y-.35-st*1.1,aT.y)+l*keep; vN=n; vC=color; vK=vec3(texture2D(uFL,aT.xy/${SPAN}.+.5).rg,aS); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
+        void main(){ float y=farH(aT.xy); vec2 e=vec2(3.,0.); float st=max(abs(farH(aT.xy+e.xy)-farH(aT.xy-e.xy)),abs(farH(aT.xy+e.yx)-farH(aT.xy-e.yx)))/6.; float keep=step(st,1.05)*step(y,185.+aS*60.); float c=cos(aT.w),s=sin(aT.w); vec3 l=position*aT.z*1.12*foldTall(aT.xy); l.xz=mat2(c,-s,s,c)*l.xz; vec3 n=normal; n.xz=mat2(c,-s,s,c)*n.xz; vP=vec3(aT.x,y-.35-st*1.1,aT.y)+l*keep; vN=n; vC=color; vK=vec3(texture2D(uFL,aT.xy/${SPAN}.+.5).rg,aS); gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`,
       fs: /* glsl */ `${HEAD}${LIGHT}${SNOW} varying vec3 vP,vN; varying vec4 vC; varying vec3 vK;
-        void main(){ vec3 N=normalize(vN),V=normalize(uCam-vP); if(!gl_FrontFacing) N=-N; vec3 c; float sh=vK.x; if(vC.b>.75) c=snowLit(vec3(.86,.90,.97),N,V,vP,vC.g,sh,0.); else { vec3 g=mix(vec3(.020,.056,.052),vec3(.055,.112,.075),vC.r)*(.75+.5*vK.z); c=lit(vC.b<.25?vec3(.10,.07,.055):g,N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1)); } gl_FragColor=vec4(fogged(c,vP),1.); }`,
+        void main(){ vec3 N=normalize(vN),V=normalize(uCam-vP); if(!gl_FrontFacing) N=-N; vec3 c; float sh=mix(vK.x,1.,gTurn*.35)*gStar;
+          if(uYear.x>0.){ vec4 yr=season(vP.xz,(vK.z-.5)*.09-.03+vP.y*.0009); sh=smoothstep(-.1,.4,dot(N,uSun)+.25)*mix(.55,1.,vK.x)*gStar; float la=step(.52,fract(vK.z*7.3));
+            vec3 g=mix(vec3(.030,.080,.040),vec3(.085,.170,.070),vC.r), y1=mix(vec3(.070,.150,.030),vec3(.180,.320,.070),vC.r), y2=mix(mix(vec3(.46,.16,.030),vec3(.70,.40,.065),fract(vK.z*13.)),vec3(.80,.52,.10),vC.r*.5); g=mix(g,mix(y1,y2,smoothstep(.2,.8,yr.z)),la*yr.y); c=lit(vC.b<.25?vec3(.10,.07,.055):g*(.75+.5*vK.z),N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1));
+            if(vC.b>.75){ vec3 cs=snowLit(vec3(.86,.90,.97),N,V,vP,vC.g,sh,0.); c=mix(c,cs,smoothstep(.35,.65,yr.x+nz(vP.xy*.9+vP.z*.7)*.2)); } gl_FragColor=vec4(fogged(c,vP),1.); return; }
+          if(vC.b>.75) c=snowLit(vec3(.86,.90,.97),N,V,vP,vC.g,sh,0.); else { vec3 g=mix(vec3(.020,.056,.052),vec3(.055,.112,.075),vC.r)*(.75+.5*vK.z)*(1.+1.5*sat(gTurn*2.)); c=lit(vC.b<.25?vec3(.10,.07,.055):g,N,V,vP,.8,0.,vC.g*vK.y,sh,.35,vec3(.2,.3,.1)); } gl_FragColor=vec4(fogged(c,vP),1.); }`,
     });
     const s = new THREE.Mesh(g, m);
     s.frustumCulled = false; s.renderOrder = 30;

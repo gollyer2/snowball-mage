@@ -32,7 +32,8 @@ export class Echo {
 
   // Something has just been thrown: { kind, r, at: where it left, go(at, forge): throws it again }, and form, the way it
   // is packed, for one out of both hands; ring, how fast it was going round the mage, for one of a storm.
-  add(o) { const { pl, clock } = this.g; o.t = clock + LATE; o.p = [pl.x, pl.y, pl.z]; o.o = null; this.list.push(o); }
+  add(o) { if (o.form === 'fold') return; const { pl, clock } = this.g; // there is only one valley to fold
+    o.t = clock + LATE; o.p = [pl.x, pl.y, pl.z]; o.o = null; this.list.push(o); }
 
   // The last picture of the mage: its bones are still there, the rest was noted when it was drawn.
   write() {

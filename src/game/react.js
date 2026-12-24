@@ -213,6 +213,11 @@ export class React {
 
   glacier(e) { this.g.impacts.spikes(e); }
   spike(e) { this.g.impacts.spike(e); }
+  fold(e) { this.g.worldfold.begin(e); }
+  // Time goes on after the fold: without a sound and without a wave, for the valley opening is both.
+  unfolded() { this.g.stopped = false; this.fx.fall.still = false; }
+  // A small one that has sat through five winters: a heap of snow, and nothing under it any more.
+  foeSnowed(e) { this.g.story?.foeDown(e); this.g.worldfold.heap(e); }
   zero(e) { this.g.impacts.zero(e); this.g.boss?.chilled(e); }
   zeroEnd(e) { this.g.impacts.zeroEnd(e); }
 
@@ -341,7 +346,7 @@ export class React {
     this.fx.flash([x, y, z], mul(FIRE, 6), 7, 0.28); if (y - heightAt(this.g.world.H, x, z) < 1.4) { this.snow.soot(x + D[0] * 0.3, z + D[1] * 0.3, 0.95 + k * 0.35, 0.72, 0.3); this.snow.mark(3, x, z, 0.42, 0.8, 0.3); }
     this.s.play('cinder_die', { p: [x, y, z], v: 0.9, gap: 0.03 }); this.s.play('metal', { p: [x, y, z], v: 0.75, rate: 0.8, gap: 0.03 }); if (this.near(p) < 22) this.cam.boom(p, 0.1);
   }
-  bossHit(e) { this.g.traces.boss(e, this.g.boss?.where(e.part)); this.g.boss?.hit(e); }
+  bossHit(e) { if (this.g.shadow?.on) { this.g.shadow.hit(e); return; } this.g.traces.boss(e, this.g.boss?.where(e.part)); this.g.boss?.hit(e); }
   tree() {}
   stumpGone(e) { const s = this.g.stumps.crush(e.i); if (s) { this.splinters(e.p[0], e.p[1] + 0.4, e.p[2], 22, 1.2, s.burnt); this.s.play('wood_break', { p: e.p, v: 0.45, rate: 1.3 }); } }
   splinters(x, y, z, n, v, burnt) {
@@ -431,7 +436,7 @@ export class React {
   update(dt, lamps) {
     const { g, p, s } = this, cam = g.engine.cam.position, clock = g.clock, still = g.stopped || g.reversed;
     this.t += dt; if (g.reversed) this.snowBack(clock); this.room = Math.min(260, this.room + dt * 420);
-    this.cold = damp(this.cold, g.stopped ? 1 : (g.moves?.hush || 0) * 0.45, 7, dt); this.back = damp(this.back, g.reversed ? 1 : 0, 6, dt);
+    this.cold = damp(this.cold, g.stopped && !g.worldfold.on ? 1 : (g.moves?.hush || 0) * 0.45, 7, dt); this.back = damp(this.back, g.reversed ? 1 : 0, 6, dt);
     const u = g.engine.post.u; u.uCold.value = this.cold; u.uRewind.value = this.back; s.cold = Math.max(this.cold, this.back * 0.5);
     let roll = 0, rollR = 1, rollP = 0, slide = 0, fire = 0;
 
@@ -449,7 +454,7 @@ export class React {
       o.dist += sp * dt;
       const flies = st === 1 && !a[14];
       if (st === 0 || flies) { // in the air: nothing may hide the ball, only small solid things leave its rim and fall
-        const step = 0.62 + dc * 0.012, n = Math.min(4, Math.floor(o.dist / step)); if (n > 0) { o.dist -= n * step; if (sp > 1) this.shed_(o, kind, r, vx, vy, vz, sp, dt, n); }
+        const step = 0.62 + dc * 0.012, n = Math.min(4, Math.floor(o.dist / step)); if (n > 0) { o.dist -= n * step; if (sp > 1 && kind !== K.fold) this.shed_(o, kind, r, vx, vy, vz, sp, dt, n); }
         if (flies) { this.trail.delete(o.id); if (!g.flight.ball(o, kind, r, vx, vy, vz, sp, dt, lamps) && kind === K.shock) lamps.push([o.x, o.y, o.z, 7 + r * 5, 5, 4.6, 6]); }
         continue;
       }

@@ -77,7 +77,7 @@ export class Flowers {
     this.pool = [0, 1, 2].map(() => {
       const u = { uT: { value: new THREE.Vector4(0, 0, this.life, 0) }, uPl: { value: new THREE.Vector4() }, uAt: { value: new THREE.Vector4() }, uDir: { value: new THREE.Vector3() } };
       const mk = (scene, m) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.visible = false; scene.add(o); return o; };
-      const m = mk(engine.main, mat({ vs: VS, fs: FS, uniforms: u, side: THREE.DoubleSide })), d = mk(engine.shadows, mat({ vs: VS, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } }));
+      const m = mk(engine.main, mat({ world: 1, vs: VS, fs: FS, uniforms: u, side: THREE.DoubleSide })), d = mk(engine.shadows, mat({ vs: VS, fs: 'void main(){}', uniforms: u, side: THREE.DoubleSide, extra: { colorWrite: false } }));
       m.renderOrder = 1; d.layers.set(1); return { u, m, d, on: false };
     });
   }

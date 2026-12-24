@@ -16,6 +16,9 @@ const VS = /* glsl */ `${HEAD}
   #endif
   #ifdef CAP
   attribute vec4 aCap; uniform vec4 uCap; varying float vH; varying vec4 vS;
+  #ifdef HOT
+  uniform float uAge;
+  #endif
   #endif
   void main(){
     #include <skinbase_vertex>
@@ -36,7 +39,12 @@ const VS = /* glsl */ `${HEAD}
     sm=(skinMatrix*vec4(sm,0.)).xyz;
     #endif
     sm=normalize(mat3(modelMatrix)*sm+vec3(0.,1e-5,0.)); vS=vec4(sm,aCap.w);
-    if(uCap.x>0.){ float q=nz(w.xz*.62+w.y*.2)*.5+nz(w.xz*1.9-w.y*.6)*.25, up=smoothstep(.20,.78,sm.y+q*.14); vH=up*aCap.w*smoothstep(0.,1.,uCap.x*1.7-.7*(.5+q))*uCap.y*(.84+.42*q); w.xyz+=vec3(0.,vH,0.)+sm*vH*.20; }
+    #ifdef HOT
+    #define CAPK max(uCap.x,uAge*.66)
+    #else
+    #define CAPK uCap.x
+    #endif
+    if(CAPK>0.){ float q=nz(w.xz*.62+w.y*.2)*.5+nz(w.xz*1.9-w.y*.6)*.25, up=smoothstep(.20,.78,sm.y+q*.14); vH=up*aCap.w*smoothstep(0.,1.,CAPK*1.7-.7*(.5+q))*uCap.y*(.84+.42*q); w.xyz+=vec3(0.,vH,0.)+sm*vH*.20; }
     #endif
     vP=w.xyz;
     gl_Position=projectionMatrix*viewMatrix*w; }`;
@@ -72,6 +80,7 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
   #endif
   // Places where the iron glows (uHot: where, and how hard; over 1: a wide one).
   #ifdef HOT
+  uniform float uAge;
   uniform vec4 uHot[HOT];
   #endif
   // A piece of a broken one: inside (1) or right in the break (.6) · how hot still · how cold · how close to a break
@@ -107,8 +116,23 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
 
     #endif
     float rough=clamp(orm.g,.06,1.), metal=orm.b, ao=orm.r, rime=0.; vec3 inner=vec3(0.), Ni=N0;
+    #ifdef HOT
+    // Years out of doors: first the paint blisters and comes off in flakes, then rust eats pits into the iron and runs down from every seam, and the brass goes green.
+    float old=uAge, ice0=LOOK.x, worn0=0.; if(old>0.){ float a1=nz(vR.xy*2.1+vR.z*1.7), a2=nz(vR.zy*6.3-vR.x*5.1), a3=nz(vR.xz*19.+vR.y*17.), a4=nz(vR.xy*53.-vR.z*47.), side=abs(N0.x)>abs(N0.z)?vR.z:vR.x;
+      float run=smoothstep(.05,.75,nz(vec2(side*7.3+a2*.12,vR.y*.42+1.))*.8+nz(vec2(side*17.,vR.y*.9))*.45)*(1.-abs(N0.y)), low=smoothstep(4.5,.5,vR.y), seam=1.-smoothstep(.45,.95,ao);
+      float brass=smoothstep(.10,.24,al.r-al.b)*smoothstep(.35,.6,metal), eat=a1*.42+a2*.30+a3*.17+a4*.10+seam*.55+low*.22+run*.45, th=mix(1.25,.10,smoothstep(0.,.9,old)), iron=smoothstep(.10,.40,metal), flake=smoothstep(th-.02,th+.07,eat)*iron, rim2=iron*smoothstep(th-.16,th-.02,eat)*(1.-flake), pit=smoothstep(.10,.95,a3*.75+a4*.35+a2*.4)*flake;
+      vec3 rust=mix(vec3(.200,.062,.018),vec3(.52,.205,.052),sat(.5+a2*.55+a3*.45)); rust=mix(rust,vec3(.095,.036,.018),pit*.70); vec3 streak=vec3(.34,.125,.035);
+      al=mix(al,al*vec3(.72,.60,.42)*mix(1.,.55,sat(run+seam)),old*(1.-iron)*.8); vec3 worn=mix(al,al*vec3(.80,.84,.86)+vec3(.030,.034,.034),old*.8); worn=mix(worn,worn*.45+streak*.62,run*old*.75); worn=mix(worn,vec3(.50,.52,.52)*(.7+.3*a4),rim2*.55); worn=mix(worn,rust,flake);
+      vec3 green=mix(vec3(.105,.235,.185),vec3(.300,.520,.430),sat(.45+a2*.5+a3*.4)); vec3 bz=mix(al*vec3(.52,.44,.40),green,smoothstep(.85,.15,ao*.55+a1*.25+a3*.2-old*.55+.15));
+      al=mix(worn,mix(al,bz,smoothstep(.08,.75,old)),brass); float dull=max(flake,brass*old*.85); worn0=flake; rough=mix(max(rough,.35*old),.93,dull); metal*=1.-dull*.92; ao*=1.-pit*.45; N=normalize(N+(vec3(a3,a4,a2)*.30+vec3(a4,a3,a4)*.22)*flake*.9); }
+    // and every winter the frost climbs higher on him
+    ice0=max(LOOK.x,min(1.,old*1.25)*smoothstep(-.10,.55,old*1.45-vR.y*.115+nz(vR.xz*1.3+vR.y*.4)*.13)*mix(.80,.36+.22*nz(vR.xy*.9+vR.z*.8),smoothstep(1.2,4.2,vR.y))*(1.-.55*worn0));
+    #define ICED ice0
+    #else
+    #define ICED LOOK.x
+    #endif
     #ifdef FROST
-    if(LOOK.x>.001){ freeze(LOOK.x,ao,N0.y); float top=smoothstep(mix(.10,-.35,big),.80,N0.y); rime=clamp(smoothstep(.34,1.,ferns)*.82+top*LOOK.x*(.25+.6*ferns),0.,.94);
+    if(ICED>.001){ freeze(ICED,ao,N0.y); float top=smoothstep(mix(.10,-.35,big),.80,N0.y); rime=clamp(smoothstep(.34,1.,ferns)*.82+top*ICED*(.25+.6*ferns),0.,.94);
       vec3 p1=dFdx(vP), p2=dFdy(vP), r1=cross(p2,N0), r2=cross(N0,p1); float de=dot(p1,r1); vec3 g=sign(de)*(dot(relief,dFdx(vR))*r1+dot(relief,dFdy(vR))*r2); vec3 Nr=normalize(abs(de)*N0+g*.85+1e-12*N0);
       vec4 wa=nz4(vR.xy*(9./uSize)+vR.z*(7./uSize)); Ni=normalize(N0+wa.xyz*.16+(Nr-N0)*.35);
       al=mix(al*mix(vec3(1.),vec3(.55,.70,.80),film),vec3(.34,.42,.58),film*(.34+.34*milk)); al=mix(al,mix(vec3(.66,.74,.90),vec3(.80,.87,.98),big),rime); rough=mix(mix(rough,.52,film),.94,rime); metal*=1.-max(film*.6,rime); ao=mix(ao,1.,rime*.35); N=normalize(mix(mix(N,N0,film*.5),Nr,max(rime,film*.3))); inner=vec3(.30,.55,.95)*rime; }
@@ -126,6 +150,9 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     #ifdef WRECK
     // Where it broke the iron still glows, white at first, and goes out from the thin edges inwards.
     if(vW.y>.004){ float q=nz(vR.xy*21.+vR.z*17.)*.5+.5, sc=nz(vR.xz*47.-vR.y*39.)*.5+.5, h=sat(vW.y*(1.02+.42*vW.w)-.16-.30*q*(1.3-vW.w)-.34*smoothstep(.42,.70,sc)*(1.-.7*vW.w)); em*=(1.-min(1.,vW.x*2.))*vW.y; c+=vec3(1.,.09+.50*h*h,.010+.22*h*h*h)*h*h*(.9+3.6*h*h); } else em=vec3(0.);
+    #endif
+    #ifdef HOT
+    em=mix(em,vec3(dot(em,vec3(.5,.35,.15)))*vec3(1.,.17,.03)*.10,smoothstep(.05,.85,uAge));
     #endif
     c+=em*uKind.y*fl*max(0.,1.+LOOK.y*2.5);
     #endif
@@ -145,8 +172,13 @@ const FS = /* glsl */ `${HEAD}${LIGHT}${SNOW}${GONE}
     if(uKind.z>0.){ float t=smoothstep(.62,.86,N.y+nz(vR.xz*9.)*.12), kz=uKind.z+LOOK.x*.30; if(kz<.999) t*=smoothstep(1.02-kz,1.30-kz,nz(vR.xz*7.+vR.y*5.)*.32+nz(vR.xz*19.-vR.y*13.)*.18+.5)*.95; st=t; Ns=normalize(mix(N,N0,.6)); }
     #ifdef CAP
     // What falls on him once he lies still is as thick as it looks, round at its edge, and darkens the iron along it a little.
-    if(uCap.x>0.&&vS.y>0.){ vec3 o=vP-vec3(0.,vH,0.), S=normalize(vS.xyz); vec4 b=nz4(vP.xz*1.9+vP.y*.7), b2=nz4(vP.xz*7.3-vP.y*2.1); float q=nz(o.xz*.62+o.y*.2)*.5+nz(o.xz*1.9-o.y*.6)*.25;
-      float e=smoothstep(.20,.78,S.y+q*.14)*vS.w*smoothstep(0.,1.,uCap.x*1.7-.7*(.5+q)), t=smoothstep(.09,.17,e+b2.x*.035); c*=1.-.42*smoothstep(0.,.09,e)*(1.-t);
+    #ifdef HOT
+    #define CAPK max(uCap.x,uAge*.66)
+    #else
+    #define CAPK uCap.x
+    #endif
+    if(CAPK>0.&&vS.y>0.){ vec3 o=vP-vec3(0.,vH,0.), S=normalize(vS.xyz); vec4 b=nz4(vP.xz*1.9+vP.y*.7), b2=nz4(vP.xz*7.3-vP.y*2.1); float q=nz(o.xz*.62+o.y*.2)*.5+nz(o.xz*1.9-o.y*.6)*.25;
+      float e=smoothstep(.20,.78,S.y+q*.14)*vS.w*smoothstep(0.,1.,CAPK*1.7-.7*(.5+q)), t=smoothstep(.09,.17,e+b2.x*.035); c*=1.-.42*smoothstep(0.,.09,e)*(1.-t);
       Ns=normalize(mix(Ns,normalize(S+vec3(0.,.30+.5*e,0.)+b.yxz*.13+b2.yxz*.06),t)); sa=mix(sa,mix(.70,1.,smoothstep(.12,.55,e)),t); st=max(st,t); }
     #endif
     #ifdef COAT
@@ -176,12 +208,18 @@ const FIRE = /* glsl */ `${HEAD}${LIGHT}
   ${SEE}
   #endif
   uniform vec4 uLook; uniform float uSeed; uniform vec3 uKind; varying vec3 vP, vN, vR; varying vec2 vU;
+  #ifdef HOT
+  uniform float uAge;
+  #endif
   void main(){
     #ifdef SEE
     see(vP,vec3(1.),smoothstep(.9,3.4,distance(vP,uCam)));
     #endif
     vec2 u=vU; float t=uTime*1.7+uSeed*7.; float a=nz(u*vec2(7.,5.)-vec2(0.,t*2.))*.5+.5, b=nz(u*vec2(17.,11.)-vec2(sin(t)*.4,t*4.))*.5+.5;
     float f=a*.62+b*.38; float h=clamp(f*1.5+.35-u.y*.35,0.,1.); vec3 c=mix(vec3(1.,.10,.0),mix(vec3(1.,.42,.06),vec3(1.,.90,.52),smoothstep(.62,1.,h)),smoothstep(.15,.62,h))*(1.2+h*h*7.)*uKind.y;
+    #ifdef HOT
+    { float s=smoothstep(.42,.80,nz(u*vec2(13.,9.)+3.)*.5+.5+.12*sin(t*.35+u.x*9.)); c=mix(c,vec3(.018,.014,.015)+vec3(1.,.13,.015)*s*(.30+.12*sin(t*.4)),smoothstep(.05,.8,uAge)); } // ash, and a few coals that are not quite out
+    #endif
     c=mix(c,vec3(.012,.055,.10)*(.4+2.2*f*f),min(1.,uLook.x*1.15)); c*=max(0.,1.-uLook.y*-1.); c+=uLook.z*2.;
     gl_FragColor=vec4(fogged(c,vP),1.);
     #ifdef SEE
@@ -238,7 +276,7 @@ export class Actor {
     const s = m.material, skin = m.isSkinnedMesh, name = (s?.name || '').toLowerCase(), own = { ...this.u };
     m.frustumCulled = false; m.renderOrder = 1;
     let fs = FS, defines = {};
-    if (/fire/.test(name) || /_Fire/.test(m.name)) { fs = FIRE; own.uKind = { value: new THREE.Vector3(1, this.o.fire ?? 1, 0) }; }
+    if (/fire/.test(name) || /_Fire/.test(m.name)) { fs = FIRE; own.uKind = { value: new THREE.Vector3(1, this.o.fire ?? 1, 0) }; if (this.o.hot) defines.HOT = this.o.hot; }
     else if (/crystal/.test(name) || /_Crystal/.test(m.name)) { fs = CRYSTAL; own.uTint = { value: new THREE.Vector3(...(this.o.crystal || [0.35, 1.1, 1.7])) }; this.crystalTint = own.uTint; }
     else {
       const t = (x, d) => { if (x) { x.anisotropy = 8; return x; } return d; };

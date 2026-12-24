@@ -96,7 +96,7 @@ function barkMat(uni, depth) {
     void main(){ float s=a1.x, c=cos(a0.w), q=sin(a0.w); vec3 l=position*s; vP=a0.xyz+vec3(c*l.x+q*l.z,l.y,-q*l.x+c*l.z); vN=vec3(c*normal.x+q*normal.z,normal.y,-q*normal.x+c*normal.z); vC=color; vK=vec4(position,a1.y); vF=a2; vS=a1.z; gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
   const cut = 'if(vK.y>vK.w+jag(atan(vK.z,vK.x),vS)) discard;', o = { vs, side: THREE.DoubleSide };
   if (depth) return mat({ ...o, uniforms: {}, extra: { vertexColors: true, colorWrite: false }, fs: `precision highp float; varying vec4 vK; flat varying float vS; ${JAG} void main(){ ${cut} }` });
-  return mat({
+  return mat({ world: 1,
     ...o, uniforms: { uSimT: uni.uSimT }, extra: { vertexColors: true, alphaToCoverage: true },
     fs: /* glsl */ `${HEAD}${LIGHT}${JAG}${EMBER} uniform highp sampler2DArray uTileC; uniform float uSimT; varying vec3 vP, vN; varying vec4 vC, vK; flat varying vec4 vF; flat varying float vS;
     void main(){ ${cut} vec3 N=normalize(vN), V=normalize(uCam-vP); bool in_=!gl_FrontFacing; if(in_) N=-N; float sh=sunAt(vP,N); vec4 t=texture(uTileC,vec3(vec2(vP.y*.5,atan(N.x,N.z)*.5),${WOOD}));
@@ -114,7 +114,7 @@ function coreMat(uni, depth) {
       if(end>.5){ Piece o=piece(); if(o.vis<.5){ gl_Position=vec4(2.,2.,2.,1.); return; } l.y-=o.h.y; vP=o.p+qrot(o.q,l); } else { float c=cos(a0.w), n=sin(a0.w); vP=a0.xyz+vec3(c*l.x+n*l.z,l.y,-n*l.x+c*l.z); }
       gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.); }`;
   if (depth) return mat({ vs, uniforms: uni, side: THREE.DoubleSide, extra: { colorWrite: false }, fs: 'void main(){}' });
-  return mat({
+  return mat({ world: 1,
     vs, uniforms: uni, side: THREE.DoubleSide,
     fs: /* glsl */ `${HEAD}${LIGHT}${EMBER} uniform highp sampler2DArray uTileC; uniform float uSimT; varying vec3 vP; varying vec4 vO; flat varying vec4 vF;
     void main(){ vec3 N=normalize(cross(dFdx(vP),dFdy(vP))), V=normalize(uCam-vP); if(dot(N,V)<0.) N=-N; float sh=sunAt(vP,N), f=nz(vec2(vO.z*17.+vO.w*9.,vO.y*3.5))*.5+.5, g=texture(uTileC,vec3(vec2(vO.y*.9,vO.z*.8+vO.w*.7),${WOOD})).r;

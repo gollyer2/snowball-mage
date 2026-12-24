@@ -17,12 +17,24 @@ export class Camera {
     this.mix = 0; this.baseFov = 60; this.clear = 4.6; this.lift = 0;
     this.v = new THREE.Vector3(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.q = new THREE.Quaternion(); this.q2 = new THREE.Quaternion(); this.m = new THREE.Matrix4();
     this.dir = [0, 0, -1];
+    this.guide = null; this.hand = 0; this.turned = 0; this.led = [0, 0, 0, 0, 0, 0]; this.lead = [0, 0, 0, 0, 0, 0]; // led by what happens while the mouse rests, told anew every frame: { k, pitch, yaw, back, up, side, fov, q }
   }
 
   turn(dx, dy, sens) {
+    if (Math.abs(dx) + Math.abs(dy) > 1.5) this.take();
     const k = 0.0021 * sens * (this.fov / 60) * (1 - 0.24 * this.near);
     this.yaw -= dx * k;
     this.pitch = clamp(this.pitch - dy * k, -1.35, 1.15);
+  }
+
+  // The mouse has been moved: the player has the say, from exactly where the eye looks now.
+  take() { this.hand = 1.5; const L = this.led, G = this.lead; if (Math.abs(L[0]) + Math.abs(L[1]) > 1e-4) { this.pitch = clamp(this.pitch + L[0], -1.35, 1.15); this.yaw += L[1]; L[0] = L[1] = G[0] = G[1] = this.turned = 0; } }
+  // Eased twice, so that it neither starts nor ends with a jerk.
+  follows(dt) {
+    const o = this.guide, L = this.led, G = this.lead; this.guide = null; this.hand = Math.max(0, this.hand - dt); const k = o && !(this.hand > 0) ? o.k ?? 1 : 0, q = k > 0 ? o.q || 3 : 3.4;
+    const T = k > 0 ? [o.pitch === undefined ? 0 : (o.pitch - this.pitch) * k, o.yaw === undefined ? 0 : angleDelta(this.yaw, o.yaw) * k, (o.back || 0) * k, (o.up || 0) * k, (o.side || 0) * k, o.fov ? (o.fov - this.fov) * k : 0] : NONE;
+    for (let i = 0; i < 6; i++) { G[i] = damp(G[i], T[i], q, dt); L[i] = damp(L[i], G[i], q * 1.6, dt); if (!k && Math.abs(L[i]) < 1e-4 && Math.abs(G[i]) < 1e-4) L[i] = G[i] = 0; }
+    this.turned = L[1];
   }
 
   // What is not a number is not let in: it would stay in every later picture.
@@ -44,7 +56,7 @@ export class Camera {
   rest() {
     this.dist = this.want = this.clear = 4.6; this.side = 0.72; this.up = 1.62; this.tie = 40; this.keep = 14; this.fov = 60;
     this.wide = this.wideV = this.high = this.highTo = this.highT = this.kick = this.trauma = this.near = this.tilt = this.lift = this.mix = 0;
-    this.give.fill(0); this.reeling.fill(0); this.after = this.heaven = null;
+    this.give.fill(0); this.reeling.fill(0); this.led.fill(0); this.lead.fill(0); this.turned = 0; this.guide = null; this.after = this.heaven = null;
   }
   // The eye is somewhere, and looks somewhere. If one number is broken it starts anew behind the mage instead of keeping it.
   sane(f) {
@@ -60,11 +72,12 @@ export class Camera {
     this.follow(dt, f);
     if (!this.sane(f)) this.follow(0, { x: this.x, y: this.y, z: this.z, ride: 0, charge: 0, speed: 0 });
   }
-  follow(dt, f) {
-    this.t += dt;
+  follow(dt, f) { this.own(dt, f); const o = this.film; this.film = null; if (!o || !(o.k > 0) || this.free) return; const c = this.cam, p = c.position, k = o.k * o.k * (3 - 2 * o.k); this.m.lookAt(this.v.set(...o.p), new THREE.Vector3(...o.look), UP); this.q2.setFromRotationMatrix(this.m); p.set(lerp(p.x, o.p[0], k), lerp(p.y, o.p[1], k), lerp(p.z, o.p[2], k)); c.quaternion.slerp(this.q2, k); c.fov = lerp(c.fov, o.fov, k); } // film: { p, look, fov, k } told anew every frame by whoever has the picture to himself
+  own(dt, f) {
+    this.t += dt; this.follows(dt); const led = this.led;
     const big = Math.max(f.ride, 0), grow = f.charge;
     const wide = this.far ? 1 : 0;
-    const back = (f.ride ? 5.4 + big * 2.75 : 4.6 + grow * 2.75) * (1 + wide * 0.75), up = (f.ride ? 1.9 + big * 0.62 : 1.62 + grow * 0.46) + wide * 0.45, side = f.ride ? 0.2 : 0.74 + grow * 0.98 + wide * 0.3;
+    const back = (f.ride ? 5.4 + big * 2.75 : 4.6 + grow * 2.75) * (1 + wide * 0.75), up = (f.ride ? 1.9 + big * 0.62 : 1.62 + grow * 0.46) + wide * 0.45, side = (f.ride ? 0.2 : 0.74 + grow * 0.98 + wide * 0.3) + (f.aside || 0);
     const go = grow > 0 ? 6.5 : 4; // the whole ball stays in sight while it grows
     this.want = damp(this.want, back + (f.down ? 1.6 : 0) + (f.keep > 30 ? 1.3 : f.keep ? 0.8 : 0), go, dt); this.up = damp(this.up, up + (f.pull ? 0.42 : 0), go, dt); this.side = damp(this.side, side + (f.pull ? 1.05 : 0), f.pull ? 7 : 4, dt);
     // Level movement is followed at once; steps and landings are smoothed. A snow step runs ahead of the eye for a moment.
@@ -74,26 +87,26 @@ export class Camera {
     // When something great falls out of the sky ahead, the view lifts just far enough to show it and follows it down.
     let lifted = 0; const w = this.heaven, eye = this.cam.position; this.heaven = null;
     if (w) { const ex = w[0] - eye.x, ez = w[2] - eye.z, off = Math.abs(angleDelta(Math.atan2(-ex, -ez), this.yaw)); lifted = clamp(Math.atan2(w[1] - eye.y, Math.hypot(ex, ez)) - this.pitch - this.fov * 0.0056, 0, 0.32) * smooth(0.95, 0.55, off); }
-    this.tilt = damp(this.tilt, lifted, lifted > this.tilt ? 3 : 5, dt); const pitch = clamp(this.pitch + this.tilt, -1.4, 1.2);
-    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    this.tilt = damp(this.tilt, lifted, lifted > this.tilt ? 3 : 5, dt); const pitch = clamp(this.pitch + this.tilt + led[0], -1.4, 1.2), yaw = this.yaw + led[1];
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     const dx = -sy * cp, dy = sp, dz = -cy * cp;
     this.dir = [dx, dy, dz];
     // First sideways from the head, then back.
-    const hx = this.x, hy = this.y + this.up, hz = this.z;
-    let sd = this.side;
+    const hx = this.x, hz = this.z, over = this.y + this.up, hy = over + (led[3] > 0.02 ? Math.min(led[3], Math.max(0, this.sight.cast(hx, over, hz, 0, 1, 0, led[3] + 0.4, 0.16, true).t - 0.4)) : led[3]); // not through a roof
+    let sd = this.side + led[4]; const far = Math.max(1.6, this.want + led[2]);
     const s = this.sight.cast(hx, hy, hz, cy, 0, -sy, sd + 0.3, 0.12, true);
     sd = Math.min(sd, Math.max(0, s.t - 0.3));
     const px = hx + cy * sd, pz = hz - sy * sd;
     // Looking up from below: come closer instead of diving underground.
-    const h = this.sight.cast(px, hy, pz, -dx, -dy, -dz, this.want + 0.35, 0.16, true);
-    const room = Math.max(Math.min(2.3, this.want), h.t - 0.35); // closer than that, walls thin out instead
+    const h = this.sight.cast(px, hy, pz, -dx, -dy, -dz, far + 0.35, 0.16, true);
+    const room = Math.max(Math.min(2.3, far), h.t - 0.35); // closer than that, walls thin out instead
     this.clear = room < this.clear ? damp(this.clear, room, 26, dt) : damp(this.clear, room, 3.2, dt);
-    this.dist = Math.min(this.want, this.clear);
+    this.dist = Math.min(far, this.clear);
     let x = px - dx * this.dist, y = hy - dy * this.dist, z = pz - dz * this.dist;
     const G = this.give, d1 = Math.min(dt, 0.03); for (const i of [0, 1, 2]) { G[i + 3] += (-G[i] * 230 - G[i + 3] * 20) * d1; G[i] = clamp(G[i] + G[i + 3] * d1, -0.6, 0.6); } x += G[0]; y += G[1]; z += G[2];
     const W = this.reeling; W[1] += (-W[0] * 150 - W[1] * 15) * d1; W[0] = clamp(W[0] + W[1] * d1, -0.2, 0.2);
     const g = heightAt(this.H, x, z) + 0.38;
-    if (y < g) y = g;
+    if (y < g) y = g; if (this.low !== undefined) { y = Math.max(y, this.low); this.low = undefined; } // told anew every frame: no lower than this
     // High enough to see the mage's feet over whatever rises in between.
     let lift = 0;
     for (let u = 0.2; u < 0.85; u += 0.15) lift = Math.max(lift, (heightAt(this.H, lerp(x, f.x, u), lerp(z, f.z, u)) + 0.14 - (f.y + 0.2) * u) / (1 - u) - y);
@@ -111,9 +124,9 @@ export class Camera {
     this.near = damp(this.near, close, close > this.near ? 1.9 : 3.4, dt);
     const c = this.cam;
     c.position.set(x, y, z);
-    this.e.set(pitch - this.high * 0.035 + this.kick * 0.03 + n(23, 5) * a * 0.03, this.yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0) + W[0]);
+    this.e.set(pitch - this.high * 0.035 + this.kick * 0.03 + n(23, 5) * a * 0.03, yaw + n(21, 7) * a * 0.03, n(19, 9) * a * 0.045 + (f.lean || 0) + W[0]);
     c.quaternion.setFromEuler(this.e);
-    c.fov = (this.fov + this.wide) * (1 - 0.24 * this.near);
+    c.fov = (this.fov + this.wide + led[5]) * (1 - 0.24 * this.near);
     if (this.free || this.mix > 0.001) {
       this.mix = damp(this.mix, this.free ? 1 : 0, this.free?.speed || this.quick || 3, dt); if (this.mix < 0.002 && !this.free) this.quick = 0;
       const v = this.free || this.last;
@@ -131,4 +144,4 @@ export class Camera {
     }
   }
 }
-const UP = new THREE.Vector3(0, 1, 0);
+const UP = new THREE.Vector3(0, 1, 0), NONE = [0, 0, 0, 0, 0, 0];

@@ -24,6 +24,18 @@ float around(float a,float s,float k){ float w=shut(a), h=nz(vec2(a*s,k)); retur
 `;
 
 // Curtains of light: each hangs from a folded line, bright at its lower hem and thinning upwards.
+// The whole vault turns round one axis, and while time races every star draws a trace. ax: the axis, turn: how far, len: how long the traces are.
+const STARS = /* glsl */ `
+uniform vec3 uAxis;
+vec3 vault(vec3 rd, vec3 ax, float turn, float len, float px){
+  vec3 u=normalize(cross(ax,vec3(.137,1.,.21))), w=cross(ax,u); float c=clamp(dot(rd,ax),-1.,1.), po=acos(c), a=atan(dot(rd,w),dot(rd,u))+turn; vec3 s=vec3(0.);
+  for(int k=0;k<3;k++){ float M=k==0?26.:k==1?58.:120., q=po*M, i=floor(q), m=max(floor(sin((i+.5)/M)*M*2.6),3.), e=a/(2.*PI)*m;
+    for(int j=0;j<2;j++){ float b=floor(e)-float(j); vec3 h=h33(vec3(i*1.37+float(k)*41.,mod(b,m),float(k)*7.3+.5)); if(h.z<(k==0?.90:k==1?.80:.62)+uNight.w*(k==0?.055:k==1?.155:.325)) continue;
+      float rr=(i+.25+.5*h.x)/M, d=abs(po-rr), g=(e-b-h.y*.6)/m*2.*PI*sin(rr), L=len*sin(rr); float mag=(k==0?1.05:k==1?.36:.13)*mix(.25+1.3*pow(fract(h.z*37.),2.),.10+2.6*pow(fract(h.z*37.),5.),uNight.w); float o=max(g-L,-g); o=max(o,0.);
+      float R=max(px*1.05,k==0?.0013:.0009); float v=exp(-(d*d+o*o)/(R*R))*mix(1.,.34+.66*sat(g/max(L,1e-4)),step(1e-4,L)); s+=mix(vec3(1.,.90,.78),vec3(.78,.88,1.),fract(h.x*17.))*v*mag; } }
+  return s; }
+`;
+
 const LIGHTS = /* glsl */ `
 vec3 hung(float az,float el){
   vec3 s=vec3(0.);
@@ -44,16 +56,19 @@ export function makeSky(scene, clouds) {
   const m = mat({
     uniforms: { uPano: { value: clouds } },
     vs: /* glsl */ `varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }`,
-    fs: /* glsl */ `${HEAD}${LIGHT}${SKY_FN}${PANO}${RIDGES}${LIGHTS}
+    fs: /* glsl */ `${HEAD}${LIGHT}${SKY_FN}${PANO}${RIDGES}${STARS}${LIGHTS}
       uniform sampler2D uPano; varying vec3 vD;
       void main(){
-        vec3 rd=normalize(vD); vec3 c=skyBase(rd); float sd=max(dot(rd,uSun),0.); float up=max(rd.y,0.);
+        vec3 rd=normalize(vD); vec3 c=skyBase(rd); float sd=max(dot(rd,uSun),0.); float up=max(rd.y,0.), spx=length(fwidth(vD));
+        // outside the world there is nothing but night, above and below
+        if(uNight.w>.999){ gl_FragColor=vec4(uSkyA*1.2+vault(rd,normalize(vec3(.32,.86,.40)),uTime*.006,0.,spx)*.95,1.); return; }
+        if(uYear.x>.5&&uMood.y>.01&&rd.y>-.05) c+=vault(rd,uAxis,uNight.z,uNight.y,spx)*uMood.y*mix(1.5,.9,uFold.w*uFoldA.w);
         // stars and curtains of light, once the winter is back
-        if(uMood.y>.01&&rd.y>0.){
+        if(uMood.y>.01&&rd.y>0.&&uYear.x<.5&&uNight.w<=0.){
           vec3 q=rd*170.; vec3 h=h33(floor(q)); float s=step(.986,h.x)*smoothstep(.45,.0,length(fract(q)-.5)); c+=vec3(.8,.9,1.)*s*uMood.y*(.6+.4*sin(uTime*3.+h.y*40.))*smoothstep(.0,.3,rd.y);
           c+=curtains(rd)*uMood.y*.62*smoothstep(.02,.16,rd.y);
         }
-        float disc=smoothstep(.99984,.99991,sd);
+        float disc=smoothstep(.99984,.99991,sd); if(uYear.x>.5) disc=smoothstep(.99955,.99968,sd);
         c+=uSunCol*disc*14.*(1.-uMood.y);
         // by night the same light comes from the moon
         if(uMood.y>.01&&sd>.99){ vec3 mx=normalize(cross(uSun,vec3(0.,1.,0.))), my=cross(mx,uSun); vec2 mp=vec2(dot(rd,mx),dot(rd,my))/.036; float r2=dot(mp,mp);
@@ -70,6 +85,7 @@ export function makeSky(scene, clouds) {
         float f0=smoothstep(e0+px,e0-px,rd.y), f1=smoothstep(e1+px,e1-px,rd.y);
         vec3 snowy=uCloudLit*.40+uZen*.35; c=mix(c,mix(snowy*(.72+.5*around(az,40.,rd.y*50.)),hz,.80),f0*.95); c=mix(c,mix(snowy*.6*(.7+.6*around(az,60.,rd.y*70.+5.)),hz,.62),f1*.95);
         c=mix(c,hz,exp(-max(rd.y,0.)*26.)*.92);
+        if(uNight.w>0.) c=mix(c,uSkyA*1.2+vault(rd,normalize(vec3(.32,.86,.40)),uTime*.006,0.,spx)*.95,uNight.w);
         gl_FragColor=vec4(c,1.);
       }`,
     side: THREE.BackSide, depthWrite: false,
@@ -101,6 +117,51 @@ export const MOODS = {
     cl: C(0.40, 0.55, 0.80, 0.55), cd: C(0.06, 0.10, 0.20, 0.8), dens: 0.0018, star: 1, exp: 1.0, warm: -1,
   },
 };
+
+// Five winters in three seconds (winters.js): what a day looks like while the sun races, the noon that stands still, the night
+// outside the world, and the clear cold morning after it. None of them is far from the next: nothing may flicker.
+Object.assign(MOODS, {
+  dawn: {
+    sun: C(1.0, 0.58, 0.36, 3.0), zen: C(0.38, 0.50, 0.90, 0.86), bounce: C(0.58, 0.58, 0.68, 0.50), glow: C(1.0, 0.60, 0.34, 0.34),
+    fog: C(0.42, 0.48, 0.74, 0.72), fogSun: C(0.86, 0.72, 0.52, 0.55), A: C(0.06, 0.13, 0.36, 1.2), B: C(0.22, 0.36, 0.64, 1.2), Cc: C(0.98, 0.74, 0.48, 1.0), W: C(1.0, 0.66, 0.26, 0.9),
+    cl: C(1.0, 0.70, 0.60, 1.4), cd: C(0.28, 0.28, 0.52, 0.9), dens: 0.0016, star: 0, exp: 0.84, warm: 0,
+  },
+  day: {
+    sun: C(1.0, 0.92, 0.78, 2.5), zen: C(0.40, 0.60, 1.0, 0.92), bounce: C(0.70, 0.76, 0.84, 0.52), glow: C(1.0, 0.86, 0.66, 0.20),
+    fog: C(0.46, 0.62, 0.90, 0.84), fogSun: C(1.0, 0.88, 0.70, 1.2), A: C(0.045, 0.20, 0.62, 1.5), B: C(0.17, 0.46, 0.92, 1.5), Cc: C(0.62, 0.80, 0.98, 1.4), W: C(1.0, 0.86, 0.62, 1.2),
+    cl: C(1.0, 0.97, 0.92, 2.2), cd: C(0.42, 0.52, 0.76, 1.1), dens: 0.0012, star: 0, exp: 0.5, warm: 0,
+  },
+  late: {
+    sun: C(1.0, 0.68, 0.36, 3.5), zen: C(0.34, 0.50, 0.96, 0.84), bounce: C(0.72, 0.60, 0.62, 0.46), glow: C(1.0, 0.58, 0.28, 0.40),
+    fog: C(0.48, 0.50, 0.74, 0.78), fogSun: C(1.0, 0.62, 0.30, 1.5), A: C(0.04, 0.14, 0.46, 1.5), B: C(0.20, 0.38, 0.76, 1.4), Cc: C(0.92, 0.72, 0.56, 1.2), W: C(1.0, 0.58, 0.26, 1.7),
+    cl: C(1.0, 0.80, 0.58, 2.0), cd: C(0.34, 0.36, 0.62, 1.0), dens: 0.0015, star: 0, exp: 0.54, warm: 0,
+  },
+  dusk: {
+    sun: C(1.0, 0.50, 0.20, 2.8), zen: C(0.26, 0.43, 0.86, 0.86), bounce: C(0.38, 0.45, 0.62, 0.50), glow: C(1.0, 0.52, 0.20, 0.34),
+    fog: C(0.27, 0.32, 0.62, 0.66), fogSun: C(0.80, 0.62, 0.40, 0.42), A: C(0.03, 0.065, 0.24, 1.1), B: C(0.10, 0.20, 0.44, 1.1), Cc: C(0.82, 0.50, 0.24, 0.95), W: C(1.0, 0.56, 0.14, 0.6),
+    cl: C(1.0, 0.54, 0.42, 1.1), cd: C(0.18, 0.17, 0.36, 0.8), dens: 0.0017, star: 0, exp: 0.98, warm: 0,
+  },
+  blue: {
+    sun: C(0.52, 0.72, 1.0, 1.25), zen: C(0.13, 0.27, 0.74, 0.60), bounce: C(0.18, 0.30, 0.60, 0.32), glow: C(0.30, 0.50, 0.80, 0.12),
+    fog: C(0.10, 0.19, 0.42, 0.62), fogSun: C(0.34, 0.50, 0.80, 0.46), A: C(0.010, 0.030, 0.11, 1), B: C(0.030, 0.085, 0.24, 1), Cc: C(0.10, 0.22, 0.42, 0.62), W: C(0.45, 0.62, 0.90, 0.22),
+    cl: C(0.40, 0.55, 0.85, 0.5), cd: C(0.05, 0.09, 0.20, 0.7), dens: 0.0014, star: 1, exp: 1.0, warm: 0,
+  },
+  noon: {
+    sun: C(1.0, 0.95, 0.88, 2.6), zen: C(0.52, 0.71, 1.0, 0.80), bounce: C(0.50, 0.66, 0.94, 0.52), glow: C(1.0, 0.95, 0.88, 0.42),
+    fog: C(0.50, 0.66, 0.92, 0.84), fogSun: C(0.92, 0.94, 0.95, 1.0), A: C(0.035, 0.16, 0.52, 1.4), B: C(0.12, 0.38, 0.84, 1.4), Cc: C(0.62, 0.80, 0.98, 1.3), W: C(1.0, 0.98, 0.94, 0.9),
+    cl: C(1.0, 0.99, 0.98, 1.8), cd: C(0.66, 0.74, 0.88, 1.2), dens: 0.0011, star: 0, exp: 0.60, warm: 0,
+  },
+  void: {
+    sun: C(0, 0, 0), zen: C(0.10, 0.15, 0.30, 0.13), bounce: C(0.10, 0.15, 0.28, 0.08), glow: C(0, 0, 0),
+    fog: C(0.0035, 0.0055, 0.012), fogSun: C(0.0035, 0.0055, 0.012), A: C(0.0025, 0.0040, 0.0095), B: C(0.0035, 0.0055, 0.012), Cc: C(0.0045, 0.0070, 0.015), W: C(0, 0, 0),
+    cl: C(0, 0, 0), cd: C(0, 0, 0), dens: 0.0004, star: 1, exp: 1.0, warm: 0,
+  },
+  morning: {
+    sun: C(1.0, 0.86, 0.68, 3.6), zen: C(0.40, 0.58, 1.0, 0.90), bounce: C(0.66, 0.70, 0.84, 0.48), glow: C(1.0, 0.72, 0.50, 0.26),
+    fog: C(0.50, 0.63, 0.90, 0.84), fogSun: C(1.0, 0.80, 0.60, 1.3), A: C(0.045, 0.17, 0.52, 1.5), B: C(0.20, 0.44, 0.86, 1.5), Cc: C(0.74, 0.82, 0.96, 1.4), W: C(1.0, 0.74, 0.50, 1.4),
+    cl: C(1.0, 0.92, 0.84, 2.0), cd: C(0.38, 0.46, 0.74, 1.05), dens: 0.0013, star: 0, exp: 0.52, warm: 0,
+  },
+});
 
 export function setMood(a, b = a, t = 0) {
   const A = MOODS[a], B = MOODS[b], k = (u, key) => u.value.copy(A[key]).lerp(B[key], t);

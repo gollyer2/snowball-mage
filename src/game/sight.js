@@ -3,7 +3,7 @@
 import { quatRot } from '../core/util.js';
 import { SHAPE } from '../world/build.js';
 import { heightAt, LAKE, overLake } from '../world/height.js';
-import { at, DRAG, fallAt, G, HOVER } from './throw.js';
+import { at, DRAG, fallAt, G, lastsAt } from './throw.js';
 
 // Trees, snowmen and loose things standing about: no walls.
 const SOFT = (s) => (s >= 32 && s < 40) || s === SHAPE.ball || s === SHAPE.crate || s === SHAPE.hat || s === SHAPE.carrot || s === SHAPE.log;
@@ -109,7 +109,7 @@ export class Sight {
     const floor = (x, z) => { const h = heightAt(H, x, z); return h < LAKE.level && overLake(x, z) ? LAKE.level : h; };
     // the ground: the side of the ball touches a slope before its lowest point does
     const over = (t) => { at(p, v, t, q, g0); const h = q[1] - floor(q[0], q[2]); if (h > r * 2.2 + 1) return h - r; const e = 0.6, gx = (floor(q[0] + e, q[2]) - floor(q[0] - e, q[2])) / (2 * e), gz = (floor(q[0], q[2] + e) - floor(q[0], q[2] - e)) / (2 * e); return h / Math.hypot(gx, 1, gz) - r; };
-    const end0 = g0 < 5 ? HOVER : 9; let T = end0; for (let t = 0.05, was = 0; t < end0; t += 0.045) { if (over(t) < 0) { let lo = was, hi = t; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (over(m) < 0) hi = m; else lo = m; } T = hi; break; } was = t; }
+    const end0 = lastsAt(g0); let T = end0; for (let t = 0.05, was = 0; t < end0; t += 0.045) { if (over(t) < 0) { let lo = was, hi = t; for (let k = 0; k < 9; k++) { const m = (lo + hi) / 2; if (over(m) < 0) hi = m; else lo = m; } T = hi; break; } was = t; }
     o.wall = o.who = false; o.air = T === end0; let id = -1;
     // everything that stands near the way, once over
     const vh = Math.hypot(v[0], v[2]), C = b.cur, R = b.rad, S = b.state, D = b.dyn, B = w.half;

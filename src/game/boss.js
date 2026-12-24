@@ -57,7 +57,7 @@ export class Boss {
   // ------------------------------------------------------------------------------------- coming and going
 
   start(x, z) {
-    this.on = true; this.x = x; this.z = z; this.y = heightAt(this.g.world.H, x, z); this.yaw = Math.atan2(this.g.pl.x - x, this.g.pl.z - z);
+    this.on = true; this.knee = 0; this.x = x; this.z = z; this.y = heightAt(this.g.world.H, x, z); this.yaw = Math.atan2(this.g.pl.x - x, this.g.pl.z - z);
     this.hp = LIFE; this.show = LIFE; this.stage = 0; this.guard = STANCE; this.goX = this.goZ = this.bend = 0; this.wx = this.wz = undefined; this.heldT = this.pinT = -99; this.poise = this.firm = this.pin = this.stiff = this.hop = this.tip = this.inT = 0; this.burn = this.grip = null; this.shoveX = this.shoveZ = this.fall = this.poiseT = this.stagT = this.chain = this.tipX = this.tipZ = 0; this.jumpV = null; this.paid = {}; this.dealt = 0; this.dealtT = -9; this.a.u.uPull.value.w = 0; this.cold = 0; this.flash = 0; this.rest = 1.4; this.time = 0; this.sendT = 0; this.vx = this.vz = 0; this.rings = []; this.marks = []; this.log = []; this.embers = []; this.soft0 = []; this.glow = 0; this.leapT = -99; this.dryT = 17; this.cut(); this.fed = 0; this.ash = 0; this.lean = 0; this.gone = this.still = false; this.lie = 0; this.pile = null; this.a.cap(0);
     this.rate = 1; this.last = '';
     for (const p of this.plates) { p.home.add(p.n); p.n.position.copy(p.p0); p.n.quaternion.copy(p.q0); p.n.scale.setScalar(1); p.n.visible = true; p.on = true; p.hp = PLATE; }
@@ -375,6 +375,31 @@ export class Boss {
     this.hp = Math.max(this.hp - d, this.stage < 2 ? floor : 0); if (this.hp <= floor) { if (this.stage >= 2) this.die(p); else this.nextStage(); }
   }
 
+  // ------------------------------------------------------------------------------- five winters (worldfold.js)
+
+  // Time stands still for him. What he was about to do does not happen any more; he himself stays as he is.
+  hold() { this.unmark(); this.marks = []; this.rings = []; this.grip = this.burn = null; this.knee = 0; this.sunk = this.down ? 1 : 0; this.hop0 = this.hop; this.tip0 = this.tip; this.pull0 = this.a.u.uPull.value.w; }
+  // How far the winters have pressed him down: 0 as he stood, 1 on his knee.
+  bow(k) { this.knee = k; const l = 1 - smooth(0, 0.8, k); this.hop = this.hop0 * l; this.tip = this.tip0 * l; this.a.u.uPull.value.w = this.pull0 * l; }
+  // n moments out of his last seconds, none like the other: what he did, with his bones the way they were. f(i, act) is called for each while he
+  // stands in it, at the middle of the world. The next frame puts him back.
+  past(n, f) {
+    const L = this.log, l = []; let c = 1e9; const same = (a, t) => l.filter((q) => q.act === a).some((q, i) => i > 0 || Math.abs(q.t - t) < 0.3);
+    for (const lazy of [0, 1]) { c = 1e9; for (let i = L.length - 1; i >= 0 && l.length < n; i--) { const q = L[i]; if (q.act === 'Climb' || (!lazy && (q.act === 'Idle' || q.act === 'Walk')) || c - q.c < 0.4 || same(q.act, q.t)) continue; l.push(q); c = q.c; } }
+    for (const [act, t] of [['Slam', 0.75], ['Swipe', 0.8], ['Roar', 0.8], ['Stomp', 0.7], ['Spit', 1], ['Slam', 1.15]]) if (l.length < n && !same(act, t)) l.push({ act, t, pose: t, walk: 0 });
+    const w = {}; for (const k in this.play) w[k] = this.play[k].a.time; this.root.position.set(0, 0, 0); this.root.rotation.set(0, 0, 0);
+    l.forEach((q, i) => { for (const k in this.play) this.play[k].a.setEffectiveWeight(k === q.act ? 1 : 0); const p = this.play[q.act]; p.a.time = LOOP[q.act] ? (q.act === 'Walk' ? q.walk : q.t) % p.len : clamp(q.pose, 0, p.len - 1e-3); this.a.mixer.update(0); this.root.updateMatrixWorld(true); f(i, q.act); });
+    for (const k in this.play) this.play[k].a.time = w[k]; return l.length;
+  }
+  // The valley is open again, and one of his three lives has gone by, counted from where he stood.
+  foldEnd() {
+    this.knee = 0; if (!this.on || this.hp <= 0) return; const g = this.g, last = this.stage >= 2;
+    for (const n in this.play) this.play[n].w = 0; this.play.KneelLoop.w = 1; this.hop = this.tip = this.fall = 0; this.a.u.uPull.value.w = 0; this.cut(); this.stiff = this.pin = this.cold = this.chain = 0; this.shoveX = this.shoveZ = 0; this.v0 = 0; this.embers = []; this.glow = 0;
+    this.dealt = 0; this.dealtT = g.time; g.ui?.dealt?.(Math.min(BAR, this.hp)); this.hp -= BAR; if (last || this.hp <= 0) { this.die(); return; }
+    for (const q of this.plates.filter((x) => x.on).slice(0, 3)) this.shed(q, this.at('Belly'));
+    this.stage++; this.over = true; this.unmark(); this.do('KneelLoop', { sec: 3.6 }); this.poise = 1; this.firm = 1e9; this.guard *= 1.12; g.story?.later(0.8, () => g.story.keep(true));
+  }
+
   // His stance: blow after blow shakes it, big ones a good deal, and at last he goes down on one knee.
   shake(k, part = -1, d = 0) {
     const down = this.act === 'Kneel' && !this.o.hot || this.act === 'KneelLoop' || this.act === 'Rise' || this.act === 'Climb' || this.act === 'Death'; if (down || this.hp <= 0) return;
@@ -495,9 +520,10 @@ export class Boss {
     this.a.settle();
     // Icicles hang from him while he is cold. As he warms up again they come off one by one.
     if (this.hp > 0) { const I = g.icicles; if (this.cold < 0.16 && this.ice.any && t > 0) I.drop(this.ice, { share: t * 1.6 }); I.show(this.ice, this.cold < 0.16 ? 0.3 : L.x, t, this.off); } else { g.icicles.show(this.ice, 0.3, 0, this.off); if (this.gone) { g.icicles.show(this.beard, L.x, dt); this.settle(held || back ? 0 : dt); } }
+    if (this.hp > 0) g.winters?.ice(dt, this.off); // and long ones after five winters
 
     // Light out of the door, sparks and smoke out of the pipe.
-    const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.94);
+    const m = this.at('Belly', 0, 1.8, 5.2), k = clamp01(1 + this.heat) * (open ? 1.7 : 1) * (1 - this.cold * 0.94) * (1 - 0.92 * (g.winters?.age || 0));
     if (this.hp > 0 || k > 0.05) lamps.push([m[0], m[1], m[2], 17, 9 * k, 3.4 * k, 0.8 * k]);
     this.ash -= t;
     if (this.ash <= 0 && k > 0.1) {
@@ -632,6 +658,7 @@ export class Boss {
       const p = this.play[n]; p.a.setEffectiveWeight(sum > 0 ? p.w / sum : 0); p.a.setEffectiveTimeScale(0);
       if (n === this.act && n !== 'Walk') p.a.time = LOOP[n] ? this.t % p.len : clamp(this.pose = this.o.pose ? this.o.pose(this.t) : this.t, 0, p.len - 1e-3); else if (n === 'Idle' || n === 'KneelLoop') p.a.time = (p.a.time + t) % p.len;
     }
+    if (this.knee > 0) { const K0 = this.play.Kneel, b = smooth(0, 0.6, this.knee); for (const n in this.play) { const p = this.play[n]; p.a.setEffectiveWeight((sum > 0 ? p.w / sum : 0) * (1 - b) + (n === 'Kneel' ? b : 0)); } if (this.act !== 'Kneel' || this.o.hot) K0.a.time = (this.sunk || this.knee) * (K0.len - 1e-3); }
     this.a.mixer.update(0);
     if (!this.g.reversed && t > 0) { this.log.push({ c: this.g.clock, x: this.x, z: this.z, yaw: this.yaw, act: this.act, t: this.t, walk: this.walk || 0, hop: this.hop, pose: LOOP[this.act] ? 0 : this.pose, hot: this.o.hot }); if (this.log.length > 2400) this.log.splice(0, 400); }
   }
