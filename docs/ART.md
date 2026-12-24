@@ -20,30 +20,21 @@ Palette: sun `#ffd9a0`, snow `#f4f6ff`, snow shade `#5b78c2`, dusk violet `#5a4b
 ice `#9fe6ff`, pine `#24453f`, timber `#6b4327`, stone `#8d8a94`, mage blue `#2f5fae`,
 mage deep blue `#1c2f63`, scarf red `#c8372d`, cream fur `#efe3cf`, brass `#c9973f`, cast iron `#34323c`.
 
-## Rules for working in Blender
+## How the models are made
 
-One hidden Blender 5.2 serves the Blender MCP (`mcp__Blender__execute_blender_code`) and **several
-people share it at the same time**. So:
+Every mesh, skeleton, texture and animation comes out of a script in `blender/` (Blender 5.2): `mage_*.py` makes the mage,
+`boss_*.py` Old Cinderbelly and the cinderlings, `kit_*.py` the parts of the valley. The scripts name the folder
+`D:\snowball-mage` outright; if the project lies somewhere else, that path has to be changed in them.
 
-1. Keep every script as a file in `D:\snowball-mage\blender\` with your prefix (`mage_*.py`,
-   `boss_*.py`, `kit_*.py`) and run it through the MCP with
-   `exec(compile(open(r"D:\snowball-mage\blender\mage_model.py", encoding="utf-8").read(), "mage_model.py", "exec"))`,
-   then set `result = {...}`.
-2. Each call must stand on its own: it finds or makes your own scene (`bpy.data.scenes["mage"]`) and
-   works through the data API, `bmesh`, or operators under `bpy.context.temp_override(...)`. Never
-   count on a selection, mode or active object left by an earlier call.
-3. Prefix every datablock you make (`mage_`, `boss_`, `cinder_`, `kit_`). Touch nothing without your
-   prefix. No `wm.*` operators, no orphan purge, no saving over `kit.blend`. Save your own scene
-   with `bpy.data.libraries.write(r"D:\snowball-mage\blender\mage.blend", {scene}, fake_user=True)`.
-4. Anything that runs longer than about 40 seconds (Cycles bakes, long render sets) goes to your own
-   private Blender: `"/c/Program Files/Blender Foundation/Blender 5.2/blender.exe" -b your.blend -P your_script.py`
-   from Bash. One at a time. Check free memory first and leave at least 3 GB free: the person's
-   own programs (Unity, other Blenders, browsers) are open. Never stop a program you did not start.
-5. Look at your work. Render small stills (EEVEE, about 512-768 px, warm key light low from one side,
-   blue fill) from the front, side, back and three-quarter view, read the images, compare them with
-   this document, and fix what looks wrong. For animations look at contact sheets of 6-8 frames
-   from two angles, for every clip. Do not declare something done that you have not looked at.
-   Test renders go to `D:\snowball-mage\shots\<prefix>\` (ignored by git), not to C:.
+1. Each script stands on its own. It finds or makes its own scene (`bpy.data.scenes["mage"]`) and works through the data
+   API, `bmesh`, or operators under `bpy.context.temp_override(...)`. It never counts on a selection, mode or active
+   object left by an earlier one.
+2. Everything a script makes carries its prefix (`mage_`, `boss_`, `cinder_`, `kit_`), so all of them can live in one Blender,
+   and each scene is saved by itself with `bpy.data.libraries.write(...)`.
+3. Long work (Cycles bakes, large sets of pictures) runs in a Blender without a window: `blender -b FILE.blend -P SCRIPT.py`.
+4. Every model is looked at from the front, side, back and three quarters, in warm light low from one side with a blue
+   fill, and held against this document. Every clip is looked at as a sheet of 6 to 8 pictures from two angles. These
+   pictures go to `shots/` (ignored by git).
 
 ## Export
 

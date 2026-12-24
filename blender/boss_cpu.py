@@ -1,7 +1,7 @@
 """Import this before numpy in every script of mine that runs outside Blender. Two things, for this process only:
 - numpy's BLAS stays single-threaded (it reserves 0.8 GB per process otherwise);
 - Windows files background programs under "eco" and squeezes them all onto the small cores: opt out and use the big ones,
-  at a priority below that of the person's own programs."""
+  at a low priority."""
 import os
 import sys
 

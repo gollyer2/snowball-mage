@@ -23,6 +23,9 @@ npm run preview    # the finished build on http://localhost:5188
 npm run pack       # builds, then writes release/snowball-mage.zip for itch.io
 ```
 
+This needs Node 22.12 or newer, and `pack` needs Python as well. The browser checks further down run on Windows, with
+Playwright's Chromium (`npx playwright install chromium`) and, for `firefox.mjs`, an installed Firefox.
+
 ## How it is put together
 
 | Folder | What is in it |

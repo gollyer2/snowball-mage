@@ -1,6 +1,7 @@
 # The itch.io page
 
-Everything to paste, in the order the itch.io form asks for it.
+Everything to paste, in the order the itch.io form asks for it. The zip and the pictures lie in `release/`, which is not part of
+the repository.
 
 | Field | Value |
 |---|---|
@@ -62,7 +63,7 @@ from far enough away, is a snowball too. If you jump from high enough, so are yo
 | Left mouse | Throw a snowball. Hold to pack a big one; it stays over your head when you let go |
 | Mouse wheel | Wind up and hurl the big one. With empty hands: choose a spell |
 | Right mouse or Q | Pack the chosen spell the same way |
-| 1 to 9 | Choose a spell |
+| 1 to 9, then 0 - = [ | Choose a spell |
 | G | Your legendary snowball, once you have won it |
 | Space | Jump, and again in the air |
 | Shift | A quick step through the snow. Hold it to skate |
@@ -96,6 +97,6 @@ Omnibus-Type (SIL Open Font License).
 ## Before sending it in
 
 1. Open the page in a private window and play for a minute.
-2. Submit it at <https://itch.io/jam/wintergenjam2026> before **24 December 2026, 15:00**. itch.io shows the
+2. Submit it at <https://itch.io/jam/wintergenjam2026> before **24 December 2026, 15:00 UTC**. itch.io shows the
    time that counts at the top of the jam page.
 3. If the work goes up on hypolayer too, put the address of its repository on the page.
