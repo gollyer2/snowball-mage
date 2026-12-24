@@ -15,12 +15,14 @@ import { floorAt, heightAt } from '../world/height.js';
 import { K } from './kinds.js';
 import { facing } from './windows.js';
 
-export const BEATS = { flake: 0, land: 1.0, crease: 1.2, rise: 1.9, days: 4.0, moments: 6.6, strike: 7.75, away: 8.0, past: 8.36, note: 8.95, drop: 9.62, open: 9.85, flat: 11.41, down: 12.35, end: 13.15 };
+export const BEATS = { flake: 0, land: 1.0, crease: 1.2, rise: 1.9, days: 4.0, moments: 6.6, first: 7.55, turn: 9.25, strike: 10.35, away: 11.0, past: 11.36, note: 11.95, drop: 12.62, open: 12.85, flat: 14.41, down: 15.35, end: 16.15 }; // first: they strike him one by one; turn: time runs back; strike: all of them at once
 const DAYS = [0, 0.72, 1.32, 1.8, 2.18, 2.6]; // when each of the five winters begins
 const FAR = 45, HEAPS = 45, IMAGES = 6, SMALL = 9, RING = 14, KEPT = 24, BALL = 0.38; // BALL: the world in his hand, metres
 const ORDER = [K.snow, K.ice, K.glacier, K.zero, K.moon, K.hole, K.frostfire, K.shock, K.fire, K.comet, K.ember]; // the string of pearls, from white to red
 // The line each kind draws when it strikes: its own colour, deep enough to be seen against all that white.
 const COLD = [0.18, 0.52, 1.1], HOT = [1.35, 0.36, 0.05], TRACK = { [K.snow]: [0.34, 0.60, 1.05], [K.ice]: COLD, [K.glacier]: COLD, [K.zero]: [0.22, 0.75, 1.15], [K.moon]: [0.50, 0.58, 0.80], [K.hole]: [0.07, 0.07, 0.24], [K.frostfire]: [0.06, 0.26, 1.2], [K.shock]: [1.25, 0.42, 0.22], [K.fire]: HOT, [K.comet]: [1.4, 0.52, 0.10], [K.ember]: HOT };
+// The order in which they strike him the first time, from the lightest to the heaviest, and what is always among them, whatever was thrown.
+const BLOWS = [K.snow, K.ember, K.ice, K.fire, K.shock, K.frostfire, K.glacier, K.comet, K.zero, K.hole, K.moon], ALWAYS = [K.ice, K.fire, K.shock, K.frostfire, K.glacier, K.comet, K.zero, K.hole, K.moon], BIG = { [K.moon]: 1.55, [K.hole]: 1.4, [K.comet]: 1.4, [K.zero]: 1.35 }, MORE = [K.snow, K.ember, K.frostfire, K.shock, K.fire];
 const over = (a, b, t) => clamp01((t - a) / (b - a));
 
 // The portrait in the dark: from where round him (rad, from his front to his left) · how near · how high the eye and what it looks at · how far before him the middle of the picture is.
@@ -72,11 +74,12 @@ export class Worldfold {
     this.at(B.crease, 'crease', () => this.say('crease', B.crease)); if (t > B.crease && t < B.away) F.creases(over(B.crease, B.rise + 0.05, t));
     this.at(B.rise, 'rise', () => { this.say('rise', B.rise); g.camera.add(0.22); }); if (t > B.rise && t < B.away) F.shut(over(B.rise, B.days + 0.1, t));
     this.at(B.days, 'days', () => this.say('days', B.days)); if (t > B.days - 0.15 && t < B.moments + 0.3) W.run(over(B.days, B.moments, t));
-    if (t > B.days) this.winters(t - B.days);
-    if (t > B.moments - 0.12 && t < B.away + 0.8) W.still(over(B.moments - 0.12, B.moments + 0.25, t));
+    const ago = smooth(B.turn, B.turn + 0.62, t) * (1 - smooth(B.strike - 0.34, B.strike - 0.02, t)); // when time turns the five winters run off him again, and at the blow they are all back
+    if (t > B.days) this.winters(ago > 0 ? (B.moments - B.days) * (1 - 0.92 * ago) : t - B.days);
+    if (t > B.moments - 0.12 && t < B.away + 0.8) { if (ago > 0) W.run(1 - 0.92 * ago); else W.still(t < B.turn ? over(B.moments - 0.12, B.moments + 0.25, t) : over(B.strike - 0.02, B.strike + 0.06, t)); }
     this.at(B.days + 0.1, 'wings', () => this.wings()); if (t > B.days + 1.2 && t < B.strike + 0.1) g.windows.open(over(B.days + 1.2, B.moments - 0.12, t));
     this.lights.length = 0; if (t > B.moments - 0.1 && t < B.past + 0.3) this.moments(t, dt); for (const l of this.lights) L.push(l);
-    this.at(B.away, 'away', () => this.say('away', B.away)); if (t > B.away && t < B.open + 0.02) this.away(t, dt);
+    this.at(B.away, 'away', () => this.say('away', B.away)); if (t > B.away && t < B.open + 0.02) this.away(t, dt); this.at(B.turn, 'turn', () => { g.sound.play('rewind', { v: 1, clear: true }); g.camera.punch(5); g.fx.wave(this.him ? this.him.at('Belly', 0, 2.2, 0.5) : [this.x, this.y + 2, this.z], 70, 1.6, 0.8); });
     if (t > B.past - 0.02) W.dark(t < B.open ? over(B.past - 0.015, B.past + 0.1, t) : 1 - over(B.open, B.open + 0.5, t));
     if (t > B.open + 0.02) this.open(t, dt);
     this.pose(); this.eye(t); if (this.holds && t < B.open + 0.4) for (const o of g.balls.extra) if (o !== this.o && o === g.powers.third?.b) o.r = 0.001;
@@ -115,12 +118,14 @@ export class Worldfold {
   // Which snowballs come back: one of every kind that was thrown, then the latest of them, sorted from white to red like pearls. Where
   // fewer were thrown than make a ring, plain ones fill it up. Each has its own window, and the place on the ring that lies nearest to it.
   string() {
-    const { g } = this, X = g.balls.extra, all = this.thrown.slice().reverse(), l = []; for (const q of all) if (!l.some((o) => o.kind === q.kind) && l.length < RING) l.push(q); for (const q of all) if (l.length < RING && !l.includes(q)) l.push(q); while (l.length < RING) l.push({ kind: K.snow, r: 0.3 + Math.random() * 0.6 });
+    const { g } = this, X = g.balls.extra, all = this.thrown.slice().reverse(), l = []; for (const q of all) if (!l.some((o) => o.kind === q.kind) && l.length < RING) l.push(q); for (const kind of ALWAYS) if (!l.some((o) => o.kind === kind)) { if (l.length >= RING) l.splice(l.findIndex((o) => !ALWAYS.includes(o.kind)), 1); l.push({ kind, r: 1 }); } for (const q of all) if (l.length < RING && !l.includes(q) && q.kind !== K.snow) l.push(q); for (let i = 0; l.length < RING; i++) l.push({ kind: MORE[i % MORE.length], r: 0.5 + Math.random() * 0.5 });
     l.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || a.r - b.r); const w = g.windows.list, half = RING / 2, V = this.V;
     this.balls = l.map((q, i) => { // 0 at the lower left, round over the top, the last at the lower right
-      const left = i < half, j = left ? i : RING - 1 - i, o0 = w.find((o) => o.seat === (left ? 1 : -1) * (j + 1)), from = o0 ? o0.p : [V.m[0], V.m[1] + 3, V.m[2]], r = clamp(1.22 + 0.34 * Math.sqrt(q.r), 1.3, 1.66) * V.s, o = { x: from[0], y: from[1], z: from[2], r: 0.01, q: [0, 0, 0, 1], kind: q.kind, seed: Math.random(), hot: 0.6, raw: 0 };
+      const left = i < half, j = left ? i : RING - 1 - i, o0 = w.find((o) => o.seat === (left ? 1 : -1) * (j + 1)), from = o0 ? o0.p : [V.m[0], V.m[1] + 3, V.m[2]], r = clamp(1.22 + 0.34 * Math.sqrt(q.r), 1.3, 1.66) * V.s * (BIG[q.kind] || 1.15), o = { x: from[0], y: from[1], z: from[2], r: 0.01, q: [0, 0, 0, 1], kind: q.kind, seed: Math.random(), hot: 0.6, raw: 0 };
       X.push(o); return { o, r, from: [...from], i, wait: (half - 1 - j) * 0.04, u: 0, seat: 0.46 + (i / (RING - 1)) * (TAU - 0.92), spin: 1.2 + Math.random(), ax: Math.random() * TAU, tail: [...from], c: TRACK[q.kind] || TRACK[0], p: [...from] };
     });
+    // One by one, faster and faster; and when time runs back they leave him the other way round.
+    [...this.balls].sort((a, b) => BLOWS.indexOf(a.o.kind) - BLOWS.indexOf(b.o.kind)).forEach((q, i) => { const n = RING - 1; q.go = BEATS.first + 1.3 * (i / n) ** 0.72; q.home = BEATS.turn + 0.03 * (n - i); });
   }
   // A place on the ring round him, open below by a little, so that he stands free in it. It stands upright before the eye, leaning back, its lower edge beside his feet and its upper one behind and over him.
   slot(a, R, out) { const V = this.hall || this.V, c = -Math.sin(a) * R, s = -Math.cos(a) * R, L = 0.44; out[0] = V.m[0] + V.r[0] * c + V.f[0] * s * L; out[2] = V.m[2] + V.r[1] * c + V.f[1] * s * L; out[1] = V.m[1] + s * 0.898; return out; }
@@ -166,30 +171,49 @@ export class Worldfold {
     // His own last seconds, in a half circle behind him, one after the other, each looking at the one who struck him.
     if (b) for (let i = 0; i < this.images; i++) {
       const j = i >> 1, L = i % 2 ? 1 : -1, p = this.spot(L * [0.235, 0.46, 0.70][j], 0, Math.max(V.D, 31) + [10, 3, -5][j]), k = over(i * 0.09, i * 0.09 + 0.42, u), y = floorAt(H, p[0], p[2]) - 0.05, dx = p[0] - this.x, dz = p[2] - this.z, l = Math.hypot(dx, dz) || 1;
-      this.past.show(i, p[0], y, p[2], Math.atan2(V.e[0] - p[0], V.e[2] - p[2]) - L * [0.10, 0.28, 0.42][j], 1 - (1 - k) ** 2, 1, Math.exp(-u * 3 + i * 0.25) * 0.3 + breath * 0.5 * (burst ? Math.exp(-gone * 4) : 1), burst, burst ? [(dx / l) * 1.6, 0.5, (dz / l) * 1.6] : null, 0, [1.12, 1.2, 1.22][j] * clamp(V.D / 36, 1, 1.4));
+      this.past.show(i, p[0], y, p[2], Math.atan2(V.e[0] - p[0], V.e[2] - p[2]) - L * [0.10, 0.28, 0.42][j], 1 - (1 - k) ** 2, 1, Math.exp(-u * 3 + i * 0.25) * 0.3 + breath * 0.5 * (burst ? Math.exp(-gone * 4) : 1), burst || this.broke(i, t), burst || this.broke(i, t) ? [(dx / l) * 1.6, 0.5, (dz / l) * 1.6] : null, 0, [1.12, 1.2, 1.22][j] * clamp(V.D / 36, 1, 1.4));
       this.lights.push([p[0] - V.f[0] * 3, y + 1.5, p[2] - V.f[1] * 3, 10, 0.75 * k * lit, 1.25 * k * lit, 2 * k * lit]);
     }
     if (b && burst) this.past.show(IMAGES, b.x, b.y + b.hop, b.z, b.yaw, 1, 1, 0.5 * Math.exp(-gone * 4), burst, null, 0.16);
     this.glass.forEach((q, i) => this.small.show(i, q.x, q.y, q.z, q.yaw, 1 - (1 - over(i * 0.05, i * 0.05 + 0.35, u)) ** 2, 1, breath * 0.6, burst, burst ? q.push : null, 0, 3.3)); // the ice has grown on them for five winters: larger than they were
     if (this.done.struck) this.lights.push([mid[0], mid[1] + 1, mid[2], 46, 10 * Math.exp(-gone * 7), 13 * Math.exp(-gone * 7), 18 * Math.exp(-gone * 7)]);
     // Out of its window, on a bow to its place; there it hangs. Then all of them in the same instant.
-    const hit = over(B.strike, B.strike + 0.12, t), still = smooth(0.35, 0.75, u) * (1 - smooth(B.strike - 0.3, B.strike, t)), p = this.p || (this.p = [0, 0, 0]); X.begin(); const turn = -0.34 * Math.exp(-(u + 0.1) * 2.5) - 0.045 * (1.15 - u); // it turns into its place, and at the blow two of them stand left and right before his feet
+    const hit = over(B.strike, B.strike + 0.12, t), still = smooth(0.35, 0.75, u) * (1 - smooth(B.strike - 0.3, B.strike, t)), p = this.p || (this.p = [0, 0, 0]); X.begin(); const turn = -0.34 * Math.exp(-(u + 0.1) * 2.5) - 0.045 * (1.15 - Math.min(u, 1.15)); // it turns into its place, and at the blow two of them stand left and right before his feet
     for (const q of this.balls) {
       const { o, from } = q, k = over(q.wait, q.wait + 0.42, u + 0.06); this.slot(q.seat + turn, V.R * (1 + breath * 0.07), p); const way = [lerp(from[0], p[0], 0.42) - V.f[0] * 5 * V.s, Math.max(from[1], p[1]) + 1.5, lerp(from[2], p[2], 0.42) - V.f[1] * 5 * V.s], bow = (e, j) => (1 - e) * (1 - e) * from[j] + 2 * e * (1 - e) * way[j] + e * e * p[j], e = 1 - (1 - k) ** 2.2, was = 1 - (1 - Math.max(0, k - 0.30)) ** 2.2;
       let x = bow(e, 0), y = bow(e, 1), z = bow(e, 2); const c = q.c;
       if (k > 0 && k < 1) { const m = (e + was) / 2, M = [0, 1, 2].map((j) => 2 * bow(m, j) - (bow(was, j) + [x, y, z][j]) / 2); X.add([bow(was, 0), bow(was, 1), bow(was, 2)], M, [x, y, z], q.r * 0.62 * smooth(0, 0.3, k), 0.8 * (1 - smooth(0.7, 1, k)), c); }
+      if (t > q.go && t < B.strike) { // the first time: each for itself, into him and, when time turns, out of him again
+        const s = [x, y, z], back = t > B.turn, w = (a) => (back ? 1 - smooth(q.home, q.home + 0.5, a) : over(q.go, q.go + 0.17, a) ** 2), at = (f) => s.map((v, j) => lerp(v, mid[j], f * 0.92)), h = w(t), l = w(t - (back ? 0.09 : 0.06)); [x, y, z] = at(h);
+        if (Math.abs(h - l) > 0.004) X.add(at(l), at((h + l) / 2), [x, y, z], q.r * 0.85, 1, c);
+        if (!back && h >= 1 && !q.hit) { q.hit = true; this.blow(q, mid); }
+        if (q.hit && h > 0.97) q.in = true; else q.in = false;
+      }
       if (hit > 0 || this.done.struck) {
         const s = [x, y, z], at = (w) => s.map((v, j) => lerp(v, mid[j], w * 0.90)), w = this.done.struck ? 1 : hit * hit, tail = clamp01((t - B.strike - 0.055) / 0.15) ** 1.4, a = at(tail), h = at(w), l = q.shown || a; q.shown = this.done.struck ? h : [...h]; [x, y, z] = h; X.add(a, a.map((v, j) => (v + l[j]) / 2), l, q.r * 0.85, 1 - smooth(0.55, 1, tail), c); // l: where the ball is drawn in this picture, one behind
       }
-      if (this.done.struck) continue; o.x = x; o.y = y; o.z = z; o.r = q.r * smooth(0, 0.45, k); q.u += dt * q.spin * (1 - 0.8 * still + breath * 4); const s = Math.sin(q.u / 2); o.q = [Math.sin(q.ax) * s, 0.8 * s, Math.cos(q.ax) * s, Math.cos(q.u / 2)]; const l = Math.hypot(...o.q); for (let j = 0; j < 4; j++) o.q[j] /= l; o.hot = 0.6 + breath * 0.6;
+      if (this.done.struck) continue; o.x = x; o.y = y; o.z = z; o.r = t < B.strike && q.in ? 0.001 : q.r * smooth(0, 0.45, k); q.u += dt * q.spin * (t > B.turn && t < B.strike - 0.3 ? -3 : 1) * (1 - 0.8 * still + breath * 4); const s = Math.sin(q.u / 2); o.q = [Math.sin(q.ax) * s, 0.8 * s, Math.cos(q.ax) * s, Math.cos(q.u / 2)]; const l = Math.hypot(...o.q); for (let j = 0; j < 4; j++) o.q[j] /= l; o.hot = 0.6 + breath * 0.6;
     }
+    for (const q of this.balls) if (q.lit) { const a = t - q.lit; if (a < 0.6) this.blaze(q.at, a * (this.done.struck ? 1 : 1.7), q.c.map((v) => v * 1.9 + 0.12), (this.done.struck ? 0.95 : 0.42 * (BIG[q.o.kind] || 0.85)), this.done.struck ? q.go * 9 : q.u); }
     if (this.done.struck) this.blaze(mid, gone); X.end(); if (hit >= 1 && !this.done.struck) { this.done.struck = true; this.mid = mid; this.strike(mid); }
     this.dim = this.done.struck ? 0.26 * (1 - smooth(0.02, 0.26, gone)) : 0.26 * smooth(B.strike - 0.5, B.strike - 0.05, t); // before the blow the hall holds its breath once more
   }
+  // How long ago the image i of him broke, 0 as long as it is whole. When time turns the splinters find together again.
+  broke(i, t) { const B = BEATS, a = B.first + 0.3 + i * 0.2; if (t < a || t >= B.strike) return 0; return t < B.turn ? t - a : (B.turn - a) * (1 - smooth(B.turn, B.turn + 0.65, t)); }
+  // One of them strikes him, and each does it in its own way.
+  blow(q, mid) {
+    const { g } = this, H = g.impacts, { o, c } = q, kind = o.kind, cold = [K.ice, K.glacier, K.zero].includes(kind), hot = [K.fire, K.comet, K.ember, K.shock].includes(kind), n = this.balls.filter((x) => x.hit).length, k = 0.55 + (0.45 * n) / RING, s = this.hall.s, big = BIG[kind] || 1;
+    const d = [q.p[0] - mid[0], 0.5, q.p[2] - mid[2]], l = Math.hypot(...d) || 1; for (let i = 0; i < 3; i++) d[i] = d[i] / l; const P = [mid[0] + d[0] * 2.2, mid[1] + (Math.random() - 0.3) * 2.4, mid[2] + d[2] * 2.2];
+    q.lit = this.t; q.at = P; g.shells.burst(P, { r: q.r * 0.9, q: o.q, seed: o.seed, kind, k: 9, d, floor: this.y, life: 0.9, hot: 1, heat: 1.2 });
+    H.star(P, c.map((v) => v * 1.6 + 0.15), 4.2 * s * k * big, 0.42); H.fx.flash(P, c.map((v) => v * 16 * k), 26 * big, 0.4); if (g.parts.quality > 0.4) H.shards(P, 12 * k, 11, 0.3, { d });
+    H.surge([this.x, this.y, this.z], { from: 3, R: (14 + n * 1.3) * big, h: (0.5 + n * 0.05) * big, T: 0.75, n: 90, kind: hot || kind === K.frostfire ? 1 : cold ? 2 : kind === K.hole ? 3 : 0 });
+    g.camera.add(0.2 + 0.25 * k * big); g.camera.punch(-1.6 * k * big); if (this.him) this.him.flash = 0.55; g.sound.play(hot ? 'explode' : cold ? 'ice_break' : 'boss_slam', { v: 0.55 + 0.35 * k, rate: 0.8 + n * 0.035, clear: true });
+    if (big > 1.2) g.fx.wave(mid, 40, 0.9, 0.4);
+  }
   // The light of the blow: a star with six points like the one overhead, white, right on him. It is there at once and goes out slowly.
-  blaze(mid, u) {
-    const c = this.g.engine.cam, e = c.matrixWorld.elements, V = this.hall || this.V, k = Math.exp(-u * 5.5), w = V.D * V.T; if (k < 0.02) return; const l = (0.62 + 0.38 * smooth(0, 0.07, u)) * w; const near = [0, 1, 2].map((i) => mid[i] + (e[12 + i] - mid[i]) * 0.16);
-    for (let i = 0; i < 12; i++) { const a = (i * TAU) / 12 + Math.PI / 2, long = i % 2 === 0 ? 1 : 0.42, L = l * long * (i === 0 ? 1.15 : 1), x = Math.cos(a) * L, y = Math.sin(a) * L, tip = [0, 1, 2].map((j) => near[j] + e[j] * x + e[4 + j] * y); this.tracks.add(tip, tip.map((v, j) => (v + near[j]) / 2), near, w * (long === 1 ? 0.052 : 0.036) * (0.5 + 0.5 * k), Math.min(1, k * 1.25), [1.1, 1.5, 2.2]); }
+  blaze(mid, u, c0 = [1.1, 1.5, 2.2], size = 1, roll = 0) { // c0, size, roll: each single blow has a smaller one in its own colour
+    const c = this.g.engine.cam, e = c.matrixWorld.elements, V = this.hall || this.V, k = Math.exp(-u * 3.4), w = V.D * V.T * size; if (k < 0.02) return; const l = (0.72 + 0.5 * smooth(0, 0.12, u)) * w; const near = [0, 1, 2].map((i) => mid[i] + (e[12 + i] - mid[i]) * 0.16);
+    for (let i = 0; i < 12; i += size < 1 ? 2 : 1) { const a = (i * TAU) / 12 + Math.PI / 2 + roll, long = i % 2 === 0 ? 1 : 0.42, L = l * long * (i === 0 ? 1.15 : 1), x = Math.cos(a) * L, y = Math.sin(a) * L, tip = [0, 1, 2].map((j) => near[j] + e[j] * x + e[4 + j] * y); this.tracks.add(tip, tip.map((v, j) => (v + near[j]) / 2), near, w * (long === 1 ? 0.052 : 0.036) * (0.5 + 0.5 * k), Math.min(1, k * 1.25), c0); }
   }
   // Without him it is the small ones who stand there, clear as glass.
   freeze() {
@@ -199,13 +223,13 @@ export class Worldfold {
   // All of them in the same instant: he, and every moment of him, break into large clear splinters, and time holds these in the air. Through
   // the snow under him a ring runs out. No cloud.
   strike(mid) {
-    const { g } = this, b = this.him, seen = new Set(), at = [this.x, this.y, this.z]; this.say('strike');
+    const { g } = this, b = this.him, seen = new Set(), at = [this.x, this.y, this.z]; this.say('strike'); for (const q of this.balls) { q.lit = this.t; q.at = mid; }
     if (b) this.past.take(IMAGES, b.a);
     for (const { o } of this.balls) {
-      if (seen.size >= 5 || seen.has(o.kind)) continue; seen.add(o.kind); const d = [o.x - mid[0], 0.6, o.z - mid[2]], l = Math.hypot(...d) || 1; d.forEach((v, i) => { d[i] = v / l; }); g.shells.burst([o.x, o.y, o.z], { r: o.r * 0.9, q: o.q, seed: o.seed, kind: o.kind, k: 11, d, floor: this.y, life: 0.9, hot: 1, heat: 1.2 });
+      if (seen.size >= 9 || seen.has(o.kind)) continue; seen.add(o.kind); const d = [o.x - mid[0], 0.6, o.z - mid[2]], l = Math.hypot(...d) || 1; d.forEach((v, i) => { d[i] = v / l; }); g.shells.burst([o.x, o.y, o.z], { r: o.r * 0.9, q: o.q, seed: o.seed, kind: o.kind, k: 11, d, floor: this.y, life: 0.9, hot: 1, heat: 1.2 });
     }
-    g.impacts.surge(at, { from: b ? 5 : 1.5, R: Math.min(this.r - 2, 36), h: 1.5, T: 1.15, n: 260, size: 1.1 }); g.impacts.surge(at, { from: b ? 4 : 1, R: Math.min(this.r - 6, 24), h: 0.7, T: 1.3, n: 0, wait: 0.12 });
-    this.sweep(true); g.flash(0.24); g.impacts.star(mid, [0.8, 1, 1.35], 7 * this.hall.s, 0.5); g.camera.add(0.7); g.camera.punch(-6); g.fx.wave(mid, 60, 1.7, 0.5); g.windows.shut(); if (b) b.flash = 0.8;
+    g.impacts.surge(at, { from: b ? 5 : 1.5, R: Math.min(this.r - 2, 42), h: 3.4, T: 1.3, n: 420, size: 1.5 }); g.sound.play('boss_slam', { v: 1, rate: 0.62, clear: true }); g.impacts.surge(at, { from: b ? 4 : 1, R: Math.min(this.r - 6, 24), h: 0.7, T: 1.3, n: 0, wait: 0.12 });
+    this.sweep(true); g.flash(0.42); g.impacts.star(mid, [0.8, 1, 1.35], 12 * this.hall.s, 0.75); g.camera.add(1); g.camera.punch(-9); g.fx.wave(mid, 80, 2.4, 0.7); g.windows.shut(); if (b) b.flash = 0.8;
   }
   sweep(tracks) { const X = this.g.balls.extra; for (const q of this.balls) { const i = X.indexOf(q.o); if (i >= 0) X.splice(i, 1); } if (!tracks) this.balls = []; } // tracks: the balls are gone, the lines they drew are still there
 
@@ -221,7 +245,7 @@ export class Worldfold {
     const { g } = this, B = BEATS, m = g.mage; if (t > B.past) { m.aimT = 0; m.face = this.a + Math.PI; if (!this.done.dark) { m.yaw = m.face; m.twist = m.pitch = 0; this.hand = null; } this.serve(1 - smooth(B.drop - 0.02, B.drop + 0.12, t)); } // behind the white he turns to the middle of the valley
     const h = this.palm(dt), pl = g.pl, out = t > B.past, f = this.foot || (this.foot = [0, 0, 0]);
     this.at(B.away + 0.05, 'hold', () => { g.mage.act('Halt', { from: 0, len: 0.9 }); }); const hd = g.mage.shot; if (hd?.name === 'Halt' && t < B.drop - 0.03) hd.t = Math.min(hd.t, 0.29); // the open hand stays under it until he lets it fall
-    if (t < B.drop) g.fold.away(over(B.away, 8.72, t), h, out); if (out) g.white = 0; else this.shutEye(t); // behind the white paper the eye is already somewhere else
+    if (t < B.drop) g.fold.away(over(B.away, B.away + 0.72, t), h, out); if (out) g.white = 0; else this.shutEye(t); // behind the white paper the eye is already somewhere else
     this.at(B.past, 'dark', () => { g.physics.send({ t: 'foldDark' }); g.shells.clear(); g.parts.clear(); g.blast.clear(); g.fx.clear(); }); // whatever was still in the air is outside of the world now
     if (out) {
       this.at(0, 'ball', () => { this.o = { x: h[0], y: h[1], z: h[2], r: BALL, q: [0, 0, 0, 1], kind: K.fold, seed: 0.37, hot: 1, raw: 0, wide: 0.6, lit: 1 }; g.balls.extra.push(this.o); }); const o = this.o, u = t - B.past, c = g.engine.cam.position, k = over(0, B.open - B.past, u);
@@ -292,7 +316,15 @@ export class Worldfold {
     for (let j = 0; j < 46 * q.quality; j++) { const w = a + (Math.random() - 0.5) * 1.05, R = this.r * (0.75 + Math.random() * 0.4), x = this.x + Math.sin(w) * R, z = this.z + Math.cos(w) * R, v = 3 + Math.random() * 6; q.bit(q.lump, 0, x, heightAt(H, x, z) + 0.1, z, -Math.sin(w) * v, 1.5 + Math.random() * 4, -Math.cos(w) * v, 0.04 + Math.random() * 0.12, 1.5); }
   }
   // The valley lies flat again. Time goes on, and only now is it told to him what these five winters have cost.
-  free() { const { g } = this, b = this.him; g.physics.send({ t: 'foldEnd', far: this.r + HEAPS }); if (b && g.boss.on) b.foldEnd(); }
+  free() { const { g } = this, b = this.him; g.physics.send({ t: 'foldEnd', far: this.r + HEAPS }); if (b && g.boss.on) b.foldEnd(); this.quake(); }
+  // What five winters weigh, all at once: a wave as high as a house runs out from the middle, and the walls that stand in its way go with it.
+  quake() {
+    const { g } = this, H = g.impacts, at = [this.x, this.y, this.z], far = Math.min(this.r + 6, 62), V = 48;
+    H.surge(at, { from: 3, R: far, h: 5.2, T: 1.7, n: 900, size: 2 }); H.surge(at, { from: 2, R: far * 0.7, h: 2.6, T: 1.5, n: 260, size: 1.4, wait: 0.16 }); H.star([at[0], at[1] + 3, at[2]], [0.8, 1, 1.35], 15, 0.7); g.fx.wave(at, 90, 2.4, 1); g.flash(0.3); g.camera.add(1); g.camera.punch(-7);
+    g.sound.play('boss_slam', { v: 1, rate: 0.5, clear: true }); g.sound.play('explode', { v: 1, rate: 0.6, clear: true });
+    const near = g.world.structs.filter((s) => s.count > 60).map((s) => ({ s, d: Math.hypot(s.x - at[0], s.z - at[2]) })).filter((q) => q.d < far - 4).sort((a, b) => a.d - b.d).slice(0, 3);
+    for (const { s, d } of near) H.later(0.1 + d / V, () => { const y = heightAt(g.world.H, s.x, s.z), k = Math.max(d, 1); g.physics.send({ t: 'blast', x: s.x - ((s.x - at[0]) / k) * 2.5, y: y + 1.6, z: s.z - ((s.z - at[2]) / k) * 2.5, r: 8.5, power: 34 }); H.surge([s.x, y, s.z], { from: 3, R: 13, h: 1.6, T: 0.9, n: 160 }); H.spout([s.x, y + 1, s.z], 22, 11, 0.3); g.camera.add(0.4); });
+  }
   finish() {
     const { g } = this; this.on = this.flows = this.holds = false; this.years = 0; this.after = 4.5; g.fx.fall.still = !!g.stopped; // and the snow falls again
     g.fold.back(1); g.fold.star(1); g.winters.end(1); g.fold.onLand = null; g.sound.hush?.(0); g.windows.clear(); this.past.hide(); this.small.hide(); this.glass = []; this.flake.hide(); this.drop(); this.dark(); this.sweep(); this.thrown = [];

@@ -99,7 +99,7 @@ export class Moments {
 }
 
 // Lines that something fast leaves in the air: thin and clear, broad where it is now and nothing where it came from. Told anew in every picture.
-const MOST = 32;
+const MOST = 96;
 export class Tracks {
   constructor(engine) {
     const g = (this.g = new THREE.InstancedBufferGeometry()), pos = [], ix = [], N = 14; for (let i = 0; i <= N; i++) pos.push(i / N, -1, 0, i / N, 1, 0); for (let i = 0; i < N; i++) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);

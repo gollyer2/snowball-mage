@@ -78,7 +78,7 @@ export class Leaps {
     for (let i = 0; i < 20 * q; i++) { const a = R() * TAU, c = Math.cos(a), k = Math.sin(a), u = 5 + R() * 6; p.dot(S.crystal, x + c * 0.4, y + 0.03, z + k * 0.4, c * u, 0.2 + R() * 1.2, k * u, 0.35 + R() * 0.5, 0.085, 0.015, SHINE, { drag: 3.4, pull: 1.4 }); }
     this.stir(x, y - 0.1, z, 1, 18, 0.4); this.air(x, y, z, vx * 0.8, 10, vz * 0.8, 16);
     this.wound = { t: g.clock, a: R() * TAU };
-    if (v > 3.5) m.flip(this.ahead(vx, vz), 0.52); else { m.act('Twirl'); m.spin = TAU * 0.98; }
+    if (v > 3.5) m.flip(this.ahead(vx, vz), 0.52); else m.jumpT = 0; // straight up: a second push, no turn
     m.shake(0.5); m.cloth?.push(0, -4, 0); this.cam.punch(1.1); this.cam.shove(0, -1.5, 0);
     s.play('twirl', { v: 0.6, clear: true }); s.play('freeze', { v: 0.4, rate: 1.55, clear: true }); s.play('jump', { v: 0.35, rate: 1.22 });
   }
@@ -132,7 +132,7 @@ export class Leaps {
   off(e) {
     const { s, m } = this, [x, y, z] = e.p, [vx, vz] = e.d || [0, 0], v = Math.hypot(vx, vz);
     m.hop = null; this.top(x, y, z, vx * 0.6, vz * 0.6, e.off, 1.2); this.air(x, y, z, vx * 0.8, 10, vz * 0.8, 16);
-    if (v > 2.5) m.flip(this.ahead(vx, vz), 0.56); else { m.act('Twirl'); m.spin = TAU * 0.98; }
+    if (v > 2.5) m.flip(this.ahead(vx, vz), 0.56); else m.jumpT = 0; // straight up: a second push, no turn
     m.cloth?.push(0, -6, 0); this.cam.shove(0, -1.6, 0); s.play('jump', { v: 0.55, rate: 0.95 }); s.play('twirl', { v: 0.4 }); s.play('hit_snow', { v: 0.3, rate: 1.1 });
   }
   // Thrown off it.
