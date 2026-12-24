@@ -181,12 +181,13 @@ export class Ui {
   }
 
   open(v) {
-    const g = this.g, was = this.view; this.view = v; this.choose(null);
+    const g = this.g, was = this.view; if (v === 'play' && this.unready()) { if (!g.engine.rush) this.ready(true).then(() => this.back()); return; }
+    this.view = v; this.choose(null);
     for (const k in this.pages) this.pages[k].classList.toggle('on', k === v);
     this.hud.classList.toggle('off', v !== 'play');
     g.input.active = v === 'play' || !!LEAF[v]; if (v === 'mage') g.portrait?.open(); else g.portrait?.close();
     if (v === 'play') { g.paused = false; g.playing = !g.story?.over; g.input.lock(); } else if (v !== 'title' && v !== 'load') { g.playing = false; g.paused = v !== 'end'; g.spells.drop(); g.input.keys.clear(); }
-    if (v !== 'play' && !LEAF[v]) g.input.unlock();
+    if (v !== 'play' && v !== 'load' && !LEAF[v]) g.input.unlock();
     this.cur.classList.toggle('on', !!LEAF[v] && g.input.locked);
     if (LEAF[v]) { this.leaf = v; if (v === 'tree') { this.showTree(); this.seen.tab = true; } else { this.showMage(); this.seen.tabM = true; } this.reel(Object.keys(v === 'tree' ? NODES : SKILLS)); if (!LEAF[was]) { this.cx = PAGE.wide / 2; this.cy = innerHeight * (v === 'tree' ? 0.5 : 0.8); this.cur.style.transform = `translate(${this.cx}px,${this.cy}px)`; } }
     this.roll(); if (v === 'end') this.ending();
@@ -243,6 +244,16 @@ export class Ui {
     this.open(what);
   }
   async start(mode, left) { const g = this.g; g.input.active = true; g.input.lock(); this.starting = true; await g.story.begin(mode, left); this.starting = false; }
+  // The legendary snowball needs a second version of nearly everything there is to be drawn. Where a browser cannot build that beside
+  // the picture (engine.hurry), the loading page comes back for it once: when somebody reaches for the spell for the first time, or
+  // goes back into the valley where the crack is about to open.
+  async fold() {
+    const { input: i, spells: s } = this.g; await this.ready(false); await new Promise((ok) => setTimeout(ok, 80)); if (!this.back()) return;
+    if (i.keys.has('KeyG') || i.right) s.great(); else this.say(NODES.worldfold.name, 4, 'Hold <kbd>G</kbd>');
+  }
+  back() { const i = this.g.input, on = i.locked || i.free; this.open(on ? 'play' : 'pause'); return on; } // whoever let go of the mouse meanwhile finds the game waiting
+  unready() { const { engine: e, spells: s, story } = this.g; return !e.asks && !e.dark && story.mode === 'long' && s.ripe() && !s.know.has('worldfold'); }
+  async ready(all) { this.g.playing = false; this.g.input.lock(); const p = this.pages.load; if (!p.querySelector('.sub')) p.querySelector('.col').append(el('p', 'sub', 'Folding the legendary snowball')); this.open('load'); this.load(0); await this.g.engine.hurry(all, (k) => this.load(k)); }
 
   // The story says that play has begun.
   // While a scene plays there is nothing on the screen but its words.

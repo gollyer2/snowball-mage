@@ -50,6 +50,7 @@ export class Engine {
     this.r.info.autoReset = false;
     this.r.setPixelRatio(1);
     this.r.sortObjects = true;
+    this.asks = this.r.extensions.has('KHR_parallel_shader_compile'); // whether the browser says when a program is ready, and builds it beside the picture
     this.cam = new THREE.PerspectiveCamera(60, 1, 0.12, 2600);
     this.main = new THREE.Scene(); this.soft = new THREE.Scene(); this.over = new THREE.Scene(); this.shadows = new THREE.Scene();
     for (const s of [this.main, this.soft, this.over, this.shadows]) s.matrixWorldAutoUpdate = true;
@@ -140,12 +141,19 @@ export class Engine {
   // first all of it is handed to the driver, a little in every picture; then it is left alone, for asking before it is done would
   // hold everything up; then each is drawn once, as small as a point, folded and in the middle of the years, so that nothing is
   // left to be done in the great moment. ripe: the spell is ready. dark: the trial too, which comes after it (all: that one as well).
+  // Where the picture stands still for every program that is built (Firefox), none of that happens while somebody looks: hurry
+  // does all of it at once behind the loading page, the first time somebody reaches for the spell or for the trial (ui.fold, ui.open).
+  async hurry(all, tell = () => {}) {
+    const t0 = performance.now(), done = () => this.ripe && (this.dark || !all), whole = this.took * (all && !this.ripe ? 2.3 : 1.9) + 500; this.rush = true;
+    while (!done() && performance.now() - t0 < 90000) { this.brew(all); const k = (performance.now() - t0) / whole; tell(k < 0.8 ? k : 1 - 0.2 * Math.exp((0.8 - k) * 5)); await new Promise((ok) => setTimeout(ok, 15)); }
+    if (!done()) { this.ripe = this.dark = true; this.pot = null; } this.rush = false; this.hurried = performance.now() - t0;
+  }
   brew(all) {
     if (this.ripe && (this.dark || !all)) return;
     try { this.boil(); } catch (e) { console.error(e); if (this.ripe) this.dark = true; this.ripe = true; this.pot = null; this.r.setRenderTarget(null); } // rather one hitch later than no game at all
   }
   boil() {
-    const { r, post } = this, gl = r.getContext(), t0 = performance.now(), asks = r.extensions.has('KHR_parallel_shader_compile');
+    const { r, post, asks, rush } = this, gl = r.getContext(), t0 = performance.now();
     if (!this.pot) {
       const list = [], seen = new Map(), at = [[this.main, () => post.scene], [this.over, () => post.scene], [this.soft, () => post.soft], [this.shadows, () => this.c0.t, () => this.c0.cam]]; // asked for anew each time: another size or quality makes new ones
       for (const [s, t, c = () => this.cam] of at) s.traverse((o) => {
@@ -156,19 +164,19 @@ export class Engine {
     }
     const b = this.pot, { list } = b, set = (m, on) => { if (m.userData.late) return; if (on) m.defines.LIVE = 1; else delete m.defines.LIVE; m.needsUpdate = true; };
     if (b.step === 0) { const n = r.info.programs.length; // without that sign only one in every picture: the picture waits for each of them
-      while (b.i < list.length && performance.now() - t0 < 2.5 && (asks || r.info.programs.length === n)) { const q = list[b.i++], { o, m, s } = q, on = !!m.defines.LIVE; if (!on) set(m, true); r.setRenderTarget(q.t()); r.compile(o, q.c(), s); q.p = r.properties.get(m).currentProgram; if (!on) set(m, false); }
+      while (b.i < list.length && performance.now() - t0 < (rush ? 25 : 2.5) && (asks || rush || r.info.programs.length === n)) { const q = list[b.i++], { o, m, s } = q, on = !!m.defines.LIVE; if (!on) set(m, true); r.setRenderTarget(q.t()); r.compile(o, q.c(), s); q.p = r.properties.get(m).currentProgram; if (!on) set(m, false); }
       r.setRenderTarget(null); if (b.i >= list.length) { b.step = 1; b.t = t0; b.i = 0; if (!asks) { b.mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); } }
     } else if (b.step === 1) {
       // Firefox does not tell when they are done. A mark behind the last of them says that all have been read; what is still being
       // built then, side by side, takes about a third of the time that all of them took behind the loading page.
       if (b.mark && (gl.getSyncParameter(b.mark, gl.SYNC_STATUS) === gl.SIGNALED || t0 - b.t > 15000)) { gl.deleteSync(b.mark); b.mark = null; b.t = t0; }
-      if (asks ? list.every((q) => q.p?.isReady() ?? true) || t0 - b.t > 40000 : !b.mark && t0 - b.t > clamp(this.took * 0.35, 1500, 6000)) b.step = 2;
+      if (asks ? list.every((q) => q.p?.isReady() ?? true) || t0 - b.t > 40000 : !b.mark && (rush || t0 - b.t > clamp(this.took * 0.35, 1500, 6000))) b.step = 2;
     } else {
       const F = U.uFold.value, A = U.uFoldA.value, C = U.uFoldC.value, Y = U.uYear.value, N = U.uNight.value, was = [F, A, C, Y, N].map((v) => v.clone()), star = U.uStar.value.w, clear = r.autoClear;
       try {
         r.autoClear = false; A.w = 0.7; C.x = 90; C.y = 1; Y.x = 1; Y.y = 2.4; N.x = 0.5; if (!star) U.uStar.value.w = 80;
         const seen = (b.seen ||= new Set()), k = seen.size;
-        while (b.i < list.length && performance.now() - t0 < 3 && (asks || seen.size === k)) {
+        while (b.i < list.length && performance.now() - t0 < (rush ? 25 : 3) && (asks || rush || seen.size === k)) {
           const { o, m, s, t: to, c, p } = list[b.i++]; seen.add(p); const t = to(), on = !!m.defines.LIVE, g = o.geometry, n = g.instanceCount, v = o.visible, f = o.frustumCulled, V = t.viewport.clone(); if (!o.parent) continue;
           if (!on) set(m, true); o.visible = true; o.frustumCulled = false; if (g.isInstancedBufferGeometry && !(n > 0)) g.instanceCount = 1; t.viewport.set(0, 0, 1, 1); F.w = s === this.shadows ? 0 : 1;
           r.setRenderTarget(t); r.render(o, c());

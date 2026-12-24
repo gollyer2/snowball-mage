@@ -119,6 +119,7 @@ export class Spells {
     if (this.carry.on || this.flying) return;
     if (!id) { g.ui?.nudge('Your snowflake is empty. Press Tab to grow it.'); return; }
     if (this.cd[id] > 0 && !(id === 'breath' && g.stopped)) { g.sound.play('ui_back', { v: 0.3, clear: true }); g.ui?.notReady(id); return; }
+    if (id === 'worldfold' && !g.engine.ripe && !g.engine.asks && g.ui) { g.ui.fold(); return; } // the first time, and only where it could not be got ready beside the picture
     const n = NODES[id];
     if (n.kind !== undefined || SKY[id]) { this.held = 1e-4; this.holding = 'right'; this.casting = id; } else this.cast(id);
   }
@@ -240,7 +241,7 @@ export class Spells {
 
   update(dt) {
     const g = this.g;
-    for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt); if (!g.engine.ripe) this.cd.worldfold = Math.max(this.cd.worldfold || 0, g.engine.left); // not before it can be shown without a hitch
+    for (const k in this.cd) this.cd[k] = Math.max(0, this.cd[k] - dt); if (!g.engine.ripe && g.engine.asks) this.cd.worldfold = Math.max(this.cd.worldfold || 0, g.engine.left); // not before it can be shown without a hitch
     for (let i = this.wait.length - 1; i >= 0; i--) { const w = this.wait[i]; w.t -= dt; if (w.t <= 0) { this.wait.splice(i, 1); w.f(); } }
     this.release = Math.max(0, this.release - dt);
     this.forge.follow(dt);

@@ -238,7 +238,7 @@ export class Game {
   // ------------------------------------------------------------------------------------------ one frame
 
   frame(t) {
-    if (this.dark) { this.last = t; this.sound.update(0.016, this.engine.cam); return; }
+    if (this.dark || this.engine.rush) { this.last = t; this.sound.update(0.016, this.engine.cam); return; }
     const ms = t - this.last, begun = performance.now(); this.last = t;
     const dt = (this.dt = clamp(ms / 1000, 0, 0.05));
     this.time += dt;
@@ -279,7 +279,7 @@ export class Game {
 
     U.uSee.value.set(pl.x, pl.y + 1.15, pl.z, this.fly || (!this.portrait?.on && (camera.free || camera.mix > 0.02)) ? 0 : 1);
 
-    if (!this.playing || this.ui?.view !== 'play' || spells.know.has('worldfold') || spells.ripe()) e.brew(!this.playing || !spells.know.has('worldfold')); e.begin(); // whoever cannot throw it yet does not pay for it while playing
+    if (e.asks && (!this.playing || this.ui?.view !== 'play' || spells.know.has('worldfold') || spells.ripe())) e.brew(!this.playing || !spells.know.has('worldfold')); e.begin(); // whoever cannot throw it yet does not pay for it while playing
     const cp = e.cam.position, L = this.lamps;
     L.length = 0;
     this.powers?.before(dt * rate, L); this.echo?.update(dt * rate, L);

@@ -62,7 +62,7 @@ export class Blocks {
     this.cur = new Float32Array(n * 3);
     this.rad = new Float32Array(n);
     this.pending = [];
-    this.gone = new Map();
+    this.gone = new Map(); this.way = null;
     this.batches = [];
     this.gltf = gltf;
     this.trees = trees;
@@ -291,18 +291,23 @@ export class Blocks {
   }
 
   // How much of a tree is gone, 0 to 1, because it stands between the eye (E, d metres away) and the mage, or the eye is in
-  // it. It goes and comes back within a moment, as a whole, and never stays half there.
+  // it. It goes and comes back within a moment, as a whole, and never stays half there. Where something great is to be seen
+  // (way: from where, which way, how wide and how far), so does every tree that would take up much of that picture.
   aside(i, E, d, dt) {
-    const was = this.gone.get(i) || 0, S = U.uSee.value; if (!was && (d > 9 || S.w <= 0)) return 0;
+    const was = this.gone.get(i) || 0, S = U.uSee.value, W = this.way; if (!was && !W && (d > 9 || S.w <= 0)) return 0;
     let to = 0;
-    if (S.w > 0) {
+    if (S.w > 0 && (was || d <= 9)) {
       const o = i * 16, { dyn, fix } = this, h = fix[o + 1], s = fix[o] / 0.24, q = [-dyn[o + 12], -dyn[o + 13], -dyn[o + 14], dyn[o + 15]], x = dyn[o + 8], y = dyn[o + 9], z = dyn[o + 10];
       const a = quatRot(q, E.x - x, E.y - y, E.z - z), m = quatRot(q, S.x - x, S.y - y, S.z - z), dx = m[0] - a[0], dz = m[2] - a[2], wide = (v) => s * lerp(2.1, 1.1, clamp01((v / h) * 0.5 + 0.5)); // as the tree has them
       const t = -(a[0] * dx + a[2] * dz) / Math.max(dx * dx + dz * dz, 0.01), u = clamp01(t), v = a[1] + (m[1] - a[1]) * u, more = was > 0 ? 0.12 : 0; // once gone, it waits until there is room
       const inside = Math.hypot(Math.max(Math.hypot(a[0], a[2]) - wide(a[1]), 0), Math.max(Math.abs(a[1]) - h, 0)) < 0.25 + more * 2.5, before = Math.hypot(a[0] + dx * u, a[2] + dz * u) < wide(v) * (0.86 + more) && t < 0.97 + more * 0.3 && v < h * (0.93 + more * 0.4);
       to = inside || before ? 1 : 0;
     }
-    const k = to ? Math.min(1, was + dt / 0.13) : Math.max(0, was - dt / 0.2); if (k > 0) this.gone.set(i, k); else this.gone.delete(i); return k;
+    if (W && !to) {
+      const o = i * 16, { dyn, fix } = this, w = (fix[o] / 0.24) * 2, x = dyn[o + 8] - W.x, z = dyn[o + 10] - W.z, a = x * W.fx + z * W.fz, b = z * W.fx - x * W.fz, more = was > 0 ? 1.15 : 1;
+      if (a > -w && a < W.D - 4 && dyn[o + 9] + fix[o + 1] > W.y + a * W.low) to = (w * more > 0.115 * W.w * a && Math.abs(b) < (Math.max(a, 0) * W.w + w) * more) || Math.abs(b - a * W.s) < (w * 0.8 + (3.4 * a) / W.D) * more ? 2 : 0;
+    }
+    const k = to ? Math.min(1, was + dt / (to > 1 ? 0.45 : 0.13)) : Math.max(0, was - dt / 0.2); if (k > 0) this.gone.set(i, k); else this.gone.delete(i); return k;
   }
 
   // Sorts the pieces into what the camera and the two shadow maps can see.
@@ -323,6 +328,7 @@ export class Blocks {
           let l = 0; while (l < cuts.length && d > cuts[l] * lod) l++;
           const q = b.main[l]; if (q.n < q.a.array.length) q.a.array[q.n++] = b.tree && !isCap ? i + 0.45 * this.aside(i, cam, d, dt) : i;
         }
+        if (this.way && b.tree && this.gone.get(i) >= 1) continue; // and its shadow with it
         if (inBox(s0, x, y, z, r)) { const q = b.shad[0]; if (q.n < q.a.array.length) q.a.array[q.n++] = i; }
         if (inBox(s1, x, y, z, r)) { const q = b.shad[1]; if (q.n < q.a.array.length) q.a.array[q.n++] = i; }
       }

@@ -41,7 +41,11 @@ function inPage(mode, sec, script) {
       const b = (n) => document.querySelector(`.page.on button[data-do="${n}"]`); while (!b('free')) await wait(100);
       tell('title after', (performance.now() / 1000).toFixed(1), 's; test hooks in it:', !!(window.sm || window.T)); await wait(1500); b('free').click(); await wait(2500);
       let n = 0, last = 0, long = 0; const t0 = performance.now(), run = (t) => { n++; if (last) long = Math.max(long, t - last); last = t; if (t - t0 < sec * 1000) requestAnimationFrame(run); }; requestAnimationFrame(run); await wait(sec * 1000 + 300);
-      tell('Free Snow:', (n / sec).toFixed(0), 'pictures a second, longest wait', long.toFixed(0), 'ms;', document.getElementById('ui').innerText.replace(/\s+/g, ' ').slice(0, 90)); tell('END'); return;
+      tell('Free Snow:', (n / sec).toFixed(0), 'pictures a second, longest wait', long.toFixed(0), 'ms;', document.getElementById('ui').innerText.replace(/\s+/g, ' ').slice(0, 90));
+      // The first press of G: the loading page comes once, and the game goes on where it was (without a window there is no mouse to catch: it waits on the pause page).
+      const key = (t) => dispatchEvent(new KeyboardEvent(t, { code: 'KeyG', key: 'g', bubbles: true })), page = () => document.querySelector('.page.on')?.className || 'none', t1 = performance.now(); key('keydown'); await wait(400); const first = page(); while (/load/.test(page()) && performance.now() - t1 < 60000) await wait(50);
+      tell('G:', first, 'for', ((performance.now() - t1) / 1000).toFixed(1), 's, then', page()); key('keyup'); if (/shade/.test(page())) { document.querySelector('.page.on button').click(); await wait(500); }
+      key('keydown'); await wait(2800); key('keyup'); await wait(400); tell('G again:', page(), ';', document.getElementById('ui').innerText.replace(/\s+/g, ' ').slice(0, 120)); tell('END'); return;
     }
     while (!(window.sm && window.T && sm.story && sm.ui.view === 'title')) await wait(200);
     const g = sm, gl = g.engine.r.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info');

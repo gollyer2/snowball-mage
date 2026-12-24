@@ -2,7 +2,7 @@
 
 > You only ever learned one spell. You learned it very, very well.
 
-![The castle on the hill bursts apart in front of the mage](docs/snowball-mage.jpg)
+![The whole valley folds over the iron stove Old Cinderbelly like a page, in autumn colours, with a star of sky left open](docs/snowball-mage.jpg)
 
 A browser game for **Winter GenJam 2026** (theme: *snowball*). You are a mage who can do exactly one
 thing: throw snowballs. Small ones, enormous ones, burning ones, frozen ones, ones that fall from the

@@ -334,11 +334,12 @@ export class Worldfold {
 
   // Goes back, up and out wide while the hall closes overhead, until everything lies in one picture; stays there; and closes in on the ball in the dark.
   eye(t) {
-    const { g } = this, B = BEATS, C = g.camera, pl = g.pl, d = Math.hypot(this.x - pl.x, this.z - pl.z); if (g.fly || C.free) return;
+    const { g } = this, B = BEATS, C = g.camera, pl = g.pl, d = Math.hypot(this.x - pl.x, this.z - pl.z); g.blocks.way = null; if (g.fly || C.free) return;
     if (this.out && t > B.rise - 0.1 && t < B.past) { // out through the roof; the mouse still turns the eye
       this.stand(); const V = this.V, o = this.turn0 || (this.turn0 = [C.yaw, C.pitch]), w = V.yaw + C.yaw - o[0], p = clamp(V.p + C.pitch - o[1], -1.3, 1.3), c = Math.cos(p);
       const e = V.e, y = Math.max(e[1], heightAt(g.world.H, e[0], e[2]) + 1); C.film = { p: [e[0], y, e[2]], look: [e[0] - Math.sin(w) * c, y + Math.sin(p), e[2] - Math.cos(w) * c], fov: V.fov, k: over(B.rise - 0.1, B.rise + 1.7, t) };
     } else if (t > B.rise - 0.1 && t < B.away + 0.15) { this.stand(); const V = this.V, far = V.b / Math.cos(V.p); C.guide = { k: 1, pitch: V.p, yaw: d > 2 ? V.yaw : undefined, back: far - C.want, up: V.h - C.up + Math.sin(V.p) * far, side: V.side - C.side, fov: V.fov, q: 1.55 }; } // one single slow movement, and then it stands
+    if (t > B.rise - 0.1 && t < B.past) this.room();
     if (t > B.away - 0.4 && t < B.past) C.low = (this.hand ? this.hand[1] : pl.y + 1.2) + 1.3 - 3 * (1 - smooth(B.away - 0.4, B.away + 0.15, t)); // the ground comes up to the height of the hand
     if (t < B.past) return;
     // In the dark: near to the ball and to the face that looks at it, slowly nearer still. When it falls the eye goes back and shows his feet and the
@@ -354,6 +355,9 @@ export class Worldfold {
     C.film = { p: P, look: Q, fov, k: (1 - over(B.down, B.end, t)) ** 1.6 }; // it comes in softly, down to nothing
   }
 
+  // Trees between the eye and all this step aside, before the eye gets there. In the dark they come back.
+  room() { const V = this.V, { e, f, r } = V; this.g.blocks.way = { x: e[0], y: e[1], z: e[2], fx: f[0], fz: f[1], D: V.D, w: V.T * clamp(this.g.engine.cam.aspect || 1.78, 1.2, 2.4), low: Math.tan(V.p - Math.atan(V.T)), s: ((this.x - e[0]) * r[0] + (this.z - e[2]) * r[1]) / V.D }; }
+
   // From which side one looks down: behind him, unless a tower stands before the eye there.
   clearSky(R) {
     if (this.cs && this.cs[0] === this.x && this.cs[1] === this.a) return this.cs[2]; let best = this.a, low = 1e9;
@@ -364,6 +368,6 @@ export class Worldfold {
   clear() {
     const { g } = this, was = this.on; this.on = this.flows = this.holds = false; this.t = this.after = 0; this.done = {}; this.thrown = []; this.sweep(); this.drop(); this.dark(); this.dim = 0; this.lamp = null; const X = g.balls.extra; for (const h of this.heaps) { const i = X.indexOf(h.o); if (i >= 0) X.splice(i, 1); } this.heaps = []; this.years = 0;
     this.flake.hide(); this.past.hide(); this.small.hide(); this.tracks.begin(); this.tracks.end(); this.glass = []; g.fold.onLand = null; g.sound.hush?.(0); if (was) g.sound.unfold?.(); if (g.boss) g.boss.knee = 0; if (was && g.boss?.root) { g.boss.root.scale.setScalar(1); g.boss.a.show(!!(g.boss.on || g.boss.still)); } // broken off while the world was in his hand: nobody else gives the stove its size back
-    g.camera.guide = null; if (was) { g.camera.led.fill(0); g.camera.lead.fill(0); g.camera.turned = 0; g.ui?.scene(false); for (const f of g.foes.pool) f.sh = undefined; }
+    g.camera.guide = null; if (g.blocks) g.blocks.way = null; if (was) { g.camera.led.fill(0); g.camera.lead.fill(0); g.camera.turned = 0; g.ui?.scene(false); for (const f of g.foes.pool) f.sh = undefined; }
   }
 }

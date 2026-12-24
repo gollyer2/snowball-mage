@@ -36,10 +36,10 @@ the oldest stove of all.
 - **Eighteen snowball powers.** A fire snowball. A comet. A snowball that stops time, one that rewinds
   it, and a black hole that swallows a barn and spits it out again. Every spell in the game is a snowball.
 - **One of them has to be won.** The Worldfold Snowball folds the valley like a sheet of paper, lets five
-  winters pass inside, and opens it again as a snowflake eighty metres wide. Your own shadow keeps it, out
-  on the frozen lake, and it knows what you threw last.
-- **A mage worth playing.** Skate on ice you lay yourself, run up walls, throw your scarf round anything you
-  can see, catch a shot and throw it back, leave a snowman in your place. You learn these with Memories, and you earn
+  winters pass inside, and opens it again as a snowflake more than a hundred metres wide. Your own shadow
+  keeps it, out on the frozen lake, and it knows what you threw last.
+- **A mage worth playing.** Skate on ice you lay yourself, run up walls, throw your scarf round anything
+  within reach, catch a shot and throw it back, leave a snowman in your place. You learn these with Memories, and you earn
   Memories by doing something worth remembering.
 - **Try it before you choose it.** Every spell and skill has a card with a moving picture, and a
   practice field one key away.
@@ -79,7 +79,8 @@ every skill and a valley to knock over. **Cinderbelly** lets you pick your power
 the boss. Three difficulties: Story, Mage and Blizzard.
 
 Needs a computer with a mouse, a keyboard and a graphics card made in the last ten years or so. If
-it runs slowly, choose *Fast* under Settings.
+it runs slowly, choose *Fast* under Settings. Firefox takes about twenty seconds, once, to get the
+Worldfold Snowball ready when you first reach for it.
 
 ### How it was made
 
